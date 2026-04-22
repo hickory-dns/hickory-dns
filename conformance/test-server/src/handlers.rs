@@ -1700,7 +1700,7 @@ impl Handler for BogusWildcardExpansionQnameExistsHandler {
         let query = &query_message.queries[0];
 
         let response = if query.name == self.query_name && query.query_type == RecordType::A {
-            let mut edns = Edns::new();
+            let mut edns = Edns::default();
             edns.set_max_payload(1232);
             edns.set_dnssec_ok(true);
 

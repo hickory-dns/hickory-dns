@@ -353,7 +353,7 @@ mod tests {
     #[test]
     #[cfg(feature = "__dnssec")]
     fn test_encode_decode() {
-        let mut edns = Edns::new();
+        let mut edns = Edns::default();
 
         let flags = edns.flags_mut();
         flags.dnssec_ok = true;
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn test_nsid_enabled_not_requested() {
         let nsid = NSIDPayload::new(vec![0xC0, 0xFF, 0xEE]).unwrap();
-        let (response, result) = Edns::new().for_response(DEFAULT_MAX_PAYLOAD_LEN, Some(&nsid));
+        let (response, result) = Edns::default().for_response(DEFAULT_MAX_PAYLOAD_LEN, Some(&nsid));
         assert_eq!(result, Ok(()));
         assert!(
             response.option(EdnsCode::NSID).is_none(),
@@ -418,7 +418,7 @@ mod tests {
     }
 
     fn nsid_request() -> Edns {
-        let mut edns = Edns::new();
+        let mut edns = Edns::default();
         edns.options_mut()
             .insert(EdnsOption::NSID(NSIDPayload::new([]).unwrap()));
         edns

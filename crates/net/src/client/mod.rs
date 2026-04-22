@@ -38,7 +38,7 @@ use crate::{
     proto::{
         ProtoError,
         op::{
-            DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
+            DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Message, OpCode, Query, ResponseCode,
             update_message,
         },
         rr::{DNSClass, Name, RData, Record, RecordSet, RecordType, SerialNumber, rdata::SOA},
@@ -285,7 +285,7 @@ pub trait ClientHandle: 'static + Clone + DnsHandle + Send {
         if self.is_using_edns() {
             message
                 .edns
-                .get_or_insert_with(Edns::new)
+                .get_or_insert_default()
                 .set_max_payload(DEFAULT_MAX_PAYLOAD_LEN)
                 .set_version(0);
         }

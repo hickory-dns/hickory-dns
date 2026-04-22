@@ -174,7 +174,7 @@ async fn test_query_edns_response(client: Client<TokioRuntimeProvider>) {
     // Send a query with an EDNS OPT record and verify the local response preserves EDNS.
 
     let name = Name::from_ascii("WWW.example.com.").unwrap();
-    let mut edns = Edns::new();
+    let mut edns = Edns::default();
     // TODO: write builder
     let mut msg = Message::query();
     msg.metadata.recursion_desired = true;

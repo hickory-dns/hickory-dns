@@ -17,7 +17,7 @@ use tracing::{info, warn};
 use hickory_net::{DnsRequest, client::Client, runtime::TokioRuntimeProvider, xfer::DnsHandle};
 use hickory_net::{NetError, client::ClientHandle, xfer::Protocol};
 #[cfg(feature = "__dnssec")]
-use hickory_proto::{dnssec::Algorithm, op::Edns};
+use hickory_proto::dnssec::Algorithm;
 use hickory_proto::{
     op::{DnsResponse, ResponseCode},
     rr::{DNSClass, Name, RData, RecordType, rdata::A},
@@ -325,7 +325,7 @@ impl<C: ClientHandle + Unpin> DnsHandle for MutMessageHandle<C> {
 
     async fn send(&self, mut request: DnsRequest) -> Result<DnsResponse, NetError> {
         // mutable block
-        let edns = request.edns.get_or_insert_with(Edns::new);
+        let edns = request.edns.get_or_insert_default();
         edns.set_dnssec_ok(true);
 
         println!("sending message");

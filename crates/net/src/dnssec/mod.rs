@@ -30,7 +30,7 @@ use crate::{
             Proof, TrustAnchors, Verifier,
             rdata::{DNSKEY, DNSSECRData, DS, RRSIG},
         },
-        op::{DnsResponse, Edns, Message, OpCode, Query, ResponseCode},
+        op::{DnsResponse, Message, OpCode, Query, ResponseCode},
         rr::{LowerName, Name, RData, Record, RecordRef, RecordType, RrKey},
     },
     runtime::{RuntimeProvider, Time},
@@ -1204,7 +1204,7 @@ impl<H: DnsHandle> DnsHandle for DnssecDnsHandle<H> {
             return Err(NetError::from("no query in request"));
         };
 
-        request.edns.get_or_insert_with(Edns::new).enable_dnssec();
+        request.edns.get_or_insert_default().enable_dnssec();
 
         request.metadata.authentic_data = true;
         request.metadata.checking_disabled = false;
