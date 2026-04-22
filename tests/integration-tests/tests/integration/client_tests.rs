@@ -181,7 +181,7 @@ async fn test_query_edns_response(client: Client<TokioRuntimeProvider>) {
     msg.add_query(Query::new(name.clone(), RecordType::A));
 
     let mut edns = Edns::default();
-    edns.options_mut()
+    edns.options
         .insert(EdnsOption::NSID(NSIDPayload::new([]).unwrap()));
     msg.edns = Some(edns);
 
@@ -212,8 +212,8 @@ async fn test_query_edns_response(client: Client<TokioRuntimeProvider>) {
     }
 
     let edns = response.edns.as_ref().expect("expected EDNS response");
-    assert_eq!(edns.version(), 0);
-    assert_eq!(edns.max_payload(), 1232);
+    assert_eq!(edns.version, 0);
+    assert_eq!(edns.udp_payload_size, 1232);
     assert_eq!(
         edns.option(EdnsCode::NSID),
         Some(&EdnsOption::NSID(
@@ -257,7 +257,7 @@ async fn test_secure_query_example(mut client: DnssecClient) {
             .edns
             .as_ref()
             .expect("edns not here")
-            .flags()
+            .flags
             .dnssec_ok
     );
 

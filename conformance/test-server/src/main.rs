@@ -359,7 +359,7 @@ impl Handler for HandlerMessageFnPtr {
 fn max_message_size(message: &Message, transport: Transport) -> u16 {
     match (transport, &message.edns) {
         (Transport::Tcp, _) => u16::MAX,
-        (Transport::Udp, Some(edns)) => edns.max_payload(),
+        (Transport::Udp, Some(edns)) => edns.udp_payload_size,
         (Transport::Udp, None) => 512,
     }
 }

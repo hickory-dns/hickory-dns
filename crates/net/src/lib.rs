@@ -68,11 +68,9 @@ impl DnsRequest {
         message.metadata.recursion_desired = options.recursion_desired;
 
         if options.use_edns {
-            message
-                .edns
-                .get_or_insert_default()
-                .set_max_payload(options.edns_payload_len)
-                .set_dnssec_ok(options.edns_set_dnssec_ok);
+            let edns = message.edns.get_or_insert_default();
+            edns.udp_payload_size = options.edns_payload_len;
+            edns.flags.dnssec_ok = options.edns_set_dnssec_ok;
         }
 
         Self {

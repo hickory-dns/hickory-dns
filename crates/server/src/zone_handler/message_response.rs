@@ -505,7 +505,7 @@ mod tests {
         );
 
         let mut edns = Edns::default();
-        edns.set_max_payload(512);
+        edns.udp_payload_size = 512;
 
         let request = MessageRequest::mock(
             Metadata::new(10, MessageType::Query, OpCode::Query),

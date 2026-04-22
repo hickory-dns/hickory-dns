@@ -86,7 +86,7 @@ impl Request {
     }
 
     pub(crate) fn max_payload_size(&self) -> Option<u16> {
-        self.message.edns.as_ref().map(|edns| edns.max_payload())
+        self.message.edns.as_ref().map(|edns| edns.udp_payload_size)
     }
 
     /// The query contained in the request

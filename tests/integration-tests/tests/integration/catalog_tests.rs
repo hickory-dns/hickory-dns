@@ -654,7 +654,7 @@ async fn test_do_bit_not_reflected_when_not_requested() {
     catalog.upsert(origin.clone(), vec![Arc::new(mem_handler)]);
 
     let mut question_edns = Edns::default();
-    question_edns.set_dnssec_ok(false);
+    question_edns.flags.dnssec_ok = false;
     let request = test_edns_request(origin, question_edns);
 
     let response = into_message(catalog.handle_request::<TokioTime>(&request).await);
@@ -662,7 +662,7 @@ async fn test_do_bit_not_reflected_when_not_requested() {
 
     let edns = response.edns.as_ref().expect("missing response EDNS");
     assert!(
-        !edns.flags().dnssec_ok,
+        !edns.flags.dnssec_ok,
         "server reflected the DO bit even though the client did not request it"
     );
 }
@@ -680,7 +680,7 @@ async fn test_do_bit_reflected_when_requested() {
     catalog.upsert(origin.clone(), vec![Arc::new(mem_handler)]);
 
     let mut question_edns = Edns::default();
-    question_edns.set_dnssec_ok(true);
+    question_edns.flags.dnssec_ok = true;
     let request = test_edns_request(origin, question_edns);
 
     let response = into_message(catalog.handle_request::<TokioTime>(&request).await);
@@ -688,7 +688,7 @@ async fn test_do_bit_reflected_when_requested() {
 
     let edns = response.edns.as_ref().expect("missing response EDNS");
     assert!(
-        edns.flags().dnssec_ok,
+        edns.flags.dnssec_ok,
         "server lacks the DO bit even though the client requested it"
     );
 }

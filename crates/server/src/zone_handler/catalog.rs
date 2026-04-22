@@ -556,7 +556,7 @@ fn error_response(request: &Request, response_code: ResponseCode) -> ResponseInf
     if response_code.high() != 0 {
         if let Some(edns) = &request.response_edns {
             new_edns = edns.clone();
-            new_edns.set_rcode_high(response_code.high());
+            new_edns.extended_rcode = response_code.high();
             response_edns = Some(&new_edns);
         }
     }

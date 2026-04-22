@@ -326,7 +326,7 @@ impl<C: ClientHandle + Unpin> DnsHandle for MutMessageHandle<C> {
     async fn send(&self, mut request: DnsRequest) -> Result<DnsResponse, NetError> {
         // mutable block
         let edns = request.edns.get_or_insert_default();
-        edns.set_dnssec_ok(true);
+        edns.flags.dnssec_ok = true;
 
         println!("sending message");
         self.client.send(request).await
