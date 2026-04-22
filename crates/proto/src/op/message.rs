@@ -24,13 +24,14 @@ use crate::dnssec::{DnssecIter, rdata::DNSSECRData};
 #[cfg(any(feature = "std", feature = "no-std-rand"))]
 use crate::random;
 #[cfg(feature = "__dnssec")]
-use crate::rr::{TSigVerifier, TSigner};
+use crate::rr::{RData, TSigVerifier, TSigner};
 use crate::{
     error::{ProtoError, ProtoResult},
     op::{Edns, Header, HeaderCounts, MessageType, Metadata, OpCode, Query, ResponseCode},
     rr::{
-        RData, Record, RecordData, RecordRef, RecordType,
+        Record, RecordData, RecordRef, RecordType,
         rdata::{SOA, TSIG},
+        record::RecordKind,
     },
     serialize::binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError},
 };
@@ -438,7 +439,20 @@ impl Message {
         let mut sig = None;
 
         for _ in 0..count {
-            let record = Record::read(decoder)?;
+            let record = match RecordKind::read(decoder)? {
+                RecordKind::Record(record) => record,
+                RecordKind::Opt(_) if !is_additional => {
+                    return Err(DecodeError::RecordNotInAdditionalSection(RecordType::OPT));
+                }
+                RecordKind::Opt(new) => match edns.is_some() {
+                    true => return Err(DecodeError::DuplicateEdns),
+                    false => {
+                        edns = Some(new);
+                        continue;
+                    }
+                },
+            };
+
             if op != OpCode::Update
                 && record.record_type() != RecordType::OPT
                 && record.data.is_update()
@@ -484,12 +498,6 @@ impl Message {
                             })
                             .unwrap(/* match arm ensures correct type */),
                     ))
-                }
-                RData::Update0(RecordType::OPT) | RData::OPT(_) => {
-                    if edns.is_some() {
-                        return Err(DecodeError::DuplicateEdns);
-                    }
-                    edns = Some((&record).into());
                 }
                 _ => {
                     records.push(record);
@@ -627,10 +635,10 @@ where
         // the wire (parsers assign records to sections by count, not by type), so it cannot be
         // emitted first. Instead, reserve space: the OPT's owner name is always root (one byte),
         // so its encoded size is stable and can be measured up front.
-        let opt_record = Record::from(&edns);
+        let opt = OptRecord(&edns);
         let opt_len = {
             let mut buf = Vec::new();
-            BinEncoder::new(&mut buf).emit_iter([&opt_record])?;
+            BinEncoder::new(&mut buf).emit_iter([&opt])?;
             buf.len() as u16
         };
 
@@ -642,7 +650,7 @@ where
 
         encoder.set_max_size(max_size);
 
-        let count = count_was_truncated(encoder.emit_iter([&opt_record]))?;
+        let count = count_was_truncated(encoder.emit_iter([&opt]))?;
         additional_count.0 += count.0;
         additional_count.1 |= count.1;
     } else {
@@ -712,6 +720,19 @@ fn emit_sections(
     }
 
     Ok(counts)
+}
+
+/// The complete OPT pseudo-RR for an [`Edns`], including the owner name and record type
+///
+/// This allows [`BinEncoder::emit_iter()`] to roll back the whole RR if it does not fit.
+struct OptRecord<'a>(&'a Edns);
+
+impl BinEncodable for OptRecord<'_> {
+    fn emit(&self, encoder: &mut BinEncoder<'_>) -> ProtoResult<()> {
+        0u8.emit(encoder)?; // Name::root
+        RecordType::OPT.emit(encoder)?;
+        self.0.encode(encoder)
+    }
 }
 
 impl BinEncodable for Message {
