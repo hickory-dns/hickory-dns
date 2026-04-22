@@ -41,11 +41,9 @@ async fn test_truncation() {
     let mut msg = Message::query();
     msg.add_query(Query::new(large_name(), RecordType::A));
     msg.metadata.recursion_desired = true;
-    msg.edns = Some({
-        let mut edns = Edns::default();
-        edns.set_max_payload(max_payload).set_version(0);
-        edns
-    });
+    let mut edns = Edns::default();
+    edns.udp_payload_size = max_payload;
+    msg.edns = Some(edns);
 
     let result = client
         .send(DnsRequest::from(msg))
