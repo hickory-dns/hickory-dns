@@ -819,7 +819,7 @@ mod tests {
     use super::*;
 
     #[cfg(feature = "std")]
-    use crate::rr::rdata::OPT;
+    use crate::rr::rdata::EdnsOptions;
     #[cfg(feature = "std")]
     use crate::rr::rdata::opt::{ClientSubnet, EdnsCode, EdnsOption};
     use crate::rr::rdata::{A, NS, TXT};
@@ -1053,7 +1053,7 @@ mod tests {
             Record::from_rdata(
                 Name::new(),
                 0,
-                RData::OPT(OPT::new(vec![(
+                RData::OPT(EdnsOptions::new(vec![(
                     EdnsCode::Subnet,
                     EdnsOption::Subnet(ClientSubnet::new(IpAddr::from([127, 0, 0, 1]), 0, 24)),
                 )])),
@@ -1100,7 +1100,7 @@ mod tests {
             Record::from_rdata(
                 Name::new(),
                 0,
-                RData::OPT(OPT::new(vec![(
+                RData::OPT(EdnsOptions::new(vec![(
                     EdnsCode::Subnet,
                     EdnsOption::Subnet(ClientSubnet::new(IpAddr::from([127, 0, 0, 1]), 0, 24)),
                 )])),
@@ -1126,7 +1126,7 @@ mod tests {
         let opt_record = Record::from_rdata(
             Name::new(),
             0,
-            RData::OPT(OPT::new(vec![(
+            RData::OPT(EdnsOptions::new(vec![(
                 EdnsCode::Subnet,
                 EdnsOption::Subnet(ClientSubnet::new(IpAddr::from([127, 0, 0, 1]), 0, 24)),
             )])),
@@ -1153,7 +1153,7 @@ mod tests {
         let opt_record = Record::from_rdata(
             Name::new(),
             0,
-            RData::OPT(OPT::new(vec![(
+            RData::OPT(EdnsOptions::new(vec![(
                 EdnsCode::Subnet,
                 EdnsOption::Subnet(ClientSubnet::new(IpAddr::from([127, 0, 0, 1]), 0, 24)),
             )])),
@@ -1182,7 +1182,7 @@ mod tests {
         let opt_record = Record::from_rdata(
             Name::new(),
             0,
-            RData::OPT(OPT::new(vec![(
+            RData::OPT(EdnsOptions::new(vec![(
                 EdnsCode::Subnet,
                 EdnsOption::Subnet(ClientSubnet::new(IpAddr::from([127, 0, 0, 1]), 0, 24)),
             )])),
