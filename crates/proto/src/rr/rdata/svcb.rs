@@ -30,7 +30,7 @@ use crate::{
     },
     serialize::{
         binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, RDataEncoding},
-        txt::{Lexer, ParseError, Token},
+        txt::{ParseError, decode_char_string, encode_char_string},
     },
 };
 
@@ -276,16 +276,17 @@ fn parse_value(key: SvcParamKey, value: Option<&str>) -> Result<SvcParamValue, P
     }
 }
 
-fn parse_char_data(value: &str) -> Result<String, ParseError> {
-    let mut lex = Lexer::new(value);
-    let ch_data = lex
-        .next_token()?
-        .ok_or_else(|| ParseError::from("expected character data"))?;
-
-    match ch_data {
-        Token::CharData(data) => Ok(data),
-        _ => Err(ParseError::from("expected character data")),
+/// Several SvcParamValues (mandatory, port, the IP hints, and ech which states
+/// "SvcParam") state: "To enable simpler parsing, this SvcParamValue MUST NOT
+/// contain escape sequences."
+fn deny_escapes(value: &str) -> Result<&str, ParseError> {
+    if value.contains('\\') {
+        return Err(ParseError::from(
+            "this SvcParamValue MUST NOT contain escape sequences",
+        ));
     }
+
+    Ok(value)
 }
 
 /// [RFC 9460 SVCB and HTTPS Resource Records, Nov 2023](https://datatracker.ietf.org/doc/html/rfc9460#section-8)
@@ -310,7 +311,7 @@ fn parse_char_data(value: &str) -> Result<String, ParseError> {
 fn parse_mandatory(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
     let value = value.ok_or_else(|| ParseError::from("expected at least one Mandatory field"))?;
 
-    let mut mandatories = parse_list::<SvcParamKey>(value)?;
+    let mut mandatories = parse_list::<SvcParamKey>(deny_escapes(value)?)?;
     mandatories.sort();
     if mandatories.windows(2).any(|keys| keys[0] == keys[1]) {
         return Err(ParseError::from(
@@ -322,7 +323,6 @@ fn parse_mandatory(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
             "SVCB mandatory parameter must not list \"mandatory\"",
         ));
     }
-
     Ok(SvcParamValue::Mandatory(Mandatory(mandatories)))
 }
 
@@ -342,10 +342,32 @@ fn parse_mandatory(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
 fn parse_alpn(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
     let value = value.ok_or_else(|| ParseError::from("expected at least one ALPN code"))?;
 
-    let alpns = parse_list::<String>(value)?;
-    Ok(SvcParamValue::Alpn(Alpn(
-        alpns.into_iter().map(|alpn| alpn.into_bytes()).collect(),
-    )))
+    // char-string decoding comes first (RFC 9460 §2.1)
+    let decoded = decode_char_string(value)?;
+
+    let mut alpns = Vec::new();
+    let mut current = Vec::new();
+    let mut escaping = false;
+
+    for byte in decoded {
+        match (byte, escaping) {
+            (b',', false) => {
+                alpns.push(core::mem::take(&mut current));
+            }
+            (b'\\', false) => escaping = true,
+            (_, true) => {
+                current.push(byte);
+                escaping = false;
+            }
+            (_, false) => current.push(byte),
+        }
+    }
+
+    if !current.is_empty() {
+        alpns.push(current);
+    }
+
+    Ok(SvcParamValue::Alpn(Alpn(alpns)))
 }
 
 /// [RFC 9460 SVCB and HTTPS Resource Records, Nov 2023](https://datatracker.ietf.org/doc/html/rfc9460#section-7.1.1)
@@ -375,8 +397,7 @@ fn parse_no_default_alpn(value: Option<&str>) -> Result<SvcParamValue, ParseErro
 fn parse_port(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
     let value = value.ok_or_else(|| ParseError::from("a port number for the port option"))?;
 
-    let value = parse_char_data(value)?;
-    let port = u16::from_str(&value)?;
+    let port = u16::from_str(deny_escapes(value)?)?;
     Ok(SvcParamValue::Port(port))
 }
 
@@ -391,7 +412,7 @@ fn parse_port(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
 fn parse_ipv4_hint(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
     let value = value.ok_or_else(|| ParseError::from("expected at least one ipv4 hint"))?;
 
-    let hints = parse_list::<A>(value)?;
+    let hints = parse_list::<A>(deny_escapes(value)?)?;
     if hints.is_empty() {
         return Err(DecodeError::SvcParamMissingValue.into());
     }
@@ -409,7 +430,7 @@ fn parse_ipv4_hint(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
 fn parse_ipv6_hint(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
     let value = value.ok_or_else(|| ParseError::from("expected at least one ipv6 hint"))?;
 
-    let hints = parse_list::<AAAA>(value)?;
+    let hints = parse_list::<AAAA>(deny_escapes(value)?)?;
     if hints.is_empty() {
         return Err(DecodeError::SvcParamMissingValue.into());
     }
@@ -430,8 +451,7 @@ fn parse_ech_config(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
     let value =
         value.ok_or_else(|| ParseError::from("expected a base64 encoded string for EchConfig"))?;
 
-    let value = parse_char_data(value)?;
-    let ech_config_bytes = data_encoding::BASE64.decode(value.as_bytes())?;
+    let ech_config_bytes = data_encoding::BASE64.decode(deny_escapes(value)?.as_bytes())?;
     Ok(SvcParamValue::EchConfigList(EchConfigList(
         ech_config_bytes,
     )))
@@ -453,10 +473,9 @@ fn parse_ech_config(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
 ///   MUST NOT be repeated.
 /// ```
 fn parse_unknown(value: Option<&str>) -> Result<SvcParamValue, ParseError> {
-    let unknown: Vec<u8> = if let Some(value) = value {
-        value.as_bytes().to_vec()
-    } else {
-        Vec::new()
+    let unknown = match value {
+        Some(value) => decode_char_string(value)?,
+        None => Vec::new(),
     };
 
     Ok(SvcParamValue::Unknown(Unknown(unknown)))
@@ -475,7 +494,7 @@ where
         match (c, escaping) {
             // End of value
             (',', false) => {
-                result.push(T::from_str(&parse_char_data(&current_value)?).map_err(Into::into)?);
+                result.push(T::from_str(&current_value).map_err(Into::into)?);
                 current_value.clear()
             }
             // Start of escape sequence
@@ -497,7 +516,7 @@ where
 
     // Push the remaining value if there's any
     if !current_value.is_empty() {
-        result.push(T::from_str(&parse_char_data(&current_value)?).map_err(Into::into)?);
+        result.push(T::from_str(&current_value).map_err(Into::into)?);
     }
 
     Ok(result)
@@ -973,11 +992,13 @@ impl BinEncodable for Mandatory {
     /// ```
     fn emit(&self, encoder: &mut BinEncoder<'_>) -> ProtoResult<()> {
         if self.0.is_empty() {
-            return Err(ProtoError::from("Alpn expects at least one value"));
+            return Err(ProtoError::from("Mandatory expects at least one value"));
         }
 
-        // TODO: order by key value
-        for key in self.0.iter() {
+        let mut keys = self.0.clone();
+        keys.sort_unstable();
+
+        for key in keys {
             key.emit(encoder)?
         }
 
@@ -1002,9 +1023,11 @@ impl fmt::Display for Mandatory {
     ///
     ///    ipv6hint=... key65333=ex1 key65444=ex2 mandatory=key65444,ipv6hint
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
-        for key in self.0.iter() {
-            // TODO: confirm in the RFC that trailing commas are ok
-            write!(f, "{key},")?;
+        for (index, key) in self.0.iter().enumerate() {
+            if index != 0 {
+                write!(f, ",")?;
+            }
+            write!(f, "{key}")?;
         }
 
         Ok(())
@@ -1178,14 +1201,22 @@ impl fmt::Display for Alpn {
     ///   The presentation value SHALL be a comma-separated list
     ///   (Appendix A.1) of one or more "alpn-id"s.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
-        for (i, alpn) in self.0.iter().enumerate() {
-            if i > 0 {
-                write!(f, ",")?;
+        // commas and backslashes within an alpn-id are escaped first (Appendix A.1),
+        // then the joined list is encoded as a char-string (RFC 9460 §2.1)
+        let mut joined = Vec::new();
+        for (index, alpn) in self.0.iter().enumerate() {
+            if index != 0 {
+                joined.push(b',');
             }
-            write!(f, "{}", String::from_utf8_lossy(alpn))?;
+            for &byte in alpn {
+                if byte == b',' || byte == b'\\' {
+                    joined.push(b'\\');
+                }
+                joined.push(byte);
+            }
         }
 
-        Ok(())
+        encode_char_string(&joined, f)
     }
 }
 
@@ -1362,8 +1393,11 @@ where
     ///   in standard textual format [RFC 5952](https://tools.ietf.org/html/rfc5952).  To enable simpler parsing,
     ///   this SvcParamValue MUST NOT contain escape sequences.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
-        for ip in self.0.iter() {
-            write!(f, "{ip},")?;
+        for (index, ip) in self.0.iter().enumerate() {
+            if index != 0 {
+                write!(f, ",")?;
+            }
+            write!(f, "{ip}")?;
         }
 
         Ok(())
@@ -1412,10 +1446,7 @@ impl BinEncodable for Unknown {
 
 impl fmt::Display for Unknown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
-        // TODO: this needs to be properly encoded
-        write!(f, "\"{}\"", String::from_utf8_lossy(&self.0))?;
-
-        Ok(())
+        encode_char_string(&self.0, f)
     }
 }
 
@@ -1718,6 +1749,18 @@ mod tests {
     }
 
     #[test]
+    fn test_encode_decode_svcb_value_with_escapes() {
+        test_encode_decode(SVCB::new(
+            1,
+            Name::from_utf8(".").unwrap(),
+            vec![(
+                SvcParamKey::Key(65367),
+                SvcParamValue::Unknown(Unknown(b"a\"b\\c \x00\x7f\xff".to_vec())),
+            )],
+        ));
+    }
+
+    #[test]
     fn test_no_panic() {
         const BUF: &[u8] = &[
             255, 121, 0, 0, 0, 0, 40, 255, 255, 160, 160, 0, 0, 0, 64, 0, 1, 255, 158, 0, 0, 0, 8,
@@ -1889,7 +1932,7 @@ mod tests {
 
         // NOTE: In each case the test vector from the RFC was augmented with a TTL (42 in each
         //       case). The parser requires this but the test vectors do not include it.
-        let vectors: [TestVector; 9] = [
+        let vectors = [
             // https://datatracker.ietf.org/doc/html/rfc9460#appendix-D.1
             // Figure 2: AliasMode
             TestVector {
@@ -1935,7 +1978,7 @@ mod tests {
                 priority: 1,
                 params: vec![(
                     SvcParamKey::Key(667),
-                    SvcParamValue::Unknown(Unknown(b"hello\\210qoo".into())),
+                    SvcParamValue::Unknown(Unknown(b"hello\xd2qoo".into())),
                 )],
             },
             // Figure 7: Two Quoted IPv6 Hints
@@ -1991,29 +2034,25 @@ mod tests {
             },
             // Figure 10: An "alpn" Value with an Escaped Comma and an Escaped Backslash in Two Presentation Formats
             TestVector {
-                record: r#"example.com.  42  SVCB   16 foo.example.org. alpn="f\\\\oo\,bar,h2""#,
+                record: r#"example.com.  42  SVCB   16 foo.example.org. alpn="f\\\\oo\\,bar,h2""#,
                 record_type: RecordType::SVCB,
                 target_name: Name::from_str("foo.example.org.").unwrap(),
                 priority: 16,
                 params: vec![(
                     SvcParamKey::Alpn,
-                    SvcParamValue::Alpn(Alpn(vec![br#"f\\oo,bar"#.to_vec(), b"h2".to_vec()])),
+                    SvcParamValue::Alpn(Alpn(vec![br#"f\oo,bar"#.to_vec(), b"h2".to_vec()])),
                 )],
             },
-            /*
-             * TODO(XXX): Parser does not replace escaped characters, does not see "\092," as
-             *            an escaped delim.
             TestVector {
-                record: r#"example.com.  42  SVCB   116 foo.example.org. alpn=f\\\092oo\092,bar,h2""#,
+                record: r#"example.com.  42  SVCB   16 foo.example.org. alpn=f\\\092oo\092,bar,h2"#,
                 record_type: RecordType::SVCB,
                 target_name: Name::from_str("foo.example.org.").unwrap(),
                 priority: 16,
                 params: vec![(
                     SvcParamKey::Alpn,
-                    SvcParamValue::Alpn(Alpn(vec![r#"f\\oo,bar"#.to_owned(), "h2".to_owned()])),
+                    SvcParamValue::Alpn(Alpn(vec![br#"f\oo,bar"#.to_vec(), b"h2".to_vec()])),
                 )],
             },
-            */
         ];
 
         for record in vectors {
