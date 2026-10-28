@@ -138,17 +138,15 @@ impl RequestHandler for Catalog {
         }
 
         let now = T::current_time();
+        let query = request.query();
+        // Find a registered zone handler that can handle the request.
+        let Some(handlers) = self.find(query.name()) else {
+            return error_response(request, ResponseCode::Refused);
+        };
+
         match request.metadata.op_code {
             OpCode::Query => {
                 debug!("query received: {}", request.metadata.id);
-                let query = request.query();
-                let handlers = self.find(query.name());
-
-                let Some(handlers) = handlers else {
-                    // There are no zone handlers registered that can handle the request
-                    return error_response(request, ResponseCode::Refused);
-                };
-
                 if query.query_type() == RecordType::AXFR {
                     zone_transfer(handlers, request, now).await
                 } else {
@@ -170,18 +168,11 @@ impl RequestHandler for Catalog {
                 //  The ZNAME is the zone name, the ZTYPE must be SOA, and the ZCLASS is
                 //  the zone's class.
 
-                let query = request.query();
                 let ztype = query.query_type();
-
                 if ztype != RecordType::SOA {
                     warn!("invalid update request zone type must be SOA, ztype: {ztype}");
                     return error_response(request, ResponseCode::FormErr);
                 }
-
-                // verify the zone type and number of zones in request, then find the zone to update
-                let Some(handlers) = self.find(query.name()) else {
-                    return error_response(request, ResponseCode::ServFail);
-                };
 
                 update(handlers, request, now).await
             }
