@@ -59,34 +59,6 @@ impl Catalog {
         }
     }
 
-    /// Given the requested query, lookup and return any matching results.
-    ///
-    /// # Arguments
-    ///
-    /// * `request` - the query message.
-    /// * `response_edns` an optional `Edns` value for the response message
-    pub async fn lookup(&self, request: &Request, now: u64) -> ResponseInfo {
-        let query = request.query();
-        let handlers = self.find(query.name());
-
-        let Some(handlers) = handlers else {
-            // There are no zone handlers registered that can handle the request
-            return error_response(request, ResponseCode::Refused);
-        };
-
-        if query.query_type() == RecordType::AXFR {
-            zone_transfer(handlers, request, now).await
-        } else {
-            lookup(
-                handlers,
-                request,
-                #[cfg(feature = "metrics")]
-                &self.metrics,
-            )
-            .await
-        }
-    }
-
     /// Update the zone given the Update request.
     ///
     /// [RFC 2136](https://tools.ietf.org/html/rfc2136), DNS Update, April 1997
@@ -287,7 +259,25 @@ impl RequestHandler for Catalog {
         match request.metadata.op_code {
             OpCode::Query => {
                 debug!("query received: {}", request.metadata.id);
-                self.lookup(request, now).await
+                let query = request.query();
+                let handlers = self.find(query.name());
+
+                let Some(handlers) = handlers else {
+                    // There are no zone handlers registered that can handle the request
+                    return error_response(request, ResponseCode::Refused);
+                };
+
+                if query.query_type() == RecordType::AXFR {
+                    zone_transfer(handlers, request, now).await
+                } else {
+                    lookup(
+                        handlers,
+                        request,
+                        #[cfg(feature = "metrics")]
+                        &self.metrics,
+                    )
+                    .await
+                }
             }
             OpCode::Update => {
                 debug!("update received: {}", request.metadata.id);
