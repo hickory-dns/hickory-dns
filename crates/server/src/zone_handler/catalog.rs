@@ -108,7 +108,7 @@ impl Catalog {
     ///
     /// * `request` - an update message
     /// * `response_edns` an optional `Edns` value for the response message
-    pub async fn update(&self, update: &Request, now: u64) -> ResponseInfo {
+    pub async fn update(&self, request: &Request, now: u64) -> ResponseInfo {
         // 2.3 - Zone Section
         //
         //  All records to be updated must be in the same zone, and
@@ -116,73 +116,20 @@ impl Catalog {
         //  The ZNAME is the zone name, the ZTYPE must be SOA, and the ZCLASS is
         //  the zone's class.
 
-        let query = update.query();
+        let query = request.query();
         let ztype = query.query_type();
 
         if ztype != RecordType::SOA {
             warn!("invalid update request zone type must be SOA, ztype: {ztype}");
-            return error_response(update, ResponseCode::FormErr);
+            return error_response(request, ResponseCode::FormErr);
         }
 
         // verify the zone type and number of zones in request, then find the zone to update
-        if let Some(handlers) = self.find(query.name()) {
-            #[allow(clippy::never_loop)]
-            for handler in handlers {
-                #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-                let (response_code, signer) = match handler.zone_type() {
-                    ZoneType::Authoritative => {
-                        let (update_result, signer) = handler.update(update, now).await;
-                        match update_result {
-                            // successful update
-                            Ok(_) => (ResponseCode::NoError, signer),
-                            Err(response_code) => (response_code, signer),
-                        }
-                    }
-                    _ => (ResponseCode::NotAuth, None),
-                };
-
-                let response = MessageResponseBuilder::new(
-                    &update.queries,
-                    update.response_edns.as_ref(),
-                    Some(update.max_payload()),
-                );
-                let mut response_meta =
-                    Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
-                response_meta.response_code = response_code;
-                #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
-                let mut response = response.build_no_records(response_meta);
-
-                #[cfg(feature = "__dnssec")]
-                if let Some(signer) = signer {
-                    let mut tbs_response_buf = Vec::with_capacity(512);
-                    let mut encoder = BinEncoder::new(&mut tbs_response_buf);
-                    let mut response_meta =
-                        Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
-                    response_meta.response_code = response_code;
-                    let tbs_response = MessageResponseBuilder::new(
-                        &update.queries,
-                        update.response_edns.as_ref(),
-                        Some(update.max_payload()),
-                    )
-                    .build_no_records(response_meta);
-                    if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
-                        error!(%error, "error encoding response");
-                        return error_response(update, ResponseCode::ServFail);
-                    }
-                    match signer.sign(&tbs_response_buf) {
-                        Ok(signature) => response.set_signature(signature),
-                        Err(error) => {
-                            error!(%error, "error signing response");
-                            return error_response(update, ResponseCode::ServFail);
-                        }
-                    }
-                }
-
-                return response.encode(update.protocol());
-            }
+        let Some(handlers) = self.find(query.name()) else {
+            return error_response(request, ResponseCode::ServFail);
         };
 
-        error_response(update, ResponseCode::ServFail)
+        update(handlers, request, now).await
     }
 
     /// Insert or update the provided zone handlers
@@ -537,6 +484,65 @@ async fn zone_transfer(
 
     error!("end of chained zone handler loop with all zone handlers not answering");
     error_response(request, ResponseCode::ServFail)
+}
+
+async fn update(handlers: &[Arc<dyn ZoneHandler>], update: &Request, now: u64) -> ResponseInfo {
+    #[allow(clippy::never_loop)]
+    for handler in handlers {
+        #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
+        let (response_code, signer) = match handler.zone_type() {
+            ZoneType::Authoritative => {
+                let (update_result, signer) = handler.update(update, now).await;
+                match update_result {
+                    // successful update
+                    Ok(_) => (ResponseCode::NoError, signer),
+                    Err(response_code) => (response_code, signer),
+                }
+            }
+            _ => (ResponseCode::NotAuth, None),
+        };
+
+        let response = MessageResponseBuilder::new(
+            &update.queries,
+            update.response_edns.as_ref(),
+            Some(update.max_payload()),
+        );
+        let mut response_meta =
+            Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
+        response_meta.response_code = response_code;
+        #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
+        let mut response = response.build_no_records(response_meta);
+
+        #[cfg(feature = "__dnssec")]
+        if let Some(signer) = signer {
+            let mut tbs_response_buf = Vec::with_capacity(512);
+            let mut encoder = BinEncoder::new(&mut tbs_response_buf);
+            let mut response_meta =
+                Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
+            response_meta.response_code = response_code;
+            let tbs_response = MessageResponseBuilder::new(
+                &update.queries,
+                update.response_edns.as_ref(),
+                Some(update.max_payload()),
+            )
+            .build_no_records(response_meta);
+            if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
+                error!(%error, "error encoding response");
+                return error_response(update, ResponseCode::ServFail);
+            }
+            match signer.sign(&tbs_response_buf) {
+                Ok(signature) => response.set_signature(signature),
+                Err(error) => {
+                    error!(%error, "error signing response");
+                    return error_response(update, ResponseCode::ServFail);
+                }
+            }
+        }
+
+        return response.encode(update.protocol());
+    }
+
+    error_response(update, ResponseCode::ServFail)
 }
 
 /// Helper function to construct and encode a response message with an error response code.
