@@ -1,10 +1,7 @@
 use std::sync::Arc;
 
 use hickory_integration::into_message;
-use hickory_net::{
-    runtime::{Time, TokioTime},
-    xfer::Protocol,
-};
+use hickory_net::{runtime::TokioTime, xfer::Protocol};
 use hickory_proto::{
     op::{Message, MessageType, Query, ResponseCode},
     rr::{LowerName, Name, RData, Record, RecordSet, RecordType, TSigResponseContext, rdata::A},
@@ -13,7 +10,7 @@ use hickory_proto::{
 #[cfg(feature = "__dnssec")]
 use hickory_server::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use hickory_server::{
-    server::{Request, ResponseInfo},
+    server::{Request, RequestHandler, ResponseInfo},
     zone_handler::{
         AuthLookup, AxfrPolicy, Catalog, LookupControlFlow, LookupError, LookupOptions,
         LookupRecords, ZoneHandler, ZoneType,
@@ -341,9 +338,8 @@ async fn do_query(catalog: &Catalog, query_name: &str) -> ResponseInfo {
     let question_bytes = question.to_bytes().unwrap();
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
-    let now = TokioTime::current_time();
 
-    catalog.lookup(&question_req, now).await
+    catalog.handle_request::<TokioTime>(&question_req).await
 }
 
 // Handle boilerplate for the most common test case pattern: a positive response with a single A
