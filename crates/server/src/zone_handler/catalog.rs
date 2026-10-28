@@ -129,6 +129,14 @@ impl RequestHandler for Catalog {
             }
         }
 
+        match request.metadata.op_code {
+            OpCode::Query | OpCode::Update => {}
+            code => {
+                warn!(?code, "unimplemented op_code");
+                return error_response(request, ResponseCode::NotImp);
+            }
+        }
+
         let now = T::current_time();
         match request.metadata.op_code {
             OpCode::Query => {
@@ -177,10 +185,7 @@ impl RequestHandler for Catalog {
 
                 update(handlers, request, now).await
             }
-            c => {
-                warn!("unimplemented op_code: {:?}", c);
-                error_response(request, ResponseCode::NotImp)
-            }
+            _ => unreachable!("unhandled op_code"),
         }
     }
 }
