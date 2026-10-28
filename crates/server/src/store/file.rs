@@ -118,21 +118,6 @@ impl DerefMut for FileZoneHandler {
 
 #[async_trait::async_trait]
 impl ZoneHandler for FileZoneHandler {
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        self.in_memory.zone_type()
-    }
-
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.in_memory.axfr_policy()
-    }
-
-    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
-    fn origin(&self) -> &LowerName {
-        self.in_memory.origin()
-    }
-
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -221,6 +206,11 @@ impl ZoneHandler for FileZoneHandler {
         self.in_memory.nsec3_records(info, lookup_options).await
     }
 
+    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
+    fn origin(&self) -> &LowerName {
+        self.in_memory.origin()
+    }
+
     #[cfg(feature = "__dnssec")]
     fn nx_proof_kind(&self) -> Option<&NxProofKind> {
         self.in_memory.nx_proof_kind()
@@ -228,6 +218,16 @@ impl ZoneHandler for FileZoneHandler {
 
     fn metrics_label(&self) -> &'static str {
         "file"
+    }
+
+    /// What type is this zone
+    fn zone_type(&self) -> ZoneType {
+        self.in_memory.zone_type()
+    }
+
+    /// Return the policy for determining if AXFR requests are allowed
+    fn axfr_policy(&self) -> AxfrPolicy {
+        self.in_memory.axfr_policy()
     }
 }
 
