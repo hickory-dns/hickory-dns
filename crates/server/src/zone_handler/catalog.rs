@@ -49,45 +49,6 @@ pub struct Catalog {
     metrics: CatalogMetrics,
 }
 
-#[async_trait::async_trait]
-impl RequestHandler for Catalog {
-    /// Determines what needs to happen given the type of request, i.e. Query or Update.
-    ///
-    /// # Arguments
-    ///
-    /// * `request` - the requested action to perform.
-    async fn handle_request<T: Time>(&self, request: &Request) -> ResponseInfo {
-        trace!("request: {:?}", request);
-
-        let now = T::current_time();
-        match request.metadata.message_type {
-            // TODO think about threading query lookups for multiple lookups, this could be a huge improvement
-            //  especially for recursive lookups
-            MessageType::Query => match request.metadata.op_code {
-                OpCode::Query => {
-                    debug!("query received: {}", request.metadata.id);
-                    self.lookup(request, now).await
-                }
-                OpCode::Update => {
-                    debug!("update received: {}", request.metadata.id);
-                    self.update(request, now).await
-                }
-                c => {
-                    warn!("unimplemented op_code: {:?}", c);
-                    error_response(request, ResponseCode::NotImp)
-                }
-            },
-            MessageType::Response => {
-                warn!(
-                    "got a response as a request from id: {}",
-                    request.metadata.id
-                );
-                error_response(request, ResponseCode::FormErr)
-            }
-        }
-    }
-}
-
 impl Catalog {
     /// Constructs a new Catalog
     pub fn new() -> Self {
@@ -298,6 +259,45 @@ impl Catalog {
                 None
             }
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHandler for Catalog {
+    /// Determines what needs to happen given the type of request, i.e. Query or Update.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - the requested action to perform.
+    async fn handle_request<T: Time>(&self, request: &Request) -> ResponseInfo {
+        trace!("request: {:?}", request);
+
+        let now = T::current_time();
+        match request.metadata.message_type {
+            // TODO think about threading query lookups for multiple lookups, this could be a huge improvement
+            //  especially for recursive lookups
+            MessageType::Query => match request.metadata.op_code {
+                OpCode::Query => {
+                    debug!("query received: {}", request.metadata.id);
+                    self.lookup(request, now).await
+                }
+                OpCode::Update => {
+                    debug!("update received: {}", request.metadata.id);
+                    self.update(request, now).await
+                }
+                c => {
+                    warn!("unimplemented op_code: {:?}", c);
+                    error_response(request, ResponseCode::NotImp)
+                }
+            },
+            MessageType::Response => {
+                warn!(
+                    "got a response as a request from id: {}",
+                    request.metadata.id
+                );
+                error_response(request, ResponseCode::FormErr)
+            }
+        }
     }
 }
 
