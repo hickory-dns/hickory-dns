@@ -59,26 +59,32 @@ impl Catalog {
         }
     }
 
-    /// Insert or update the provided zone handlers
+    /// Given the requested query, lookup and return any matching results.
     ///
     /// # Arguments
     ///
-    /// * `name` - zone name, e.g. example.com.
-    /// * `handlers` - a vec of zone handler objects
-    pub fn upsert(&mut self, name: LowerName, handlers: Vec<Arc<dyn ZoneHandler>>) {
-        #[cfg(feature = "metrics")]
-        for handler in handlers.iter() {
-            self.metrics.add_handler(handler.as_ref())
+    /// * `request` - the query message.
+    /// * `response_edns` an optional `Edns` value for the response message
+    pub async fn lookup(&self, request: &Request, now: u64) -> ResponseInfo {
+        let query = request.query();
+        let handlers = self.find(query.name());
+
+        let Some(handlers) = handlers else {
+            // There are no zone handlers registered that can handle the request
+            return error_response(request, ResponseCode::Refused);
+        };
+
+        if query.query_type() == RecordType::AXFR {
+            zone_transfer(handlers, request, now).await
+        } else {
+            lookup(
+                handlers,
+                request,
+                #[cfg(feature = "metrics")]
+                &self.metrics,
+            )
+            .await
         }
-
-        self.handlers.insert(name, handlers);
-    }
-
-    /// Remove a zone from the catalog
-    pub fn remove(&mut self, name: &LowerName) -> Option<Vec<Arc<dyn ZoneHandler>>> {
-        // NOTE: metrics are not removed to avoid dropping counters that are potentially still
-        // being used by other zone handlers having the same labels
-        self.handlers.remove(name)
     }
 
     /// Update the zone given the Update request.
@@ -207,6 +213,28 @@ impl Catalog {
         error_response(update, ResponseCode::ServFail)
     }
 
+    /// Insert or update the provided zone handlers
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - zone name, e.g. example.com.
+    /// * `handlers` - a vec of zone handler objects
+    pub fn upsert(&mut self, name: LowerName, handlers: Vec<Arc<dyn ZoneHandler>>) {
+        #[cfg(feature = "metrics")]
+        for handler in handlers.iter() {
+            self.metrics.add_handler(handler.as_ref())
+        }
+
+        self.handlers.insert(name, handlers);
+    }
+
+    /// Remove a zone from the catalog
+    pub fn remove(&mut self, name: &LowerName) -> Option<Vec<Arc<dyn ZoneHandler>>> {
+        // NOTE: metrics are not removed to avoid dropping counters that are potentially still
+        // being used by other zone handlers having the same labels
+        self.handlers.remove(name)
+    }
+
     /// Checks whether the `Catalog` contains DNS records for `name`
     ///
     /// Use this when you know the exact `LowerName` that was used when
@@ -218,34 +246,6 @@ impl Catalog {
     /// want to use the zone handler it contains, use `find` instead.
     pub fn contains(&self, name: &LowerName) -> bool {
         self.handlers.contains_key(name)
-    }
-
-    /// Given the requested query, lookup and return any matching results.
-    ///
-    /// # Arguments
-    ///
-    /// * `request` - the query message.
-    /// * `response_edns` an optional `Edns` value for the response message
-    pub async fn lookup(&self, request: &Request, now: u64) -> ResponseInfo {
-        let query = request.query();
-        let handlers = self.find(query.name());
-
-        let Some(handlers) = handlers else {
-            // There are no zone handlers registered that can handle the request
-            return error_response(request, ResponseCode::Refused);
-        };
-
-        if query.query_type() == RecordType::AXFR {
-            zone_transfer(handlers, request, now).await
-        } else {
-            lookup(
-                handlers,
-                request,
-                #[cfg(feature = "metrics")]
-                &self.metrics,
-            )
-            .await
-        }
     }
 
     /// Recursively searches the catalog for a matching zone handler
