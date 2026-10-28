@@ -137,7 +137,6 @@ impl RequestHandler for Catalog {
             }
         }
 
-        let now = T::current_time();
         let query = request.query();
         // Find a registered zone handler that can handle the request.
         let Some(handlers) = self.find(query.name()) else {
@@ -148,7 +147,7 @@ impl RequestHandler for Catalog {
             OpCode::Query => {
                 debug!("query received: {}", request.metadata.id);
                 if query.query_type() == RecordType::AXFR {
-                    zone_transfer(handlers, request, now).await
+                    zone_transfer(handlers, request, T::current_time()).await
                 } else {
                     lookup(
                         handlers,
@@ -174,7 +173,7 @@ impl RequestHandler for Catalog {
                     return error_response(request, ResponseCode::FormErr);
                 }
 
-                update(handlers, request, now).await
+                update(handlers, request, T::current_time()).await
             }
             _ => unreachable!("unhandled op_code"),
         }
