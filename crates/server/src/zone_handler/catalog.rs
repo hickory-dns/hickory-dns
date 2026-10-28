@@ -272,30 +272,30 @@ impl RequestHandler for Catalog {
     async fn handle_request<T: Time>(&self, request: &Request) -> ResponseInfo {
         trace!("request: {:?}", request);
 
-        let now = T::current_time();
         match request.metadata.message_type {
-            // TODO think about threading query lookups for multiple lookups, this could be a huge improvement
-            //  especially for recursive lookups
-            MessageType::Query => match request.metadata.op_code {
-                OpCode::Query => {
-                    debug!("query received: {}", request.metadata.id);
-                    self.lookup(request, now).await
-                }
-                OpCode::Update => {
-                    debug!("update received: {}", request.metadata.id);
-                    self.update(request, now).await
-                }
-                c => {
-                    warn!("unimplemented op_code: {:?}", c);
-                    error_response(request, ResponseCode::NotImp)
-                }
-            },
+            MessageType::Query => {}
             MessageType::Response => {
                 warn!(
                     "got a response as a request from id: {}",
                     request.metadata.id
                 );
-                error_response(request, ResponseCode::FormErr)
+                return error_response(request, ResponseCode::FormErr);
+            }
+        }
+
+        let now = T::current_time();
+        match request.metadata.op_code {
+            OpCode::Query => {
+                debug!("query received: {}", request.metadata.id);
+                self.lookup(request, now).await
+            }
+            OpCode::Update => {
+                debug!("update received: {}", request.metadata.id);
+                self.update(request, now).await
+            }
+            c => {
+                warn!("unimplemented op_code: {:?}", c);
+                error_response(request, ResponseCode::NotImp)
             }
         }
     }
