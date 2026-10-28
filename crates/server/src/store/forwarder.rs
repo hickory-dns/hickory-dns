@@ -205,37 +205,6 @@ impl ForwardZoneHandler<TokioRuntimeProvider> {
 
 #[async_trait::async_trait]
 impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
-    /// Always External
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::External
-    }
-
-    /// AXFR requests are always denied for Forward zones
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
-    }
-
-    /// Whether the zone handler can perform DNSSEC validation
-    fn can_validate_dnssec(&self) -> bool {
-        #[cfg(feature = "__dnssec")]
-        {
-            self.resolver.options().validate
-        }
-        #[cfg(not(feature = "__dnssec"))]
-        {
-            false
-        }
-    }
-
-    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
-    ///
-    /// In the context of a forwarder, this is either a zone which this forwarder is associated,
-    ///   or `.`, the root zone for all zones. If this is not the root zone, then it will only forward
-    ///   for lookups which match the given zone name.
-    fn origin(&self) -> &LowerName {
-        &self.origin
-    }
-
     /// Forwards a lookup given the resolver configuration for this Forwarded zone
     async fn lookup(
         &self,
@@ -283,6 +252,15 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         ))))
     }
 
+    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
+    ///
+    /// In the context of a forwarder, this is either a zone which this forwarder is associated,
+    ///   or `.`, the root zone for all zones. If this is not the root zone, then it will only forward
+    ///   for lookups which match the given zone name.
+    fn origin(&self) -> &LowerName {
+        &self.origin
+    }
+
     #[cfg(feature = "__dnssec")]
     fn nx_proof_kind(&self) -> Option<&NxProofKind> {
         None
@@ -290,6 +268,28 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
 
     fn metrics_label(&self) -> &'static str {
         "forwarder"
+    }
+
+    /// Always External
+    fn zone_type(&self) -> ZoneType {
+        ZoneType::External
+    }
+
+    /// AXFR requests are always denied for Forward zones
+    fn axfr_policy(&self) -> AxfrPolicy {
+        AxfrPolicy::Deny
+    }
+
+    /// Whether the zone handler can perform DNSSEC validation
+    fn can_validate_dnssec(&self) -> bool {
+        #[cfg(feature = "__dnssec")]
+        {
+            self.resolver.options().validate
+        }
+        #[cfg(not(feature = "__dnssec"))]
+        {
+            false
+        }
     }
 }
 

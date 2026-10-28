@@ -45,29 +45,6 @@ pub use self::message_response::{MessageResponse, MessageResponseBuilder};
 /// ZoneHandler implementations can be used with a `Catalog`
 #[async_trait::async_trait]
 pub trait ZoneHandler: Send + Sync {
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType;
-
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy;
-
-    /// Whether the zone handler can perform DNSSEC validation
-    fn can_validate_dnssec(&self) -> bool {
-        false
-    }
-
-    /// Perform a dynamic update of a zone
-    async fn update(
-        &self,
-        _update: &Request,
-        _now: u64,
-    ) -> (Result<bool, ResponseCode>, Option<TSigResponseContext>) {
-        (Err(ResponseCode::NotImp), None)
-    }
-
-    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
-    fn origin(&self) -> &LowerName;
-
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -164,6 +141,30 @@ pub trait ZoneHandler: Send + Sync {
         )
     }
 
+    /// Returns all records in the zone.
+    ///
+    /// This will return `None` if the next zone handler in the zone handler chain should be used instead.
+    async fn zone_transfer(
+        &self,
+        _request: &Request,
+        _lookup_options: LookupOptions,
+        _now: u64,
+    ) -> Option<(
+        Result<ZoneTransfer, LookupError>,
+        Option<TSigResponseContext>,
+    )> {
+        Some((Err(LookupError::from(ResponseCode::NotImp)), None))
+    }
+
+    /// Perform a dynamic update of a zone
+    async fn update(
+        &self,
+        _update: &Request,
+        _now: u64,
+    ) -> (Result<bool, ResponseCode>, Option<TSigResponseContext>) {
+        (Err(ResponseCode::NotImp), None)
+    }
+
     /// Return the NSEC records based on the given name
     ///
     /// # Arguments
@@ -189,20 +190,8 @@ pub trait ZoneHandler: Send + Sync {
         lookup_options: LookupOptions,
     ) -> LookupControlFlow<AuthLookup>;
 
-    /// Returns all records in the zone.
-    ///
-    /// This will return `None` if the next zone handler in the zone handler chain should be used instead.
-    async fn zone_transfer(
-        &self,
-        _request: &Request,
-        _lookup_options: LookupOptions,
-        _now: u64,
-    ) -> Option<(
-        Result<ZoneTransfer, LookupError>,
-        Option<TSigResponseContext>,
-    )> {
-        Some((Err(LookupError::from(ResponseCode::NotImp)), None))
-    }
+    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
+    fn origin(&self) -> &LowerName;
 
     /// Returns the kind of non-existence proof used for this zone.
     #[cfg(feature = "__dnssec")]
@@ -210,6 +199,17 @@ pub trait ZoneHandler: Send + Sync {
 
     /// Returns the zone handler metrics label.
     fn metrics_label(&self) -> &'static str;
+
+    /// What type is this zone
+    fn zone_type(&self) -> ZoneType;
+
+    /// Return the policy for determining if AXFR requests are allowed
+    fn axfr_policy(&self) -> AxfrPolicy;
+
+    /// Whether the zone handler can perform DNSSEC validation
+    fn can_validate_dnssec(&self) -> bool {
+        false
+    }
 }
 
 /// Extension to ZoneHandler to allow for DNSSEC features

@@ -262,18 +262,6 @@ impl BlocklistZoneHandler {
 
 #[async_trait::async_trait]
 impl ZoneHandler for BlocklistZoneHandler {
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::External
-    }
-
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
-    }
-
-    fn origin(&self) -> &LowerName {
-        &self.origin
-    }
-
     /// Perform a blocklist lookup.  This will return LookupControlFlow::Break(Ok) on a match, or
     /// LookupControlFlow::Skip on no match.
     async fn lookup(
@@ -400,6 +388,10 @@ impl ZoneHandler for BlocklistZoneHandler {
         ))))
     }
 
+    fn origin(&self) -> &LowerName {
+        &self.origin
+    }
+
     #[cfg(feature = "__dnssec")]
     fn nx_proof_kind(&self) -> Option<&NxProofKind> {
         None
@@ -407,6 +399,14 @@ impl ZoneHandler for BlocklistZoneHandler {
 
     fn metrics_label(&self) -> &'static str {
         "blocklist"
+    }
+
+    fn zone_type(&self) -> ZoneType {
+        ZoneType::External
+    }
+
+    fn axfr_policy(&self) -> AxfrPolicy {
+        AxfrPolicy::Deny
     }
 }
 
