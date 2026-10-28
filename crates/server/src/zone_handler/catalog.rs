@@ -93,19 +93,6 @@ impl Catalog {
     pub fn contains(&self, name: &LowerName) -> bool {
         self.handlers.contains_key(name)
     }
-
-    /// Recursively searches the catalog for a matching zone handler
-    pub fn find(&self, name: &LowerName) -> Option<&Vec<Arc<dyn ZoneHandler + 'static>>> {
-        debug!("searching zone handlers for: {name}");
-        self.handlers.get(name).or_else(|| {
-            if !name.is_root() {
-                let name = name.base_name();
-                self.find(&name)
-            } else {
-                None
-            }
-        })
-    }
 }
 
 #[async_trait::async_trait]
@@ -137,9 +124,21 @@ impl RequestHandler for Catalog {
             }
         }
 
-        let query = request.query();
         // Find a registered zone handler that can handle the request.
-        let Some(handlers) = self.find(query.name()) else {
+        let query = request.query();
+        let mut name = query.name().clone();
+        debug!(%name, "searching zone handlers");
+        let mut handlers;
+        loop {
+            handlers = self.handlers.get(&name);
+            if handlers.is_some() || name.is_root() {
+                break;
+            }
+
+            name = name.base_name();
+        }
+
+        let Some(handlers) = handlers else {
             return error_response(request, ResponseCode::Refused);
         };
 
