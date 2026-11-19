@@ -42,6 +42,7 @@ pub mod iocompat {
     use tokio::io::{AsyncRead as TokioAsyncRead, AsyncWrite as TokioAsyncWrite, ReadBuf};
 
     /// Conversion from `tokio::io::{AsyncRead, AsyncWrite}` to `futures_io::{AsyncRead, AsyncWrite}`
+    #[allow(clippy::exhaustive_structs)]
     #[derive(Debug)]
     pub struct AsyncIoTokioAsStd<T: TokioAsyncRead + TokioAsyncWrite>(pub T);
 
@@ -83,6 +84,7 @@ pub mod iocompat {
     }
 
     /// Conversion from `futures_io::{AsyncRead, AsyncWrite}` to `tokio::io::{AsyncRead, AsyncWrite}`
+    #[allow(clippy::exhaustive_structs)]
     #[derive(Debug)]
     pub struct AsyncIoStdAsTokio<T: AsyncRead + AsyncWrite>(pub T);
 
@@ -404,6 +406,7 @@ pub trait DnsTcpListener: Send + Unpin + 'static {
 ///
 /// The connection can be a raw I/O stream or an initialized protocol connection.
 #[derive(Debug)]
+#[allow(clippy::exhaustive_structs)]
 pub struct Accepted<C> {
     /// The accepted connection.
     pub connection: C,
@@ -444,6 +447,7 @@ pub trait Time: Send + Sync + Unpin {
 
 /// New type which is implemented using tokio::time::{Delay, Timeout}
 #[cfg(any(test, feature = "tokio"))]
+#[allow(clippy::exhaustive_structs)]
 #[derive(Clone, Copy, Debug)]
 pub struct TokioTime;
 
