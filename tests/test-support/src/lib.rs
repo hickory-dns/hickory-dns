@@ -1,3 +1,5 @@
+#![allow(clippy::exhaustive_enums, clippy::exhaustive_structs)]
+
 use std::{
     cmp,
     collections::{HashMap, VecDeque, hash_map::Entry},

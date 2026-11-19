@@ -1,5 +1,9 @@
 #![allow(dead_code)]
-#![allow(clippy::dbg_macro)]
+#![allow(
+    clippy::dbg_macro,
+    clippy::exhaustive_enums,
+    clippy::exhaustive_structs
+)]
 
 use std::{
     fmt,
