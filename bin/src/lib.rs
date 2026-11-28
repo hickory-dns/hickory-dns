@@ -684,11 +684,8 @@ impl ServerSetup<'_> {
                     .map_err(|err| format!("failed to lookup local address: {err}"))?
             );
 
-            self.server.register(
-                Tcp::new(tcp_listener)
-                    .response_buffer_size(self.tcp_socket_config.response_buffer_size)
-                    .stream_timeout(self.stream_timeout()),
-            );
+            self.server
+                .register(Tcp::new(tcp_listener).stream_timeout(self.stream_timeout()));
         }
 
         Ok(())

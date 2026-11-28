@@ -17,7 +17,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures_util::{StreamExt, future::poll_fn};
+use futures_util::future::poll_fn;
 use hickory_net::runtime::{Accepted, DnsTcpListener, DnsUdpSocket};
 use hickory_proto::{
     op::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
@@ -27,12 +27,6 @@ use ipnet::IpNet;
 #[cfg(feature = "__tls")]
 use rustls::{ServerConfig, server::ResolvesServerCert};
 use tokio::task::JoinSet;
-#[cfg(any(
-    feature = "__tls",
-    feature = "__quic",
-    feature = "__https",
-    feature = "__h3"
-))]
 use tokio::time::{error::Elapsed, timeout};
 #[cfg(feature = "__tls")]
 use tokio_rustls::TlsAcceptor;
@@ -44,20 +38,15 @@ use crate::metrics::ResponseHandlerMetrics;
 #[cfg(feature = "__tls")]
 use crate::net::{
     runtime::iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
-    tls::{default_provider, tls_from_stream},
+    tls::default_provider,
 };
 use crate::{
     access::AccessControl,
-    net::{
-        BufDnsStreamHandle, DnsStreamHandle, NetError,
-        runtime::TokioTime,
-        tcp::TcpStream,
-        xfer::{DEFAULT_STREAM_BUFFER_SIZE, Protocol},
-    },
+    net::{NetError, runtime::TokioTime, xfer::Protocol},
     proto::{
         op::{
             Header, LowerQuery, MessageRequest, MessageType, Metadata, OpCode, Queries,
-            ResponseCode, SerialMessage,
+            ResponseCode,
         },
         serialize::binary::{BinDecodable, BinDecoder},
     },
@@ -78,8 +67,8 @@ mod quic_handler;
 pub use quic_handler::Quic;
 mod request_handler;
 pub use request_handler::{Request, RequestHandler, ResponseInfo};
-mod timeout_stream;
-pub use timeout_stream::TimeoutStream;
+mod stream_handler;
+use stream_handler::handle_stream;
 
 // TODO, would be nice to have a Slab for buffers here...
 /// A Futures based implementation of a DNS server
@@ -290,28 +279,17 @@ impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
 pub struct Tcp<L: DnsTcpListener> {
     listener: L,
     stream_timeout: Option<Duration>,
-    response_buffer_size: usize,
 }
 
 impl<L: DnsTcpListener> Tcp<L> {
     /// Constructs a new TCP transport.
     ///
     /// The `listener` must be already bound to the desired local address.
-    /// The stream timeout defaults to [`DEFAULT_STREAM_TIMEOUT`], and the response buffer
-    /// defaults to [`DEFAULT_STREAM_BUFFER_SIZE`].
+    /// The stream timeout defaults to [`DEFAULT_STREAM_TIMEOUT`].
     pub fn new(listener: L) -> Self {
         Self {
             listener,
             stream_timeout: Some(DEFAULT_STREAM_TIMEOUT),
-            response_buffer_size: DEFAULT_STREAM_BUFFER_SIZE,
-        }
-    }
-
-    /// Sets the maximum number of responses queued for sending per connection.
-    pub fn response_buffer_size(self, response_buffer_size: usize) -> Self {
-        Self {
-            response_buffer_size,
-            ..self
         }
     }
 
@@ -331,7 +309,6 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
         let Self {
             mut listener,
             stream_timeout,
-            response_buffer_size,
         } = self;
 
         let mut inner_join_set = JoinSet::new();
@@ -368,28 +345,7 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
             let cx = cx.clone();
             inner_join_set.spawn(async move {
                 debug!(%src_addr, "accepted TCP request");
-                // take the created stream...
-                let (buf_stream, stream_handle) = TcpStream::from_stream_with_buffer_size(
-                    connection,
-                    src_addr,
-                    response_buffer_size,
-                );
-                let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
-
-                while let Some(message) = timeout_stream.next().await {
-                    let message = match message {
-                        Ok(message) => message,
-                        Err(error) => {
-                            debug!(%src_addr, %error, "error in TCP request stream");
-                            // we're going to bail on this connection...
-                            return;
-                        }
-                    };
-
-                    // we don't spawn here to limit clients from getting too many resources
-                    cx.handle_raw_request(message, Protocol::Tcp, stream_handle.clone())
-                        .await;
-                }
+                handle_stream(connection, src_addr, Protocol::Tcp, stream_timeout, &cx).await
             });
 
             reap_tasks(&mut inner_join_set);
@@ -500,43 +456,23 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
                 debug!(%src_addr, "starting TLS request");
 
                 // perform the TLS
-                let Ok(tls_stream) = optional_timeout(
+                let tls_stream = optional_timeout(
                     handshake_timeout,
                     tls_acceptor.accept(AsyncIoStdAsTokio(connection)),
                 )
                 .await
-                else {
-                    warn!("tls timeout expired during handshake");
-                    return;
-                };
+                .inspect_err(|_| warn!("tls timeout expired during handshake"))?
+                .inspect_err(|error| debug!(%src_addr, %error, "tls handshake error"))?;
 
-                let tls_stream = match tls_stream {
-                    Ok(tls_stream) => AsyncIoTokioAsStd(tls_stream),
-                    Err(error) => {
-                        debug!(%src_addr, %error, "tls handshake error");
-                        return;
-                    }
-                };
                 debug!(%src_addr, "accepted TLS request");
-                let (buf_stream, stream_handle) = tls_from_stream(tls_stream, src_addr);
-                let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
-                while let Some(message) = timeout_stream.next().await {
-                    let message = match message {
-                        Ok(message) => message,
-                        Err(error) => {
-                            debug!(
-                                %src_addr, %error,
-                                "error in TLS request stream",
-                            );
-
-                            // kill this connection
-                            return;
-                        }
-                    };
-
-                    cx.handle_raw_request(message, Protocol::Tls, stream_handle.clone())
-                        .await;
-                }
+                handle_stream(
+                    AsyncIoTokioAsStd(tls_stream),
+                    src_addr,
+                    Protocol::Tls,
+                    stream_timeout,
+                    &cx,
+                )
+                .await
             });
 
             reap_tasks(&mut inner_join_set);
@@ -587,7 +523,7 @@ pub(super) trait SealedTransport: Send + 'static {
 }
 
 /// Reap finished tasks from a `JoinSet`, without awaiting or blocking.
-fn reap_tasks(join_set: &mut JoinSet<()>) {
+fn reap_tasks<T: 'static>(join_set: &mut JoinSet<T>) {
     while join_set.try_join_next().is_some() {}
 }
 
@@ -644,26 +580,6 @@ impl<T> ServerContext<T> {
 }
 
 impl<T: RequestHandler> ServerContext<T> {
-    async fn handle_raw_request(
-        &self,
-        message: SerialMessage,
-        protocol: Protocol,
-        mut stream_handle: BufDnsStreamHandle,
-    ) {
-        let (message, src_addr) = message.into_parts();
-        let Some((info, reporter)) = self
-            .handle_request(Bytes::from(message), src_addr, protocol)
-            .await
-        else {
-            return;
-        };
-
-        match stream_handle.send(SerialMessage::new(info.bytes, src_addr)) {
-            Ok(()) => reporter.report(&info.header),
-            Err(error) => warn!(%error, "failed to send response"),
-        }
-    }
-
     /// Decodes and handles a request
     async fn handle_request(
         &self,
@@ -964,12 +880,6 @@ fn is_unrecoverable_socket_error(err: &io::Error) -> bool {
 }
 
 /// Optionally applies a timeout to a future.
-#[cfg(any(
-    feature = "__tls",
-    feature = "__quic",
-    feature = "__https",
-    feature = "__h3"
-))]
 async fn optional_timeout<T>(
     timeout_opt: Option<Duration>,
     future: impl Future<Output = T>,
@@ -1308,7 +1218,7 @@ mod tests {
 
     #[test]
     fn task_reap_on_empty_joinset() {
-        let mut joinset = JoinSet::new();
+        let mut joinset = JoinSet::<()>::new();
 
         // this should return immediately
         reap_tasks(&mut joinset);

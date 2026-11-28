@@ -100,7 +100,7 @@ toml = { workspace = true, optional = true }
 bytes.workspace = true
 cfg-if.workspace = true
 data-encoding.workspace = true
-futures-util = { workspace = true, default-features = false, features = ["std"] }
+futures-util = { workspace = true, default-features = false, features = ["io", "std"] }
 h2 = { workspace = true, features = ["stream"], optional = true }
 h3 = { workspace = true, optional = true }
 h3-quinn = { workspace = true, optional = true }
@@ -113,7 +113,7 @@ serde = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
 time = { workspace = true, optional = true }
 tracing.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "sync"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "sync", "time"] }
 tokio-rustls = { workspace = true, optional = true }
 tokio-util.workspace = true
 hickory-proto = { workspace = true, features = ["serde"] }
@@ -122,7 +122,6 @@ hickory-resolver = { workspace = true, features = ["serde", "system-config", "to
 metrics = { workspace = true, optional = true }
 
 [dev-dependencies]
-futures-channel.workspace = true
 futures-executor = { workspace = true, default-features = false, features = ["std"] }
 hickory-proto = { workspace = true, features = ["serde", "testing"] }
 test-support.workspace = true
