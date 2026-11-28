@@ -17,10 +17,7 @@ use std::{
 
 use bytes::Bytes;
 use futures_util::{StreamExt, future::poll_fn};
-use hickory_net::{
-    runtime::{Accepted, DnsTcpListener, DnsUdpSocket},
-    udp::UdpStream,
-};
+use hickory_net::runtime::{Accepted, DnsTcpListener, DnsUdpSocket};
 use hickory_proto::{
     op::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
     rr::rdata::opt::NSIDPayload,
@@ -187,37 +184,27 @@ impl<S: DnsUdpSocket> Udp<S> {
 
 impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
     async fn run<H: RequestHandler>(self, cx: Arc<ServerContext<H>>) -> Result<(), NetError> {
-        // create the new UdpStream, the IP address isn't relevant, and ideally goes essentially no where.
-        //   the address used is acquired from the inbound queries
-        let (mut stream, stream_handle) = UdpStream::with_bound(
-            self.socket,
-            ([127, 255, 255, 254], 0).into(),
-            cx.max_payload_size,
-        );
-
+        let socket = Arc::new(self.socket);
+        let mut buf = vec![0; usize::from(cx.max_payload_size)];
         let mut inner_join_set = JoinSet::new();
         loop {
-            let Some(option) = cx.shutdown.run_until_cancelled(stream.next()).await else {
-                // Graceful shutdown
-                break;
-            };
-            let Some(message_res) = option else {
-                // End of stream
-                break;
-            };
-
-            let message = match message_res {
-                Err(error) => {
+            let (len, src_addr) = match cx
+                .shutdown
+                .run_until_cancelled(socket.recv_from(&mut buf))
+                .await
+            {
+                Some(Ok(received)) => received,
+                Some(Err(error)) => {
                     warn!(%error, "error receiving message on udp_socket");
                     if is_unrecoverable_socket_error(&error) {
                         break;
                     }
                     continue;
                 }
-                Ok(message) => message,
+                // Graceful shutdown
+                None => break,
             };
 
-            let src_addr = message.addr();
             debug!("received udp request from: {}", src_addr);
 
             // verify that the src address is safe for responses
@@ -230,11 +217,20 @@ impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
                 continue;
             }
 
+            let message = Bytes::copy_from_slice(&buf[..len]);
             let cx = cx.clone();
-            let stream_handle = stream_handle.with_remote_addr(src_addr);
+            let socket = socket.clone();
             inner_join_set.spawn(async move {
-                cx.handle_raw_request(message, Protocol::Udp, stream_handle)
-                    .await;
+                let Some((info, reporter)) =
+                    cx.handle_request(message, src_addr, Protocol::Udp).await
+                else {
+                    return;
+                };
+
+                match socket.send_to(&info.bytes, src_addr).await {
+                    Ok(_) => reporter.report(&info.header),
+                    Err(error) => warn!(%error, "failed to send response"),
+                }
             });
 
             reap_tasks(&mut inner_join_set);
