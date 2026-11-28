@@ -11,6 +11,7 @@ pub(super) async fn handle_stream<S: DnsTcpStream>(
     protocol: Protocol,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
     cx: &ServerContext<impl RequestHandler>,
 ) -> io::Result<()> {
     let (mut reader, mut writer) = stream.framed();
@@ -43,14 +44,15 @@ pub(super) async fn handle_stream<S: DnsTcpStream>(
         writer.feed(&info.bytes).inspect_err(
             |error| warn!(%src_addr, %protocol, %error, "failed to encode response"),
         )?;
-        writer
-            .flush()
+        optional_timeout(response_timeout, writer.flush())
             .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "response timeout elapsed"))
+            .and_then(|res| res)
             .inspect_err(|error| warn!(%src_addr, %protocol, %error, "failed to send response"))?;
 
         reporter.report(&info.header);
     }
 
-    let _ = writer.close().await;
+    let _ = optional_timeout(response_timeout, writer.close()).await;
     Ok(())
 }

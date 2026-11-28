@@ -619,7 +619,6 @@ struct ServerSetup<'a> {
     /// Timeout for receiving a complete request over a connection.
     request_timeout: Option<Duration>,
     /// Timeout for sending a complete response over a connection.
-    #[cfg_attr(not(any(feature = "__https", feature = "__quic")), allow(dead_code))]
     response_timeout: Option<Duration>,
     /// Timeout before closing an idle connection.
     idle_timeout: Option<Duration>,
@@ -687,7 +686,8 @@ impl ServerSetup<'_> {
             self.server.register(
                 Tcp::new(tcp_listener)
                     .idle_timeout(self.idle_timeout)
-                    .request_timeout(self.request_timeout),
+                    .request_timeout(self.request_timeout)
+                    .response_timeout(self.response_timeout),
             );
         }
 
@@ -724,7 +724,8 @@ impl ServerSetup<'_> {
                 Tls::new(tls_listener, Arc::new(tls_config))
                     .handshake_timeout(self.handshake_timeout)
                     .idle_timeout(self.idle_timeout)
-                    .request_timeout(self.request_timeout),
+                    .request_timeout(self.request_timeout)
+                    .response_timeout(self.response_timeout),
             );
         }
         Ok(())
