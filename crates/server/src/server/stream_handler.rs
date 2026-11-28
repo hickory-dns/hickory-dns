@@ -9,32 +9,32 @@ pub(super) async fn handle_stream<S: DnsTcpStream>(
     stream: S,
     src_addr: SocketAddr,
     protocol: Protocol,
-    stream_timeout: Option<Duration>,
+    idle_timeout: Option<Duration>,
+    request_timeout: Option<Duration>,
     cx: &ServerContext<impl RequestHandler>,
 ) -> io::Result<()> {
     let (mut reader, mut writer) = stream.framed();
 
     // Handle requests sequentially to bound per-connection resource usage.
     loop {
-        let bytes = match optional_timeout(stream_timeout, async {
-            if !reader.wait().await? {
-                return Ok(None);
-            }
-            reader.read().await.map(Some)
-        })
-        .await
-        {
-            Ok(Ok(Some(bytes))) => bytes,
-            Ok(Ok(None)) => break,
+        match optional_timeout(idle_timeout, reader.wait()).await {
+            Ok(Ok(true)) => {}
+            Ok(Ok(false)) => break,
             Ok(Err(error)) => {
                 debug!(%src_addr, %protocol, %error, "error in request stream");
                 return Err(error);
             }
             Err(_) => {
-                debug!(%src_addr, %protocol, "timeout elapsed on stream");
+                debug!(%src_addr, %protocol, "idle timeout elapsed on stream");
                 break;
             }
-        };
+        }
+
+        let bytes = optional_timeout(request_timeout, reader.read())
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "request timeout elapsed"))
+            .and_then(|res| res)
+            .inspect_err(|error| debug!(%src_addr, %protocol, %error, "error in request stream"))?;
 
         let Some((info, reporter)) = cx.handle_request(bytes, src_addr, protocol).await else {
             continue;

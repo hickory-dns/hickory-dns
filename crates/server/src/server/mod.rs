@@ -278,27 +278,36 @@ impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
 #[derive(Debug)]
 pub struct Tcp<L: DnsTcpListener> {
     listener: L,
-    stream_timeout: Option<Duration>,
+    idle_timeout: Option<Duration>,
+    request_timeout: Option<Duration>,
 }
 
 impl<L: DnsTcpListener> Tcp<L> {
     /// Constructs a new TCP transport.
     ///
     /// The `listener` must be already bound to the desired local address.
-    /// The stream timeout defaults to [`DEFAULT_STREAM_TIMEOUT`].
+    /// Timeouts default to [`DEFAULT_IDLE_TIMEOUT`] and [`DEFAULT_REQUEST_TIMEOUT`].
     pub fn new(listener: L) -> Self {
         Self {
             listener,
-            stream_timeout: Some(DEFAULT_STREAM_TIMEOUT),
+            idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
+            request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
         }
     }
 
-    /// Sets the timeout for receiving the next request on a stream; pass `None` to disable it.
-    ///
-    /// Connections that do not send a complete request within this period are closed.
-    pub fn stream_timeout(self, stream_timeout: Option<Duration>) -> Self {
+    /// Sets the timeout before closing an idle connection; pass `None` to disable it.
+    pub fn idle_timeout(self, idle_timeout: Option<Duration>) -> Self {
         Self {
-            stream_timeout,
+            idle_timeout,
+            ..self
+        }
+    }
+
+    /// Sets the timeout for receiving a complete request once it has started; pass `None` to
+    /// disable it.
+    pub fn request_timeout(self, request_timeout: Option<Duration>) -> Self {
+        Self {
+            request_timeout,
             ..self
         }
     }
@@ -308,7 +317,8 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
     async fn run(self, cx: Arc<ServerContext<impl RequestHandler>>) -> Result<(), NetError> {
         let Self {
             mut listener,
-            stream_timeout,
+            idle_timeout,
+            request_timeout,
         } = self;
 
         let mut inner_join_set = JoinSet::new();
@@ -345,7 +355,15 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
             let cx = cx.clone();
             inner_join_set.spawn(async move {
                 debug!(%src_addr, "accepted TCP request");
-                handle_stream(connection, src_addr, Protocol::Tcp, stream_timeout, &cx).await
+                handle_stream(
+                    connection,
+                    src_addr,
+                    Protocol::Tcp,
+                    idle_timeout,
+                    request_timeout,
+                    &cx,
+                )
+                .await
             });
 
             reap_tasks(&mut inner_join_set);
@@ -370,7 +388,8 @@ pub struct Tls<L: DnsTcpListener> {
     listener: L,
     tls_config: Arc<ServerConfig>,
     handshake_timeout: Option<Duration>,
-    stream_timeout: Option<Duration>,
+    idle_timeout: Option<Duration>,
+    request_timeout: Option<Duration>,
 }
 
 #[cfg(feature = "__tls")]
@@ -378,14 +397,15 @@ impl<L: DnsTcpListener> Tls<L> {
     /// Constructs a new TLS transport with the provided [`ServerConfig`].
     ///
     /// The `listener` must already be bound to a local address, and `tls_config` should enable the
-    /// `dot` ALPN protocol. Timeouts default to [`DEFAULT_HANDSHAKE_TIMEOUT`] and
-    /// [`DEFAULT_STREAM_TIMEOUT`].
+    /// `dot` ALPN protocol. Timeouts default to [`DEFAULT_HANDSHAKE_TIMEOUT`],
+    /// [`DEFAULT_IDLE_TIMEOUT`], and [`DEFAULT_REQUEST_TIMEOUT`].
     pub fn new(listener: L, tls_config: Arc<ServerConfig>) -> Self {
         Self {
             listener,
             tls_config,
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
-            stream_timeout: Some(DEFAULT_STREAM_TIMEOUT),
+            idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
+            request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
         }
     }
 
@@ -397,12 +417,19 @@ impl<L: DnsTcpListener> Tls<L> {
         }
     }
 
-    /// Sets the timeout for receiving the next request on a stream; pass `None` to disable it.
-    ///
-    /// Connections that do not send a complete request within this period are closed.
-    pub fn stream_timeout(self, stream_timeout: Option<Duration>) -> Self {
+    /// Sets the timeout before closing an idle connection; pass `None` to disable it.
+    pub fn idle_timeout(self, idle_timeout: Option<Duration>) -> Self {
         Self {
-            stream_timeout,
+            idle_timeout,
+            ..self
+        }
+    }
+
+    /// Sets the timeout for receiving a complete request once it has started; pass `None` to
+    /// disable it.
+    pub fn request_timeout(self, request_timeout: Option<Duration>) -> Self {
+        Self {
+            request_timeout,
             ..self
         }
     }
@@ -415,7 +442,8 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
             mut listener,
             tls_config,
             handshake_timeout,
-            stream_timeout,
+            idle_timeout,
+            request_timeout,
         } = self;
 
         let tls_acceptor = TlsAcceptor::from(tls_config);
@@ -469,7 +497,8 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
                     AsyncIoTokioAsStd(tls_stream),
                     src_addr,
                     Protocol::Tls,
-                    stream_timeout,
+                    idle_timeout,
+                    request_timeout,
                     &cx,
                 )
                 .await
@@ -493,13 +522,15 @@ impl<L: DnsTcpListener + fmt::Debug> fmt::Debug for Tls<L> {
             listener,
             tls_config: _,
             handshake_timeout,
-            stream_timeout,
+            idle_timeout,
+            request_timeout,
         } = self;
 
         f.debug_struct("Tls")
             .field("listener", listener)
             .field("handshake_timeout", handshake_timeout)
-            .field("stream_timeout", stream_timeout)
+            .field("idle_timeout", idle_timeout)
+            .field("request_timeout", request_timeout)
             .finish_non_exhaustive()
     }
 }
@@ -901,13 +932,6 @@ pub const DEFAULT_RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Default timeout before closing an idle connection.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Default timeout for receiving the next request on a TCP or TLS stream.
-///
-/// A single timer covers both the idle period and receiving the request, so this is
-/// [`DEFAULT_IDLE_TIMEOUT`] plus [`DEFAULT_REQUEST_TIMEOUT`].
-pub const DEFAULT_STREAM_TIMEOUT: Duration =
-    DEFAULT_IDLE_TIMEOUT.saturating_add(DEFAULT_REQUEST_TIMEOUT);
 
 /// Default number of requests a transport handles concurrently.
 pub const DEFAULT_MAX_CONCURRENT: NonZero<usize> = NonZero::new(32).unwrap();
