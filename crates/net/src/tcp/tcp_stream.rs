@@ -109,27 +109,6 @@ impl<S: DnsTcpStream> TcpStream<S> {
         (stream, message_sender)
     }
 
-    /// Initializes a TcpStream with an established connection and explicit buffer size.
-    ///
-    /// Use this when you need a larger buffer to handle high message rates without
-    /// dropping messages due to backpressure.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - the established IO stream for communication
-    /// * `peer_addr` - address of the remote peer
-    /// * `buffer_size` - maximum number of messages that can be queued for sending
-    pub fn from_stream_with_buffer_size(
-        stream: S,
-        peer_addr: SocketAddr,
-        buffer_size: usize,
-    ) -> (Self, BufDnsStreamHandle) {
-        let (message_sender, outbound_messages) =
-            BufDnsStreamHandle::with_buffer_size(peer_addr, buffer_size);
-        let stream = Self::from_stream_with_receiver(stream, peer_addr, outbound_messages);
-        (stream, message_sender)
-    }
-
     /// Wraps a stream where a sender and receiver have already been established
     pub fn from_stream_with_receiver(
         socket: S,
