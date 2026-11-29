@@ -102,7 +102,14 @@ async fn test_client() -> (Client<TokioRuntimeProvider>, Server<Catalog>) {
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
     let nsid = NSIDPayload::new(vec![0xC0, 0xFF, 0xEE]).unwrap();
-    let mut server = Server::with_access(catalog, [], [], DEFAULT_MAX_PAYLOAD_LEN, Some(nsid));
+    let mut server = Server::with_access(
+        catalog,
+        [],
+        [],
+        DEFAULT_MAX_PAYLOAD_LEN,
+        DEFAULT_MAX_PAYLOAD_LEN,
+        Some(nsid),
+    );
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let addr = socket.local_addr().unwrap();
     server.register(Udp::new(socket));

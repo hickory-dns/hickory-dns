@@ -59,6 +59,11 @@ directory = "/var/named"
 ## The largest UDP payload the server accepts and advertises in its EDNS responses.
 # udp_max_payload_size = 1232
 
+## The largest UDP response the server sends. Responses are limited to the smaller
+##  of this value and the payload size the requestor advertises in EDNS; larger
+##  answers are truncated, so the requestor retries over TCP.
+# max_udp_response_payload_size = 1232
+
 ## Default zones, these should be present on all nameservers, except in rare
 ##  configuration cases
 [[zones]]
