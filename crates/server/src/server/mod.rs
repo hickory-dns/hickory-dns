@@ -95,15 +95,27 @@ pub struct Server<T: RequestHandler> {
 impl<T: RequestHandler> Server<T> {
     /// Creates a new Server with the specified Handler.
     pub fn new(handler: T) -> Self {
-        Self::with_access(handler, [], [], DEFAULT_MAX_PAYLOAD_LEN, None)
+        Self::with_access(
+            handler,
+            [],
+            [],
+            DEFAULT_MAX_PAYLOAD_LEN,
+            DEFAULT_MAX_PAYLOAD_LEN,
+            None,
+        )
     }
 
     /// Creates a new Server with the specified Handler and denied/allowed networks.
+    ///
+    /// `max_payload_size` is the server's own UDP payload size, which determines its receive
+    /// buffer size and the payload size it advertises in EDNS. `max_udp_response_payload_size`
+    /// is an upper limit on the size of UDP responses the server will send.
     pub fn with_access(
         handler: T,
         denied_networks: impl IntoIterator<Item = IpNet>,
         allowed_networks: impl IntoIterator<Item = IpNet>,
         max_payload_size: u16,
+        max_udp_response_payload_size: u16,
         nsid: Option<NSIDPayload>,
     ) -> Self {
         Self {
@@ -112,6 +124,7 @@ impl<T: RequestHandler> Server<T> {
                 denied_networks,
                 allowed_networks,
                 max_payload_size,
+                max_udp_response_payload_size,
                 nsid,
             )),
             join_set: JoinSet::new(),
@@ -737,6 +750,12 @@ pub(super) struct ServerContext<T> {
     /// This should match the server's receive buffer size. This value will be used in outgoing EDNS
     /// pseudo-records.
     max_payload_size: u16,
+    /// Upper bound on the requestor's UDP payload size.
+    ///
+    /// Requestors advertise the largest UDP payload they accept in EDNS. UDP responses are
+    /// limited to the smaller of that value and this one; larger answers are truncated so the
+    /// requestor retries over TCP. This bounds how much traffic a single query can reflect.
+    max_udp_response_payload_size: u16,
     access: AccessControl,
     shutdown: CancellationToken,
 }
@@ -747,6 +766,7 @@ impl<T> ServerContext<T> {
         denied_networks: impl IntoIterator<Item = IpNet>,
         allowed_networks: impl IntoIterator<Item = IpNet>,
         max_payload_size: u16,
+        max_udp_response_payload_size: u16,
         nsid: Option<NSIDPayload>,
     ) -> Self {
         let mut access = AccessControl::default();
@@ -757,6 +777,7 @@ impl<T> ServerContext<T> {
             handler,
             nsid,
             max_payload_size,
+            max_udp_response_payload_size,
             access,
             shutdown: CancellationToken::new(),
         }
@@ -879,6 +900,7 @@ impl<T: RequestHandler> ServerContext<T> {
                 Request {
                     message,
                     response_edns,
+                    max_udp_response_payload_size: self.max_udp_response_payload_size,
                     raw: message_bytes,
                     src: src_addr,
                     protocol,
@@ -976,7 +998,7 @@ fn error_response(
     };
 
     let response = match queries.as_ref() {
-        Some(queries) => MessageResponseBuilder::new(queries, response_edns, None),
+        Some(queries) => MessageResponseBuilder::new(queries, response_edns, 512),
         None => MessageResponseBuilder::no_queries(response_edns),
     };
 

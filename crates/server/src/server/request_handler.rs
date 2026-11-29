@@ -24,11 +24,19 @@ use crate::{
 };
 
 /// An incoming request to the DNS catalog
+///
+/// This combines the data of a single request with the configuration parameters that apply to
+/// the response.
 #[derive(Debug)]
 pub struct Request {
     /// Message with the associated query or update data
     pub(crate) message: MessageRequest,
     pub(crate) response_edns: Option<Edns>,
+    /// Upper bound on the requestor's UDP payload size, from the server's configuration.
+    ///
+    /// The requestor's advertised payload size is clamped to this value when sizing UDP
+    /// responses, so that a large advertised value cannot be used to amplify reflected traffic.
+    pub(super) max_udp_response_payload_size: u16,
     pub(super) raw: Bytes,
     /// Source address of the Client
     pub(super) src: SocketAddr,
@@ -59,6 +67,7 @@ impl Request {
         Ok(Self {
             message,
             response_edns,
+            max_udp_response_payload_size: DEFAULT_MAX_PAYLOAD_LEN,
             raw: Bytes::from(raw),
             src,
             protocol,
@@ -79,14 +88,22 @@ impl Request {
         Ok(Self {
             message,
             response_edns: None,
+            max_udp_response_payload_size: DEFAULT_MAX_PAYLOAD_LEN,
             raw: Bytes::from(encoded),
             src,
             protocol,
         })
     }
 
-    pub(crate) fn max_payload_size(&self) -> Option<u16> {
-        self.message.edns.as_ref().map(|edns| edns.max_payload())
+    /// The upper size limit of UDP responses to this request, in bytes.
+    ///
+    /// This is the payload size the requestor advertised in its EDNS OPT pseudo-record, clamped
+    /// to the server's configured upper bound. If the request had no OPT pseudo-record, RFC 1035
+    /// section 4.2.1 restricts the response to 512 bytes.
+    pub(crate) fn max_payload_size(&self) -> u16 {
+        self.message.edns.as_ref().map_or(512, |edns| {
+            edns.max_payload().min(self.max_udp_response_payload_size)
+        })
     }
 
     /// The query contained in the request

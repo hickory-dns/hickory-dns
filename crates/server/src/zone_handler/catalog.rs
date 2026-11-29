@@ -205,7 +205,7 @@ impl Catalog {
                 let response = MessageResponseBuilder::new(
                     &update.queries,
                     update.response_edns.as_ref(),
-                    Some(update.max_payload()),
+                    update.max_payload_size(),
                 );
                 let mut response_meta =
                     Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
@@ -223,7 +223,7 @@ impl Catalog {
                     let tbs_response = MessageResponseBuilder::new(
                         &update.queries,
                         update.response_edns.as_ref(),
-                        Some(update.max_payload()),
+                        update.max_payload_size(),
                     )
                     .build_no_records(response_meta);
                     if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
@@ -560,7 +560,7 @@ fn error_response(request: &Request, response_code: ResponseCode) -> ResponseInf
             response_edns = Some(&new_edns);
         }
     }
-    MessageResponseBuilder::new(&request.queries, response_edns, Some(request.max_payload()))
+    MessageResponseBuilder::new(&request.queries, response_edns, request.max_payload_size())
         .error_msg(&request.metadata, response_code)
         .encode(request.protocol())
 }

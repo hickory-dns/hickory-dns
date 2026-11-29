@@ -41,11 +41,12 @@ where
     additionals: Additionals,
     signature: Option<Box<Record<TSIG>>>,
     edns: Option<&'q Edns>,
-    /// The requestor's UDP payload size.
+    /// The upper size limit of UDP responses, in bytes.
     ///
-    /// This limits the allowable size of UDP responses. It is determined by the EDNS OPT
-    /// pseudo-record in the request, if present.
-    max_payload_size: Option<u16>,
+    /// This is the payload size the requestor advertised in its EDNS OPT pseudo-record, clamped
+    /// to the server's configured upper bound, or 512 bytes if the request carried no OPT
+    /// pseudo-record.
+    max_payload_size: u16,
 }
 
 impl<'q, 'a, A, N, S, D> MessageResponse<'q, 'a, A, N, S, D>
@@ -95,9 +96,7 @@ where
         let mut bytes = Vec::with_capacity(512);
         let mut encoder = BinEncoder::new(&mut bytes);
         encoder.set_max_size(match protocol {
-            // If the request did not include EDNS, RFC 1035 section 4.2.1 restricts the message to
-            // 512 bytes
-            Protocol::Udp => self.max_payload_size.unwrap_or(512),
+            Protocol::Udp => self.max_payload_size,
             _ => u16::MAX,
         });
 
@@ -206,11 +205,12 @@ pub struct MessageResponseBuilder<'q> {
     queries: Option<&'q Queries>,
     signature: Option<Box<Record<TSIG>>>,
     edns: Option<&'q Edns>,
-    /// The requestor's UDP payload size.
+    /// The upper size limit of UDP responses, in bytes.
     ///
-    /// This limits the allowable size of UDP responses. It is determined by the EDNS OPT
-    /// pseudo-record in the request, if present.
-    max_payload_size: Option<u16>,
+    /// This is the payload size the requestor advertised in its EDNS OPT pseudo-record, clamped
+    /// to the server's configured upper bound, or 512 bytes if the request carried no OPT
+    /// pseudo-record.
+    max_payload_size: u16,
 }
 
 impl<'q> MessageResponseBuilder<'q> {
@@ -242,7 +242,7 @@ impl<'q> MessageResponseBuilder<'q> {
     /// }
     /// ```
     pub fn from_message_request(message: &'q MessageRequest) -> Self {
-        Self::new(&message.queries, None, Some(message.max_payload()))
+        Self::new(&message.queries, None, message.max_payload())
     }
 
     /// Constructs a new response builder
@@ -251,12 +251,8 @@ impl<'q> MessageResponseBuilder<'q> {
     ///
     /// * `queries` - queries (from the Request) to associate with the Response
     /// * `edns` - Optional Edns data to associate with the Response
-    /// * `max_payload_size` - UDP payload size from the request's EDNS pseudo-record
-    pub fn new(
-        queries: &'q Queries,
-        edns: Option<&'q Edns>,
-        max_payload_size: Option<u16>,
-    ) -> Self {
+    /// * `max_payload_size` - upper size limit of UDP responses, in bytes
+    pub fn new(queries: &'q Queries, edns: Option<&'q Edns>, max_payload_size: u16) -> Self {
         MessageResponseBuilder {
             queries: Some(queries),
             signature: None,
@@ -275,7 +271,7 @@ impl<'q> MessageResponseBuilder<'q> {
             queries: None,
             signature: None,
             edns,
-            max_payload_size: None,
+            max_payload_size: 512,
         }
     }
 
@@ -367,7 +363,8 @@ impl<'q> MessageResponseBuilder<'q> {
             additionals: Box::new(None.into_iter()),
             signature: self.signature,
             edns: self.edns,
-            max_payload_size: None,
+            // Error responses are small, so the RFC 1035 section 4.2.1 limit always suffices.
+            max_payload_size: 512,
         }
     }
 }
@@ -578,7 +575,7 @@ mod tests {
 
         eprintln!("query: {:?}", *msg.queries);
 
-        MessageResponseBuilder::new(&msg.queries, None, None)
+        MessageResponseBuilder::new(&msg.queries, None, 512)
             .build_no_records(Metadata::response_from_request(&msg.metadata))
             .destructive_emit(&mut encoder)
             .unwrap();
