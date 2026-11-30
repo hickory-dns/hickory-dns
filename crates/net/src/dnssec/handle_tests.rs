@@ -24,7 +24,7 @@ use crate::{
         op::{DnsRequest, DnsRequestOptions, DnsResponse, Message, Query, ResponseCode},
         rr::{
             DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType,
-            rdata::{A, NS, SOA},
+            rdata::{A, CNAME, NS, SOA},
         },
     },
     runtime::TokioRuntimeProvider,
@@ -196,6 +196,198 @@ async fn bogus_nodata_unrelated_insecure_record() {
             ..
         })
     );
+}
+
+/// A signed CNAME doesn't prove anything about its target, so an NXDOMAIN or NODATA response
+/// for the target still needs a valid NSEC/NSEC3 denial.
+///
+/// Regression test for <https://github.com/hickory-dns/hickory-dns/issues/4232>.
+#[tokio::test]
+async fn bogus_cname_denial() {
+    subscribe();
+
+    for response_code in [ResponseCode::NXDomain, ResponseCode::NoError] {
+        for denial in [Denial::Nothing, Denial::Soa, Denial::UnrelatedNsec] {
+            assert_bogus(cname_denial(response_code, true, denial).await);
+        }
+    }
+}
+
+/// Control: the same denials without a CNAME are rejected.
+#[tokio::test]
+async fn bogus_denial_without_cname() {
+    subscribe();
+
+    for response_code in [ResponseCode::NXDomain, ResponseCode::NoError] {
+        for denial in [Denial::Nothing, Denial::Soa, Denial::UnrelatedNsec] {
+            assert_bogus(cname_denial(response_code, false, denial).await);
+        }
+    }
+}
+
+/// A CNAME with a valid denial for its target is accepted.
+#[tokio::test]
+async fn secure_cname_denial() {
+    subscribe();
+
+    let response = cname_denial(ResponseCode::NoError, true, Denial::NoData)
+        .await
+        .unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Secure);
+
+    let response = cname_denial(ResponseCode::NXDomain, true, Denial::NxDomain)
+        .await
+        .unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Secure);
+}
+
+/// A CNAME chain ending in a positive answer is accepted.
+#[tokio::test]
+async fn secure_cname_answer() {
+    subscribe();
+
+    let mut builder = MockHandleBuilder::new(Parent::Insecure);
+    let zone = signed_zone(&mut builder);
+    let owner = Name::from_ascii("_25._tcp.mx.sec.").unwrap();
+    let target = Name::from_ascii("tlsa.sec.").unwrap();
+    let soa = sign([unsigned_soa(zone.signer_name())], &zone);
+    for name in [&owner, &target] {
+        builder.respond(name, RecordType::NS, [], soa.clone());
+    }
+
+    let mut answers = sign([cname(&owner, &target)], &zone);
+    answers.extend(sign([a(&target)], &zone));
+    builder.respond(&owner, RecordType::A, answers, []);
+    let (handle, _) = builder.build();
+
+    let response = handle
+        .lookup(
+            Query::new(owner, RecordType::A),
+            DnsRequestOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        response
+            .answers
+            .iter()
+            .all(|record| record.proof == Proof::Secure)
+    );
+}
+
+/// Answer an A query for `_25._tcp.mx.sec.` in the signed `sec.` zone with `response_code`, a
+/// signed CNAME to `tlsa.sec.` if `with_cname` is set, and the given denial.
+async fn cname_denial(
+    response_code: ResponseCode,
+    with_cname: bool,
+    denial: Denial,
+) -> Result<DnsResponse, NetError> {
+    let mut builder = MockHandleBuilder::new(Parent::Insecure);
+    let zone = signed_zone(&mut builder);
+    let owner = Name::from_ascii("_25._tcp.mx.sec.").unwrap();
+    let target = Name::from_ascii("tlsa.sec.").unwrap();
+    let soa = sign([unsigned_soa(zone.signer_name())], &zone);
+    for name in [&owner, &target] {
+        builder.respond(name, RecordType::NS, [], soa.clone());
+    }
+
+    let nsec = |name: &str, next: &str, types: &[RecordType]| {
+        sign(
+            [Record::from_rdata(
+                Name::from_ascii(name).unwrap(),
+                TTL,
+                RData::DNSSEC(DNSSECRData::NSEC(NSEC::new(
+                    Name::from_ascii(next).unwrap(),
+                    types.iter().copied(),
+                ))),
+            )],
+            &zone,
+        )
+    };
+
+    let mut message = Message::query();
+    message.metadata.response_code = response_code;
+    if with_cname {
+        message.add_answers(sign([cname(&owner, &target)], &zone));
+    }
+
+    match denial {
+        Denial::Nothing => {}
+        Denial::Soa => {
+            message.add_authorities(soa);
+        }
+        Denial::UnrelatedNsec => {
+            message.add_authorities(soa);
+            // Owned by the CNAME owner, so it says nothing about the target.
+            message.add_authorities(nsec(
+                "_25._tcp.mx.sec.",
+                "a._25._tcp.mx.sec.",
+                &[RecordType::CNAME, RecordType::RRSIG, RecordType::NSEC],
+            ));
+        }
+        Denial::NoData => {
+            message.add_authorities(soa);
+            message.add_authorities(nsec(
+                "tlsa.sec.",
+                "z.sec.",
+                &[RecordType::TXT, RecordType::RRSIG, RecordType::NSEC],
+            ));
+        }
+        Denial::NxDomain => {
+            message.add_authorities(soa);
+            // Covers the wildcard `*.sec.`.
+            message.add_authorities(nsec(
+                "sec.",
+                "_25._tcp.mx.sec.",
+                &[
+                    RecordType::SOA,
+                    RecordType::NS,
+                    RecordType::DNSKEY,
+                    RecordType::RRSIG,
+                    RecordType::NSEC,
+                ],
+            ));
+            // Covers `tlsa.sec.`.
+            message.add_authorities(nsec(
+                "_25._tcp.mx.sec.",
+                "z.sec.",
+                &[RecordType::CNAME, RecordType::RRSIG, RecordType::NSEC],
+            ));
+        }
+    }
+
+    builder
+        .responses
+        .insert((LowerName::from(&owner), RecordType::A), message);
+    let (handle, _) = builder.build();
+    handle
+        .lookup(
+            Query::new(owner, RecordType::A),
+            DnsRequestOptions::default(),
+        )
+        .await
+}
+
+#[derive(Clone, Copy)]
+enum Denial {
+    Nothing,
+    Soa,
+    UnrelatedNsec,
+    NoData,
+    NxDomain,
+}
+
+fn assert_bogus(result: Result<DnsResponse, NetError>) {
+    match result {
+        Ok(response) => panic!("expected Bogus, got Ok: {:?}", response.answers),
+        Err(err) => assert_matches!(
+            err,
+            NetError::Dns(DnsError::Nsec {
+                proof: Proof::Bogus,
+                ..
+            })
+        ),
+    }
 }
 
 async fn lookup_child_a(handle: &DnssecDnsHandle<MockHandle>) -> Result<DnsResponse, NetError> {
@@ -417,6 +609,25 @@ fn unsigned_soa(name: &Name) -> Record {
     )
 }
 
+/// Add a signed zone `sec.`, securely delegated from the signed root.
+fn signed_zone(builder: &mut MockHandleBuilder) -> DnssecSigner {
+    let key = Ed25519SigningKey::from_pkcs8(&Ed25519SigningKey::generate_pkcs8().unwrap()).unwrap();
+    let public_key = key.to_public_key().unwrap();
+    let name = Name::from_ascii("sec.").unwrap();
+    let zone = DnssecSigner::new(
+        DNSKEY::from_key(&public_key),
+        Box::new(key),
+        name.clone(),
+        Duration::from_secs(86400),
+    );
+
+    let ds = sign([ds(&zone, &public_key)], &builder.root);
+    builder.respond(&name, RecordType::DS, ds, []);
+    builder.respond(&name, RecordType::DNSKEY, sign([dnskey(&zone)], &zone), []);
+    builder.respond(&name, RecordType::NS, sign([ns(&name)], &zone), []);
+    zone
+}
+
 fn ns(name: &Name) -> Record {
     Record::from_rdata(
         name.clone(),
@@ -430,6 +641,10 @@ fn ns(name: &Name) -> Record {
 
 fn a(name: &Name) -> Record {
     Record::from_rdata(name.clone(), TTL, RData::A(A(Ipv4Addr::new(192, 0, 2, 1))))
+}
+
+fn cname(name: &Name, target: &Name) -> Record {
+    Record::from_rdata(name.clone(), TTL, RData::CNAME(CNAME(target.clone())))
 }
 
 #[derive(Clone, Default)]

@@ -325,30 +325,55 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             }));
         }
 
-        if !authorities.is_empty()
+        let insecure_authorities = !authorities.is_empty()
             && authorities.iter().all(|(_, rrset)| {
                 rrset.records.iter().all(|x| x.proof == Proof::Insecure)
                     && rrset.signatures.iter().all(|x| x.proof == Proof::Insecure)
-            })
-        {
-            let search_start_name = match query.query_type {
-                RecordType::DS => query.name.base_name(),
-                _ => query.name.clone(),
-            };
-            if let Err(err) = self.find_ds_records(search_start_name, options).await {
+            });
+
+        // Return Ok if this is a valid positive response, following any CNAME chain in the
+        // answers. A CNAME doesn't prove anything about its target, so for a negative response,
+        // the denial must cover the name at the end of the chain.
+        let mut name = &query.name;
+        for _ in 0..=message.answers.len() {
+            if message.answers.iter().any(|record| {
+                record.name == *name
+                    && record.record_type() == query.query_type
+                    && record.dns_class == query.query_class
+            }) {
+                return Ok(message);
+            }
+
+            let target = message
+                .answers
+                .iter()
+                .find_map(|record| match &record.data {
+                    RData::CNAME(cname) if record.name == *name => Some(&cname.0),
+                    _ => None,
+                });
+
+            match target {
+                Some(target) => name = target,
+                None => break,
+            }
+        }
+
+        let mut denial_query = query.clone();
+        denial_query.name = name.clone();
+        let search_start_name = match query.query_type {
+            RecordType::DS => denial_query.name.base_name(),
+            _ => denial_query.name.clone(),
+        };
+
+        if insecure_authorities {
+            if let Err(err) = self
+                .find_ds_records(search_start_name.clone(), options)
+                .await
+            {
                 if err.proof == Proof::Insecure {
                     return Ok(message);
                 }
             }
-        }
-
-        // Return Ok if this is a valid positive response.
-        if message
-            .answers
-            .iter()
-            .any(|record| query.matches_record(record))
-        {
-            return Ok(message);
         }
 
         let nsec3s = message
@@ -386,13 +411,13 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         // 10.5.2
         let nsec_proof = match (!nsec3s.is_empty(), !nsecs.is_empty()) {
             (true, false) => verify_nsec3(
-                &query,
+                &denial_query,
                 find_soa_name(&message),
                 message.response_code,
                 &nsec3s,
             ),
             (false, true) => verify_nsec(
-                &query,
+                &denial_query,
                 find_soa_name(&message),
                 message.response_code,
                 &nsecs,
@@ -410,16 +435,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
                 //
                 // * If the query type is DS *and* the parent zone is Insecure
                 // * For other query types, if the queried name is provably Insecure
-                if let Err(err) = self
-                    .find_ds_records(
-                        match query.query_type {
-                            RecordType::DS => query.name.base_name(),
-                            _ => query.name.clone(),
-                        },
-                        options,
-                    )
-                    .await
-                {
+                if let Err(err) = self.find_ds_records(search_start_name, options).await {
                     if err.proof == Proof::Insecure {
                         return Ok(message);
                     }
