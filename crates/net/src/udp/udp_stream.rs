@@ -13,11 +13,7 @@ use std::io;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use futures_util::{
-    future::{BoxFuture, Future},
-    ready,
-    stream::Stream,
-};
+use futures_util::{future::Future, ready, stream::Stream};
 use tracing::{debug, trace, warn};
 
 use crate::error::NetError;
@@ -47,75 +43,9 @@ pub struct UdpStream<S: DnsUdpSocket> {
 }
 
 impl<S: DnsUdpSocket> UdpStream<S> {
-    /// This method is intended for client connections, see [`Self::with_bound`] for a method better
-    ///  for straight listening. It is expected that the resolver wrapper will be responsible for
-    ///  creating and managing new UdpStreams such that each new client would have a random port
-    ///  (reduce chance of cache poisoning). This will return a randomly assigned local port, unless
-    ///  a nonzero port number is specified in `bind_addr`.
-    ///
-    /// # Arguments
-    ///
-    /// * `remote_addr` - socket address for the remote connection (used to determine IPv4 or IPv6)
-    /// * `bind_addr` - optional local socket address to connect from (if a nonzero port number is
-    ///   specified, it will be used instead of randomly selecting a port)
-    /// * `os_port_selection` - Boolean parameter to specify whether to use the operating system's
-    ///   standard UDP port selection logic instead of Hickory's logic to
-    ///   securely select a random source port. We do not recommend using
-    ///   this option unless absolutely necessary, as the operating system
-    ///   may select ephemeral ports from a smaller range than Hickory, which
-    ///   can make response poisoning attacks easier to conduct. Some
-    ///   operating systems (notably, Windows) might display a user-prompt to
-    ///   allow a Hickory-specified port to be used, and setting this option
-    ///   will prevent those prompts from being displayed. If os_port_selection
-    ///   is true, avoid_local_udp_ports will be ignored.
-    /// * `max_payload_size` - the largest datagram this stream accepts, in bytes
-    /// * `provider` - async runtime provider, for I/O and timers
-    ///
-    /// # Return
-    ///
-    /// A tuple of a Future of a Stream which will handle sending and receiving messages, and a
-    ///  handle which can be used to send messages into the stream.
-    pub fn new(
-        remote_addr: SocketAddr,
-        bind_addr: Option<SocketAddr>,
-        avoid_local_ports: Option<Arc<HashSet<u16>>>,
-        os_port_selection: bool,
-        max_payload_size: u16,
-        provider: impl RuntimeProvider<Udp = S>,
-    ) -> (
-        BoxFuture<'static, Result<Self, NetError>>,
-        BufDnsStreamHandle,
-    ) {
-        let (message_sender, outbound_messages) = BufDnsStreamHandle::new(remote_addr);
-
-        // constructs a future for getting the next randomly bound port to a UdpSocket
-        let next_socket = NextRandomUdpSocket::new(
-            remote_addr,
-            bind_addr,
-            avoid_local_ports.unwrap_or_default(),
-            os_port_selection,
-            provider,
-        );
-
-        // This set of futures collapses the next udp socket into a stream which can be used for
-        //  sending and receiving udp packets.
-        let stream = Box::pin(async move {
-            Ok(Self {
-                socket: next_socket.await?,
-                outbound_messages,
-                receive_buffer: vec![0; usize::from(max_payload_size)],
-            })
-        });
-
-        (stream, message_sender)
-    }
-}
-
-impl<S: DnsUdpSocket> UdpStream<S> {
     /// Initialize the Stream with an already bound socket. Generally this should be only used for
-    ///  server listening sockets. See [`Self::new`] for a client oriented socket. Specifically,
-    ///  this requires there is already a bound socket, whereas `new` makes sure to randomize ports
-    ///  for additional cache poison prevention.
+    ///  server listening sockets. See [`UdpClientStream`](crate::udp::UdpClientStream) for client
+    ///  connections, which makes sure to randomize ports for additional cache poison prevention.
     ///
     /// # Arguments
     ///

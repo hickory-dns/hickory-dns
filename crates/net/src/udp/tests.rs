@@ -17,21 +17,21 @@ use crate::proto::op::{
 use crate::proto::rr::rdata::NULL;
 use crate::proto::rr::{Name, RData, Record, RecordType};
 use crate::runtime::RuntimeProvider;
+use crate::udp::udp_stream::NextRandomUdpSocket;
 use crate::udp::{UdpClientStream, UdpStream};
 use crate::xfer::dns_handle::DnsStreamHandle;
 use crate::xfer::{DnsRequestSender, FirstAnswer};
 
 /// Test next random udpsocket.
 pub(super) async fn next_random_socket_test(provider: impl RuntimeProvider) {
-    let (stream, _) = UdpStream::new(
+    let socket = NextRandomUdpSocket::new(
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 52),
         None,
-        None,
+        Arc::default(),
         false,
-        DEFAULT_MAX_PAYLOAD_LEN,
         provider,
     );
-    drop(stream.await.expect("failed to get next socket address"));
+    drop(socket.await.expect("failed to get next socket address"));
 }
 
 /// Test udp_stream.
