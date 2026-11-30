@@ -197,6 +197,14 @@ pub(crate) struct Config {
     /// Datagrams larger than this size are truncated by the kernel and fail to parse.
     #[serde(default = "default_udp_max_payload_size")]
     pub(crate) udp_max_payload_size: u16,
+    /// The largest UDP response the server sends, in bytes.
+    ///
+    /// Responses are limited to the smaller of this value and the payload size the requestor
+    /// advertises in EDNS. Larger answers are truncated, so the requestor retries over TCP.
+    ///
+    /// Defaults to 1232, per the 2020 DNS flag day.
+    #[serde(default = "default_udp_max_payload_size")]
+    pub(crate) max_udp_response_payload_size: u16,
 }
 
 /// Configuration options for UDP sockets.

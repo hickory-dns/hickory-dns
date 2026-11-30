@@ -317,6 +317,7 @@ impl DnsServer {
             udp_socket: udp_socket_config,
             tcp_socket: tcp_socket_config,
             udp_max_payload_size,
+            max_udp_response_payload_size,
         } = config;
 
         #[cfg(unix)]
@@ -350,6 +351,10 @@ impl DnsServer {
             return Err("udp_max_payload_size is smaller than 512 bytes".to_owned());
         }
 
+        if max_udp_response_payload_size < 512 {
+            return Err("max_udp_response_payload_size is smaller than 512 bytes".to_owned());
+        }
+
         if nsid_hostname {
             let hostname =
                 hostname::get().map_err(|e| format!("failed to get system hostname: {e}"))?;
@@ -365,6 +370,7 @@ impl DnsServer {
             deny_networks,
             allow_networks,
             udp_max_payload_size,
+            max_udp_response_payload_size,
             nsid,
         );
 
