@@ -158,7 +158,7 @@ impl<T: RequestHandler> Server<T> {
         query_path: String,
     ) -> Result<(), NetError> {
         self.join_set.spawn(h3_handler::handle_h3_with_server(
-            H3Server::with_socket_and_tls_config(socket, tls_config)?,
+            H3Server::new(socket, tls_config)?,
             handshake_timeout,
             idle_timeout,
             request_timeout,
