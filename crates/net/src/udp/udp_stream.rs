@@ -236,7 +236,7 @@ impl<P: RuntimeProvider> Future for NextRandomUdpSocket<P> {
                     }
 
                     trace!(port = bind_addr.port(), "binding UDP socket");
-                    let future = this.provider.bind_udp(bind_addr, this.name_server);
+                    let future = this.provider.connect_udp(bind_addr, this.name_server);
                     Some(Box::pin(async move { Ok(future.await?) }))
                 }
             }

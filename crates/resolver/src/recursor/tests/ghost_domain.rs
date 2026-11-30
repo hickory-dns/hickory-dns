@@ -278,12 +278,12 @@ impl RuntimeProvider for TestRuntimeProvider {
         self.0.connect_tcp(server_addr, bind_addr, timeout)
     }
 
-    fn bind_udp(
+    fn connect_udp(
         &self,
         local_addr: SocketAddr,
         server_addr: SocketAddr,
     ) -> std::pin::Pin<Box<dyn Send + Future<Output = Result<Self::Udp, io::Error>>>> {
-        self.0.bind_udp(local_addr, server_addr)
+        self.0.connect_udp(local_addr, server_addr)
     }
 }
 

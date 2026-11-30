@@ -1447,12 +1447,12 @@ mod tests {
             })
         }
 
-        fn bind_udp(
+        fn connect_udp(
             &self,
             local_addr: SocketAddr,
             server_addr: SocketAddr,
         ) -> Pin<Box<dyn Future<Output = Result<Self::Udp, io::Error>> + Send>> {
-            let inner = self.inner.bind_udp(local_addr, server_addr);
+            let inner = self.inner.connect_udp(local_addr, server_addr);
             let delay = self.delay;
             Box::pin(async move {
                 tokio::time::sleep(delay).await;
@@ -1960,7 +1960,7 @@ mod tests {
         );
     }
 
-    /// A [`RuntimeProvider`] wrapper that returns `io::ErrorKind::TimedOut` from `bind_udp`
+    /// A [`RuntimeProvider`] wrapper that returns `io::ErrorKind::TimedOut` from `connect_udp`
     /// for a specified set of server IPs, simulating a connection-level timeout. All other
     /// IPs are delegated to the inner provider.
     #[derive(Clone)]
@@ -2001,7 +2001,7 @@ mod tests {
             }
         }
 
-        fn bind_udp(
+        fn connect_udp(
             &self,
             local_addr: SocketAddr,
             server_addr: SocketAddr,
@@ -2009,7 +2009,7 @@ mod tests {
             if self.timeout_ips.contains(&server_addr.ip()) {
                 Box::pin(future::ready(Err(io::Error::from(io::ErrorKind::TimedOut))))
             } else {
-                self.inner.bind_udp(local_addr, server_addr)
+                self.inner.connect_udp(local_addr, server_addr)
             }
         }
     }
@@ -2132,7 +2132,7 @@ mod tests {
             }
         }
 
-        fn bind_udp(
+        fn connect_udp(
             &self,
             local_addr: SocketAddr,
             server_addr: SocketAddr,
@@ -2140,7 +2140,7 @@ mod tests {
             if self.pending_ips.contains(&server_addr.ip()) {
                 Box::pin(future::pending())
             } else {
-                self.inner.bind_udp(local_addr, server_addr)
+                self.inner.connect_udp(local_addr, server_addr)
             }
         }
     }
@@ -2276,7 +2276,7 @@ mod tests {
             }
         }
 
-        fn bind_udp(
+        fn connect_udp(
             &self,
             local_addr: SocketAddr,
             server_addr: SocketAddr,
@@ -2288,7 +2288,7 @@ mod tests {
                     Err(io::Error::from(io::ErrorKind::TimedOut))
                 })
             } else {
-                self.inner.bind_udp(local_addr, server_addr)
+                self.inner.connect_udp(local_addr, server_addr)
             }
         }
     }

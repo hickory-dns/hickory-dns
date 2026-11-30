@@ -340,7 +340,7 @@ impl RuntimeProvider for MockProvider {
         ))))
     }
 
-    fn bind_udp(
+    fn connect_udp(
         &self,
         _local_addr: SocketAddr,
         server_addr: SocketAddr,
