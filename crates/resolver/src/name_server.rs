@@ -2758,7 +2758,7 @@ mod mock_provider {
         }
 
         #[allow(clippy::unimplemented)]
-        fn bind_udp(
+        fn connect_udp(
             &self,
             _local_addr: std::net::SocketAddr,
             _server_addr: std::net::SocketAddr,

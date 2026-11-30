@@ -66,7 +66,7 @@ impl RuntimeProvider for PrintProvider {
         })
     }
 
-    fn bind_udp(
+    fn connect_udp(
         &self,
         local_addr: SocketAddr,
         server_addr: SocketAddr,

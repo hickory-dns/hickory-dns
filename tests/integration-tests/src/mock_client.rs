@@ -113,7 +113,7 @@ impl RuntimeProvider for MockRuntimeProvider {
         Box::pin(async { Ok(TcpPlaceholder) })
     }
 
-    fn bind_udp(
+    fn connect_udp(
         &self,
         _local_addr: SocketAddr,
         _server_addr: SocketAddr,

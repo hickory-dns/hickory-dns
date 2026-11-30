@@ -212,7 +212,7 @@ mod tokio_runtime {
             })
         }
 
-        fn bind_udp(
+        fn connect_udp(
             &self,
             local_addr: SocketAddr,
             server_addr: SocketAddr,
@@ -303,7 +303,7 @@ pub trait RuntimeProvider: Clone + Send + Sync + Unpin + 'static {
     /// through [`DnsUdpSocket::poll_send()`].
     ///
     /// *Notice: the future should be ready once returned at best effort. Otherwise UDP DNS may need much more retries.*
-    fn bind_udp(
+    fn connect_udp(
         &self,
         local_addr: SocketAddr,
         server_addr: SocketAddr,
