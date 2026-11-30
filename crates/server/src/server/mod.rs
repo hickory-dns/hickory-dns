@@ -129,43 +129,6 @@ impl<T: RequestHandler> Server<T> {
         self.join_set.spawn(transport.run(self.context.clone()));
     }
 
-    /// Register a UdpSocket to the Server for supporting DoH3 (DNS-over-HTTP/3). The UdpSocket should already be bound to either an
-    /// IPv6 or an IPv4 address.
-    ///
-    /// To make the server more resilient to DOS issues, there is a timeout. Care should be taken
-    ///  to not make this too low depending on use cases.
-    ///
-    /// # Arguments
-    /// * `listener` - a bound TCP (needs to be on a different port from standard TCP connections) socket
-    /// * `handshake_timeout` - timeout for performing QUIC handshakes
-    /// * `idle_timeout` - timeout before closing an idle connection
-    /// * `request_timeout` - timeout for receiving a complete request over a stream
-    /// * `server_cert_resolver` - resolver for certificate and key used to announce to clients
-    #[cfg(feature = "__h3")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn register_h3_listener(
-        &mut self,
-        socket: net::UdpSocket,
-        handshake_timeout: Option<Duration>,
-        idle_timeout: Option<Duration>,
-        request_timeout: Option<Duration>,
-        server_cert_resolver: Arc<dyn ResolvesServerCert>,
-        dns_hostname: Option<String>,
-        query_path: String,
-    ) -> io::Result<()> {
-        self.join_set.spawn(h3_handler::handle_h3(
-            socket,
-            handshake_timeout,
-            idle_timeout,
-            request_timeout,
-            server_cert_resolver,
-            dns_hostname,
-            query_path,
-            self.context.clone(),
-        ));
-        Ok(())
-    }
-
     /// Register a UdpSocket for supporting DoH3 (DNS-over-HTTP/3) with the specified TLS config.
     ///
     /// The UdpSocket should already be bound to either an IPv6 or an IPv4 address.
@@ -1232,12 +1195,12 @@ mod tests {
             {
                 let cert_key = rustls_cert_key();
                 server
-                    .register_h3_listener(
+                    .register_h3_listener_with_tls_config(
                         UdpSocket::bind(self.h3_addr).await.unwrap(),
                         Some(Duration::from_secs(1)),
                         Some(Duration::from_secs(1)),
                         Some(Duration::from_secs(1)),
-                        cert_key,
+                        Arc::new(default_tls_server_config(b"h3", cert_key).unwrap()),
                         None,
                         "/dns-query".into(),
                     )
