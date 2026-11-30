@@ -9,7 +9,7 @@ use std::{net::SocketAddr, sync::Arc, task::Context, time::Duration};
 
 use bytes::{Buf, Bytes};
 use rustls::ServerConfig;
-use tokio::{net, task::JoinSet};
+use tokio::task::JoinSet;
 use tracing::{debug, warn};
 
 use super::{
@@ -24,12 +24,13 @@ use crate::net::{
         h3_server::{H3Connection, H3Server},
     },
     http::{DEFAULT_QUERY_PATH, Version},
+    quic::QuicSocket,
     xfer::Protocol,
 };
 
 /// Builder and transport implementation for DNS-over-HTTPS (DoH) using HTTP/3.
 ///
-/// Wraps an already-bound UDP socket and a TLS configuration to accept HTTP/3 DNS queries.
+/// Wraps an already-bound [`QuicSocket`] and a TLS configuration to accept HTTP/3 DNS queries.
 ///
 /// To make the server more resilient to DOS issues, timeouts are enabled by default. Care
 /// should be taken to not make them too low depending on use cases.
@@ -51,10 +52,10 @@ impl H3 {
     /// [`DEFAULT_HANDSHAKE_TIMEOUT`], [`DEFAULT_IDLE_TIMEOUT`], and [`DEFAULT_REQUEST_TIMEOUT`],
     /// and the query path defaults to [`DEFAULT_QUERY_PATH`].
     ///
-    /// Initializes the QUIC endpoint immediately and requires an active Tokio runtime.
-    pub fn new(socket: net::UdpSocket, tls_config: Arc<ServerConfig>) -> Result<Self, NetError> {
+    /// Initializes the QUIC endpoint immediately.
+    pub fn new(socket: QuicSocket, tls_config: Arc<ServerConfig>) -> Result<Self, NetError> {
         Ok(Self {
-            server: H3Server::new(socket.try_into()?, tls_config)?,
+            server: H3Server::new(socket, tls_config)?,
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
             request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
