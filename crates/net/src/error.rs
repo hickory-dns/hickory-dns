@@ -106,6 +106,10 @@ pub enum NetError {
     #[error("{0}")]
     Message(Cow<'static, str>),
 
+    /// A mismatched message ID was encountered
+    #[error("message ID mismatch")]
+    MessageIdMismatch,
+
     /// No connections available
     #[error("no connections available")]
     NoConnections,
@@ -245,6 +249,7 @@ impl NetError {
             #[cfg(target_os = "android")]
             Self::Jni(_) => false,
             Self::Message(_) => false,
+            Self::MessageIdMismatch => false,
             Self::NoConnections => true,
 
             // A response header value that does not parse as a number.
@@ -342,6 +347,7 @@ impl NetError {
             Self::H2(_) => "http2",
             #[cfg(feature = "__h3")]
             Self::H3(_) => "http3",
+            Self::MessageIdMismatch => "invalid_message_id",
             Self::ParseInt(_) => "parse_header_value",
             Self::NoConnections => "no_connections",
             Self::Proto(_) => "proto",

@@ -259,15 +259,12 @@ impl<P: RuntimeProvider> Request for UdpRequest<P> {
 
             // Validate the message id in the response matches the value chosen for the query.
             if msg_id != response_id {
-                // on wrong id, attempted poison?
                 warn!(
                     expected_id = msg_id,
                     received_id = response_id,
-                    "ignoring response with wrong message id",
+                    "received response with wrong message id",
                 );
-
-                // await an answer with the correct message id
-                continue;
+                return Err(NetError::MessageIdMismatch);
             }
 
             let mut response = match DnsResponse::from_buffer(response_buffer) {
@@ -697,16 +694,9 @@ mod tests {
                 let request = Message::from_vec(&buffer[..len]).unwrap();
 
                 // Attacker sends datagrams with invalid DNS packets first.
-                for id in [
-                    request.id ^ 1,
-                    request.id ^ 2,
-                    request.id ^ 4,
-                    request.id ^ 8,
-                ] {
-                    server_socket
-                        .send_to(&id.to_be_bytes(), addr)
-                        .await
-                        .unwrap();
+                let id_bytes = request.id.to_be_bytes();
+                for _ in 0..4 {
+                    server_socket.send_to(&id_bytes[..1], addr).await.unwrap();
                 }
 
                 // Name server sends honest response next.

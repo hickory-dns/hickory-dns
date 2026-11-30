@@ -61,7 +61,7 @@ fn tx_id_validation_test() -> Result<(), Error> {
         resolver
             .logs()
             .unwrap()
-            .contains("ignoring response with wrong message id")
+            .contains("received response with wrong message id")
     );
 
     Ok(())

@@ -141,11 +141,8 @@ pub(super) async fn udp_client_stream_bad_id_test(
                 message.metadata.id = message.id.wrapping_add(1);
             }
         },
-        |response| {
-            // The test should pass when we see a timeout after waiting for a response
-            // with a correct transaction ID
-            matches!(response, Err(NetError::Timeout))
-        },
+        // A response with the wrong transaction ID should be reported as a mismatch
+        |response| matches!(response, Err(NetError::MessageIdMismatch)),
     )
     .await;
 }

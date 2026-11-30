@@ -424,7 +424,7 @@ impl<P: ConnectionProvider> PoolState<P> {
                 match &e {
                     // We assume the response is spoofed, so ignore it and avoid UDP server for this
                     // request to try and avoid further spoofing.
-                    NetError::QueryCaseMismatch => {
+                    NetError::MessageIdMismatch | NetError::QueryCaseMismatch => {
                         servers.push_front(server);
                         policy.disable_udp = true;
                         continue;
