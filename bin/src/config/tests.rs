@@ -9,6 +9,8 @@ use toml::map::Keys;
 use toml::value::Array;
 use toml::{Table, Value};
 
+#[cfg(unix)]
+use super::UdpSocketConfig;
 use super::{Config, ServerZoneConfig};
 #[cfg(feature = "resolver")]
 use super::{FileConfig, ServerStoreConfig, ZoneTypeConfig};
@@ -575,6 +577,13 @@ fn chained_store_config_error_message() {
         Ok(val) => panic!("expected error value; got ok: {val:?}"),
         Err(e) => assert!(e.to_string().contains("unknown field `rotocol`")),
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn udp_socket_count_must_be_nonzero() {
+    assert!(toml::from_str::<UdpSocketConfig>("sockets = 0").is_err());
+    assert!(toml::from_str::<UdpSocketConfig>("sockets = 2").is_ok());
 }
 
 #[cfg(feature = "resolver")]

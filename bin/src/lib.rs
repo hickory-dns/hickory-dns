@@ -587,7 +587,10 @@ struct ServerSetup<'a> {
 impl ServerSetup<'_> {
     fn udp(&mut self, port: u16) -> Result<(), String> {
         #[cfg(unix)]
-        let num_sockets = self.udp_socket_config.sockets.unwrap_or(1);
+        let num_sockets = self
+            .udp_socket_config
+            .sockets
+            .map_or(1, |sockets| sockets.get());
         #[cfg(not(unix))]
         let num_sockets = 1_usize;
         // Only the plain UDP listeners share their port between several sockets; QUIC endpoints
