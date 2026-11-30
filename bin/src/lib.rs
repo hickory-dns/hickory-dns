@@ -211,27 +211,58 @@ impl DnsServer {
 
         let config_path = Path::new(&config);
         info!("loading configuration from: {config_path:?}");
-        let config = Config::read_config(config_path)
+        let mut config = Config::read_config(config_path)
             .map_err(|err| format!("failed to read config file from {config_path:?}: {err}"))?;
 
-        #[cfg(feature = "prometheus-metrics")]
-        let disable_prometheus = disable_prometheus | config.disable_prometheus;
-        let disable_udp = disable_udp | config.disable_udp;
-        let disable_tcp = disable_tcp | config.disable_tcp;
+        // Apply the command line overrides before anything else reads from the configuration, so
+        // that the configuration metrics report the effective configuration.
+        if let Some(zonedir) = zonedir {
+            config.directory = zonedir;
+        }
+        if let Some(port) = port {
+            config.listen_port = port;
+        }
         #[cfg(feature = "__tls")]
-        let disable_tls = disable_tls | config.disable_tls;
+        if let Some(port) = tls_port {
+            config.tls_listen_port = port;
+        }
         #[cfg(feature = "__https")]
-        let disable_https = disable_https | config.disable_https;
+        if let Some(port) = https_port {
+            config.https_listen_port = port;
+        }
         #[cfg(feature = "__quic")]
-        let disable_quic = disable_quic | config.disable_quic;
+        if let Some(port) = quic_port {
+            config.quic_listen_port = port;
+        }
+        #[cfg(feature = "prometheus-metrics")]
+        if let Some(addr) = prometheus_listen_addr {
+            config.prometheus_listen_addr = Some(addr);
+        }
 
         #[cfg(feature = "prometheus-metrics")]
-        let prometheus_server_opt = if !disable_prometheus {
-            let socket_addr = prometheus_listen_addr.unwrap_or_else(|| {
-                config
-                    .prometheus_listen_addr
-                    .unwrap_or_else(|| SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 9000))
-            });
+        {
+            config.disable_prometheus |= disable_prometheus;
+        }
+        config.disable_udp |= disable_udp;
+        config.disable_tcp |= disable_tcp;
+        #[cfg(feature = "__tls")]
+        {
+            config.disable_tls |= disable_tls;
+        }
+        #[cfg(feature = "__https")]
+        {
+            config.disable_https |= disable_https;
+        }
+        #[cfg(feature = "__quic")]
+        {
+            config.disable_quic |= disable_quic;
+        }
+
+        #[cfg(feature = "prometheus-metrics")]
+        let prometheus_server_opt = if !config.disable_prometheus {
+            let socket_addr = config
+                .prometheus_listen_addr
+                .unwrap_or_else(|| SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 9000));
             let listener = build_tcp_listener(
                 socket_addr.ip(),
                 socket_addr.port(),
@@ -284,14 +315,14 @@ impl DnsServer {
             quic_listen_port,
             #[cfg(feature = "prometheus-metrics")]
                 prometheus_listen_addr: _,
-            disable_tcp: _,
-            disable_udp: _,
+            disable_tcp,
+            disable_udp,
             #[cfg(feature = "__tls")]
-                disable_tls: _,
+            disable_tls,
             #[cfg(feature = "__https")]
-                disable_https: _,
+            disable_https,
             #[cfg(feature = "__quic")]
-                disable_quic: _,
+            disable_quic,
             #[cfg(feature = "prometheus-metrics")]
                 disable_prometheus: _,
             #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
@@ -323,7 +354,7 @@ impl DnsServer {
         let mut catalog = Catalog::new();
 
         // configure our server based on the config_path
-        let zone_dir = zonedir.unwrap_or(directory);
+        let zone_dir = directory;
         for zone in zones {
             let zone_name = zone
                 .zone()
@@ -401,7 +432,6 @@ impl DnsServer {
             tcp_socket_config,
         };
 
-        let listen_port = port.unwrap_or(listen_port);
         match disable_udp {
             true => info!("UDP protocol is disabled"),
             false => setup.udp(listen_port)?,
@@ -421,14 +451,14 @@ impl DnsServer {
         #[cfg(feature = "__tls")]
         match disable_tls {
             true => info!("TLS protocol is disabled"),
-            false => setup.tls(tls_port.unwrap_or(tls_listen_port))?,
+            false => setup.tls(tls_listen_port)?,
         }
 
         #[cfg(feature = "__https")]
         match disable_https {
             true => info!("HTTPS protocol is disabled"),
             false => setup.https(
-                https_port.unwrap_or(https_listen_port),
+                https_listen_port,
                 &query_path,
                 tls_cert
                     .as_ref()
@@ -439,7 +469,7 @@ impl DnsServer {
         #[cfg(feature = "__quic")]
         match disable_quic {
             true => info!("QUIC protocol is disabled"),
-            false => setup.quic(quic_port.unwrap_or(quic_listen_port))?,
+            false => setup.quic(quic_listen_port)?,
         }
 
         // Drop privileges on Unix systems if running as root.
