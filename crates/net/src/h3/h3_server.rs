@@ -17,7 +17,7 @@ use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Connecting, EndpointConfig, Incoming, ServerConfig};
 use rustls::server::ServerConfig as TlsServerConfig;
 
-use crate::error::NetError;
+use crate::{error::NetError, quic::QuicSocket};
 
 /// A DNS-over-HTTP/3 Server, see H3ClientStream for the client counterpart
 pub struct H3Server {
@@ -28,20 +28,15 @@ impl H3Server {
     /// Construct the new server with an existing socket and TLS configuration
     ///
     /// The TLS configuration should support TLS 1.3 and have the H3 ALPN protocol enabled.
-    pub fn new(
-        socket: tokio::net::UdpSocket,
-        tls_config: Arc<TlsServerConfig>,
-    ) -> Result<Self, NetError> {
+    pub fn new(socket: QuicSocket, tls_config: Arc<TlsServerConfig>) -> Result<Self, NetError> {
         let mut server_config =
             ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls_config)?));
         server_config.transport = Arc::new(super::transport());
 
-        let socket = socket.into_std()?;
-
-        let endpoint = Endpoint::new(
+        let endpoint = Endpoint::new_with_abstract_socket(
             EndpointConfig::default(),
             Some(server_config),
-            socket,
+            socket.into_inner(),
             Arc::new(quinn::TokioRuntime),
         )?;
 
