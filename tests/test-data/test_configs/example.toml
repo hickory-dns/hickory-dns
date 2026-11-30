@@ -37,6 +37,12 @@
 ## port on which to listen, default 853 (should not be 53)
 # tls_listen_port = 853
 
+## port on which to listen for DNS over QUIC, default 853 (should not be 53)
+# quic_listen_port = 853
+
+## port on which to listen for DNS over HTTP/3, default 443 (should not be 53)
+# h3_listen_port = 443
+
 ## whether to support using the SSLKEYLOGFILE environment variable for writing
 ## DoT/DoH/DoQ TLS session keys to the specified file for decryption with tools
 ## like Wireshark. Enable with care! The recorded data is sensitive.

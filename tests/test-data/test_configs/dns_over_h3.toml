@@ -1,0 +1,10 @@
+listen_addrs_ipv4 = ["0.0.0.0"]
+
+[tls_cert]
+path = "tls/example.pem"
+private_key = "tls/example.key"
+endpoint_name = "ns.example.com"
+
+[[zones]]
+zone = "example.com"
+file = "example.com.zone"

@@ -205,6 +205,20 @@ tls_listen_port = 8853
     );
 }
 
+#[cfg(feature = "__h3")]
+#[test]
+fn test_parse_h3() {
+    let config = Config::from_toml("").unwrap();
+    assert_eq!(config.h3_listen_port, 443);
+    assert!(!config.disable_h3);
+
+    let config = Config::from_toml("h3_listen_port = 8443").unwrap();
+    assert_eq!(config.h3_listen_port, 8443);
+
+    let config = Config::from_toml("disable_h3 = true").unwrap();
+    assert!(config.disable_h3);
+}
+
 fn test_config(path: &str) {
     let workspace = env::var("TDNS_WORKSPACE_ROOT").unwrap_or_else(|_| "..".to_owned());
     let path = PathBuf::from(workspace)

@@ -33,6 +33,8 @@ use hickory_server::proto::ProtoError;
 use hickory_server::proto::rr::rdata::opt::NSIDPayload;
 #[cfg(feature = "__https")]
 use hickory_server::server::H2;
+#[cfg(feature = "__h3")]
+use hickory_server::server::H3;
 #[cfg(feature = "__quic")]
 use hickory_server::server::Quic;
 #[cfg(feature = "__tls")]
@@ -120,6 +122,12 @@ pub struct DnsServer {
     #[clap(long = "quic-port", value_name = "QUIC-PORT")]
     quic_port: Option<u16>,
 
+    /// Listening port for DNS over HTTP/3 queries,
+    /// overrides any value in config file
+    #[cfg(feature = "__h3")]
+    #[clap(long = "h3-port", value_name = "H3-PORT")]
+    h3_port: Option<u16>,
+
     /// Listening socket for Prometheus metrics,
     /// for remote access configure socket as needed (e.g. 0.0.0.0:9000)
     /// overrides any value in config file
@@ -158,6 +166,12 @@ pub struct DnsServer {
     #[clap(long = "disable-quic", conflicts_with = "quic_port")]
     disable_quic: bool,
 
+    /// Disable HTTP/3 protocol,
+    /// overrides any value in config file
+    #[cfg(feature = "__h3")]
+    #[clap(long = "disable-h3", conflicts_with = "h3_port")]
+    disable_h3: bool,
+
     /// Disable Prometheus metrics,
     /// overrides any value in config file
     #[cfg(feature = "prometheus-metrics")]
@@ -193,6 +207,8 @@ impl DnsServer {
             https_port,
             #[cfg(feature = "__quic")]
             quic_port,
+            #[cfg(feature = "__h3")]
+            h3_port,
             #[cfg(feature = "prometheus-metrics")]
             prometheus_listen_addr,
             disable_tcp,
@@ -203,6 +219,8 @@ impl DnsServer {
             disable_https,
             #[cfg(feature = "__quic")]
             disable_quic,
+            #[cfg(feature = "__h3")]
+            disable_h3,
             #[cfg(feature = "prometheus-metrics")]
             disable_prometheus,
             mut nsid,
@@ -234,6 +252,10 @@ impl DnsServer {
         if let Some(port) = quic_port {
             config.quic_listen_port = port;
         }
+        #[cfg(feature = "__h3")]
+        if let Some(port) = h3_port {
+            config.h3_listen_port = port;
+        }
         #[cfg(feature = "prometheus-metrics")]
         if let Some(addr) = prometheus_listen_addr {
             config.prometheus_listen_addr = Some(addr);
@@ -256,6 +278,10 @@ impl DnsServer {
         #[cfg(feature = "__quic")]
         {
             config.disable_quic |= disable_quic;
+        }
+        #[cfg(feature = "__h3")]
+        {
+            config.disable_h3 |= disable_h3;
         }
 
         #[cfg(feature = "prometheus-metrics")]
@@ -313,6 +339,8 @@ impl DnsServer {
             https_listen_port,
             #[cfg(feature = "__quic")]
             quic_listen_port,
+            #[cfg(feature = "__h3")]
+            h3_listen_port,
             #[cfg(feature = "prometheus-metrics")]
                 prometheus_listen_addr: _,
             disable_tcp,
@@ -323,6 +351,8 @@ impl DnsServer {
             disable_https,
             #[cfg(feature = "__quic")]
             disable_quic,
+            #[cfg(feature = "__h3")]
+            disable_h3,
             #[cfg(feature = "prometheus-metrics")]
                 disable_prometheus: _,
             #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
@@ -338,7 +368,7 @@ impl DnsServer {
             drop_privileges,
             #[cfg(feature = "__tls")]
             tls_cert,
-            #[cfg(feature = "__https")]
+            #[cfg(any(feature = "__https", feature = "__h3"))]
             query_path,
             deny_networks,
             allow_networks,
@@ -445,7 +475,7 @@ impl DnsServer {
         #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
         if setup.cert_resolver.is_none() {
             info!("TLS certificates are not provided");
-            info!("TLS related protocols (TLS, HTTPS and QUIC) are disabled")
+            info!("TLS related protocols (TLS, HTTPS, QUIC and HTTP/3) are disabled")
         }
 
         #[cfg(feature = "__tls")]
@@ -470,6 +500,18 @@ impl DnsServer {
         match disable_quic {
             true => info!("QUIC protocol is disabled"),
             false => setup.quic(quic_listen_port)?,
+        }
+
+        #[cfg(feature = "__h3")]
+        match disable_h3 {
+            true => info!("HTTP/3 protocol is disabled"),
+            false => setup.h3(
+                h3_listen_port,
+                &query_path,
+                tls_cert
+                    .as_ref()
+                    .and_then(|config| config.endpoint_name.as_deref()),
+            )?,
         }
 
         // Drop privileges on Unix systems if running as root.
@@ -776,6 +818,54 @@ impl ServerSetup<'_> {
                     .handshake_timeout(self.handshake_timeout)
                     .idle_timeout(self.idle_timeout)
                     .request_timeout(self.request_timeout),
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "__h3")]
+    fn h3(
+        &mut self,
+        port: u16,
+        query_path: &str,
+        dns_hostname: Option<&str>,
+    ) -> Result<(), String> {
+        let Some(cert_resolver) = &self.cert_resolver else {
+            return Ok(());
+        };
+
+        for addr in &self.listen_addrs {
+            info!("binding H3 to {addr:?}");
+
+            let h3_listener = build_udp_socket(*addr, port, false, self.udp_socket_config)
+                .map_err(|err| format!("failed to bind to H3 socket address {addr:?}: {err}"))?;
+
+            info!(
+                "listening for H3 on {:?}",
+                h3_listener
+                    .local_addr()
+                    .map_err(|err| format!("failed to lookup local address: {err}"))?
+            );
+
+            let mut tls_config = default_tls_server_config(b"h3", cert_resolver.clone())
+                .map_err(|err| format!("failed to build default TLS config: {err}"))?;
+            if self.ssl_keylog_enabled {
+                warn!("DoH3 SSL_KEYLOG_FILE support enabled");
+                tls_config.key_log = Arc::new(KeyLogFile::new());
+            }
+
+            let quic_socket = h3_listener
+                .try_into()
+                .map_err(|err| format!("failed to wrap H3 socket: {err}"))?;
+
+            self.server.register(
+                H3::new(quic_socket, Arc::new(tls_config))
+                    .map_err(|err| format!("failed to register H3 listener: {err}"))?
+                    .handshake_timeout(self.handshake_timeout)
+                    .idle_timeout(self.idle_timeout)
+                    .request_timeout(self.request_timeout)
+                    .dns_hostname(dns_hostname.map(str::to_owned))
+                    .query_path(query_path.to_owned()),
             );
         }
         Ok(())
