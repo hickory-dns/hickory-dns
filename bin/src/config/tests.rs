@@ -29,6 +29,7 @@ fn test_read_config() {
     assert_eq!(config.listen_port, 53);
     assert_eq!(config.listen_addrs_ipv4, Vec::<Ipv4Addr>::new());
     assert_eq!(config.listen_addrs_ipv6, Vec::<Ipv6Addr>::new());
+    #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
     assert_eq!(config.handshake_timeout, Some(Duration::from_secs(5)));
     assert_eq!(config.request_timeout, Some(Duration::from_secs(5)));
     assert_eq!(config.idle_timeout, Some(Duration::from_secs(5)));

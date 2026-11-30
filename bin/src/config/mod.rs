@@ -57,9 +57,9 @@ use hickory_resolver::recursor::RecursiveConfig;
 use hickory_server::dnssec::NxProofKind;
 #[cfg(any(feature = "recursor", feature = "sqlite"))]
 use hickory_server::net::runtime::TokioRuntimeProvider;
-use hickory_server::server::{
-    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT,
-};
+#[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
+use hickory_server::server::DEFAULT_HANDSHAKE_TIMEOUT;
+use hickory_server::server::{DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT};
 #[cfg(feature = "blocklist")]
 use hickory_server::store::blocklist::{BlocklistConfig, BlocklistZoneHandler};
 #[cfg(feature = "resolver")]
@@ -127,6 +127,7 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) disable_prometheus: bool,
     /// Timeout for performing TLS or QUIC handshakes.
+    #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
     #[serde(
         deserialize_with = "parse_timeout",
         default = "default_handshake_timeout"
@@ -836,6 +837,7 @@ fn parse_timeout<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Du
     Ok(Some(Duration::from_secs_f64(seconds)))
 }
 
+#[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
 fn default_handshake_timeout() -> Option<Duration> {
     Some(DEFAULT_HANDSHAKE_TIMEOUT)
 }
