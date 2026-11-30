@@ -45,6 +45,10 @@ impl ConfigMetrics {
         let disable_quic = config.disable_quic;
         #[cfg(not(feature = "__quic"))]
         let disable_quic = false;
+        #[cfg(feature = "__h3")]
+        let disable_h3 = config.disable_h3;
+        #[cfg(not(feature = "__h3"))]
+        let disable_h3 = false;
 
         let hickory_config_info = gauge!(CONFIG_INFO,
             "directory" => config.directory.to_string_lossy().to_string(),
@@ -53,6 +57,7 @@ impl ConfigMetrics {
             "disable_tls" => disable_tls.to_string(),
             "disable_https" => disable_https.to_string(),
             "disable_quic" => disable_quic.to_string(),
+            "disable_h3" => disable_h3.to_string(),
             "allow_networks" => config.allow_networks.len().to_string(),
             "deny_networks" => config.deny_networks.len().to_string(),
             "zones" => config.zones.len().to_string()

@@ -45,7 +45,7 @@ use tracing::{debug, info};
 
 #[cfg(feature = "__dnssec")]
 use crate::dnssec;
-#[cfg(feature = "__https")]
+#[cfg(any(feature = "__https", feature = "__h3"))]
 use hickory_net::http::DEFAULT_QUERY_PATH;
 #[cfg(feature = "__tls")]
 use hickory_net::tls::default_provider;
@@ -103,6 +103,10 @@ pub(crate) struct Config {
     #[cfg(feature = "__quic")]
     #[serde(default = "default_tls_port")]
     pub(crate) quic_listen_port: u16,
+    /// HTTP/3 port to listen on
+    #[cfg(feature = "__h3")]
+    #[serde(default = "default_https_port")]
+    pub(crate) h3_listen_port: u16,
     /// Prometheus listen address
     #[cfg(feature = "prometheus-metrics")]
     pub(crate) prometheus_listen_addr: Option<SocketAddr>,
@@ -124,6 +128,10 @@ pub(crate) struct Config {
     #[cfg(feature = "__quic")]
     #[serde(default)]
     pub(crate) disable_quic: bool,
+    /// Disable HTTP/3 protocol
+    #[cfg(feature = "__h3")]
+    #[serde(default)]
+    pub(crate) disable_h3: bool,
     /// Disable Prometheus metrics
     #[cfg(feature = "prometheus-metrics")]
     #[serde(default)]
@@ -180,7 +188,7 @@ pub(crate) struct Config {
     pub(crate) tls_cert: Option<TlsCertConfig>,
     /// The HTTP query path where the DNS-over-HTTPS server provides service. Applicable
     /// to both HTTP/2 and HTTP/3 servers. Typically `/dns-query`.
-    #[cfg(feature = "__https")]
+    #[cfg(any(feature = "__https", feature = "__h3"))]
     #[serde(default = "default_query_path")]
     pub(crate) query_path: String,
     /// Networks denied to access the server
@@ -852,7 +860,7 @@ fn default_idle_timeout() -> Option<Duration> {
     Some(DEFAULT_IDLE_TIMEOUT)
 }
 
-#[cfg(feature = "__https")]
+#[cfg(any(feature = "__https", feature = "__h3"))]
 fn default_query_path() -> String {
     DEFAULT_QUERY_PATH.to_string()
 }
@@ -880,7 +888,7 @@ fn default_tls_port() -> u16 {
     853
 }
 
-#[cfg(feature = "__https")]
+#[cfg(any(feature = "__https", feature = "__h3"))]
 fn default_https_port() -> u16 {
     443
 }
