@@ -54,7 +54,7 @@ impl H3 {
     /// Initializes the QUIC endpoint immediately and requires an active Tokio runtime.
     pub fn new(socket: net::UdpSocket, tls_config: Arc<ServerConfig>) -> Result<Self, NetError> {
         Ok(Self {
-            server: H3Server::new(socket, tls_config)?,
+            server: H3Server::new(socket.try_into()?, tls_config)?,
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
             request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
