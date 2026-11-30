@@ -5,8 +5,6 @@ use core::marker::Send;
 use core::net::SocketAddr;
 use core::pin::Pin;
 use core::time::Duration;
-#[cfg(feature = "__quic")]
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
     future::poll_fn,
@@ -20,6 +18,9 @@ use futures_io::{AsyncRead, AsyncWrite};
 use tokio::runtime::Runtime;
 #[cfg(any(test, feature = "tokio"))]
 use tokio::task::JoinHandle;
+
+#[cfg(feature = "__quic")]
+use crate::quic::QuicSocket;
 
 /// Spawn a background task, if it was present
 #[cfg(any(test, feature = "tokio"))]
@@ -133,8 +134,6 @@ mod tokio_runtime {
     use std::sync::Arc;
     use std::sync::Mutex;
 
-    #[cfg(feature = "__quic")]
-    use quinn::Runtime;
     use tokio::net::{TcpListener, TcpSocket, TcpStream, UdpSocket as TokioUdpSocket};
     use tokio::task::JoinSet;
     use tokio::time::timeout;
@@ -244,9 +243,8 @@ mod tokio_runtime {
             &self,
             local_addr: SocketAddr,
             _server_addr: SocketAddr,
-        ) -> Result<Arc<dyn quinn::AsyncUdpSocket>, io::Error> {
-            let socket = std::net::UdpSocket::bind(local_addr)?;
-            quinn::TokioRuntime.wrap_udp_socket(socket)
+        ) -> Result<QuicSocket, io::Error> {
+            std::net::UdpSocket::bind(local_addr)?.try_into()
         }
     }
 
@@ -376,7 +374,7 @@ pub trait QuicSocketBinder {
         &self,
         _local_addr: SocketAddr,
         _server_addr: SocketAddr,
-    ) -> Result<Arc<dyn quinn::AsyncUdpSocket>, io::Error>;
+    ) -> Result<QuicSocket, io::Error>;
 }
 
 /// Trait for TCP connection
