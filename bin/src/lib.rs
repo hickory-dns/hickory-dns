@@ -294,10 +294,7 @@ impl DnsServer {
                 disable_quic: _,
             #[cfg(feature = "prometheus-metrics")]
                 disable_prometheus: _,
-            #[cfg_attr(
-                not(any(feature = "__tls", feature = "__https", feature = "__quic")),
-                allow(unused)
-            )]
+            #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
             handshake_timeout,
             request_timeout,
             idle_timeout,
