@@ -13,6 +13,8 @@ use std::env;
 use std::ffi::OsStr;
 #[cfg(feature = "prometheus-metrics")]
 use std::net::SocketAddr;
+#[cfg(unix)]
+use std::num::NonZero;
 use std::{
     fmt, fs, io,
     marker::PhantomData,
@@ -232,7 +234,7 @@ pub(crate) struct UdpSocketConfig {
     ///
     /// Defaults to 1.
     #[cfg(unix)]
-    pub(crate) sockets: Option<usize>,
+    pub(crate) sockets: Option<NonZero<usize>>,
 }
 
 /// Configuration options for TCP sockets.
