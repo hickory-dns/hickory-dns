@@ -343,7 +343,7 @@ where
     }
 }
 
-/// Noop trait for when the `quinn` dependency is not available.
+/// Noop trait for when QUIC is not available.
 #[cfg(not(feature = "__quic"))]
 pub trait QuicSocketBinder {}
 

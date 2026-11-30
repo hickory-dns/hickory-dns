@@ -21,7 +21,7 @@ pub mod h3;
 pub mod http;
 #[cfg(feature = "mdns")]
 pub mod multicast;
-#[cfg(all(feature = "__quic", feature = "tokio"))]
+#[cfg(feature = "__quic")]
 pub mod quic;
 pub mod runtime;
 pub mod tcp;
