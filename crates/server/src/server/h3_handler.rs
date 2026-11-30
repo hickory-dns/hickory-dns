@@ -8,10 +8,12 @@
 use std::{net::SocketAddr, sync::Arc, task::Context, time::Duration};
 
 use bytes::{Buf, Bytes};
-use tokio::task::JoinSet;
+use rustls::ServerConfig;
+use tokio::{net, task::JoinSet};
 use tracing::{debug, warn};
 
 use super::{
+    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT, SealedTransport,
     ServerContext, optional_timeout, reap_tasks, request_handler::RequestHandler,
     sanitize_src_address,
 };
@@ -21,99 +23,177 @@ use crate::net::{
         BodyStream,
         h3_server::{H3Connection, H3Server},
     },
-    http::Version,
+    http::{DEFAULT_QUERY_PATH, Version},
     xfer::Protocol,
 };
 
-pub(super) async fn handle_h3_with_server(
-    mut server: H3Server,
+/// Builder and transport implementation for DNS-over-HTTPS (DoH) using HTTP/3.
+///
+/// Wraps an already-bound UDP socket and a TLS configuration to accept HTTP/3 DNS queries.
+///
+/// To make the server more resilient to DOS issues, timeouts are enabled by default. Care
+/// should be taken to not make them too low depending on use cases.
+#[derive(Debug)]
+pub struct H3 {
+    server: H3Server,
     handshake_timeout: Option<Duration>,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
     dns_hostname: Option<String>,
     query_path: String,
-    cx: Arc<ServerContext<impl RequestHandler>>,
-) -> Result<(), NetError> {
-    let dns_hostname = dns_hostname.map(|n| n.into());
-    let query_path: Arc<str> = Arc::from(query_path);
+}
 
-    let mut inner_join_set = JoinSet::new();
-    loop {
-        let future = cx.shutdown.run_until_cancelled(server.accept());
-        let Some(incoming_opt) = future.await else {
-            break; // A graceful shutdown was initiated. Break out of the loop.
-        };
-        let Some(incoming) = incoming_opt else {
-            break; // Connection is closed.
-        };
+impl H3 {
+    /// Constructs a new HTTP/3 transport with the provided [`ServerConfig`].
+    ///
+    /// The `socket` must already be bound to a local address, and `tls_config` must support
+    /// TLS 1.3 and enable the `h3` ALPN protocol. Timeouts default to
+    /// [`DEFAULT_HANDSHAKE_TIMEOUT`], [`DEFAULT_IDLE_TIMEOUT`], and [`DEFAULT_REQUEST_TIMEOUT`],
+    /// and the query path defaults to [`DEFAULT_QUERY_PATH`].
+    ///
+    /// Initializes the QUIC endpoint immediately and requires an active Tokio runtime.
+    pub fn new(socket: net::UdpSocket, tls_config: Arc<ServerConfig>) -> Result<Self, NetError> {
+        Ok(Self {
+            server: H3Server::new(socket, tls_config)?,
+            handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
+            idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
+            request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
+            dns_hostname: None,
+            query_path: DEFAULT_QUERY_PATH.to_owned(),
+        })
+    }
 
-        // If the remote address isn't validated, send a retry packet to request that the client try
-        // connecting again, with address validation.
-        if !incoming.remote_address_validated() {
-            if let Err(error) = incoming.retry() {
-                warn!(%error, "could not send retry packet");
-            }
-            continue;
+    /// Sets the timeout for completing a QUIC handshake; pass `None` to disable it.
+    pub fn handshake_timeout(self, handshake_timeout: Option<Duration>) -> Self {
+        Self {
+            handshake_timeout,
+            ..self
         }
+    }
 
-        // Verify that the source address is safe for responses.
-        let src_addr = incoming.remote_address();
-        if let Err(error) = sanitize_src_address(src_addr) {
-            warn!(
-                %error, %src_addr,
-                "address can not be responded to",
-            );
-            continue;
+    /// Sets the timeout before closing an idle connection; pass `None` to disable it.
+    pub fn idle_timeout(self, idle_timeout: Option<Duration>) -> Self {
+        Self {
+            idle_timeout,
+            ..self
         }
+    }
 
-        let connecting = match incoming.accept() {
-            Ok(connecting) => connecting,
-            Err(error) => {
-                debug!(%error, "error accepting incoming h3 connection");
+    /// Sets the timeout for receiving a complete request on a stream; pass `None` to disable it.
+    pub fn request_timeout(self, request_timeout: Option<Duration>) -> Self {
+        Self {
+            request_timeout,
+            ..self
+        }
+    }
+
+    /// Sets the expected DNS hostname for HTTP/3 requests; pass `None` to disable it.
+    pub fn dns_hostname(self, dns_hostname: Option<String>) -> Self {
+        Self {
+            dns_hostname,
+            ..self
+        }
+    }
+
+    /// Sets the HTTP query path used to serve DNS queries.
+    pub fn query_path(self, query_path: String) -> Self {
+        Self { query_path, ..self }
+    }
+}
+
+impl SealedTransport for H3 {
+    async fn run<H: RequestHandler>(self, cx: Arc<ServerContext<H>>) -> Result<(), NetError> {
+        let Self {
+            mut server,
+            handshake_timeout,
+            idle_timeout,
+            request_timeout,
+            dns_hostname,
+            query_path,
+        } = self;
+
+        let dns_hostname = dns_hostname.map(|n| n.into());
+        let query_path: Arc<str> = Arc::from(query_path);
+
+        let mut inner_join_set = JoinSet::new();
+        loop {
+            let future = cx.shutdown.run_until_cancelled(server.accept());
+            let Some(incoming_opt) = future.await else {
+                break; // A graceful shutdown was initiated. Break out of the loop.
+            };
+            let Some(incoming) = incoming_opt else {
+                break; // Connection is closed.
+            };
+
+            // If the remote address isn't validated, send a retry packet to request that the client try
+            // connecting again, with address validation.
+            if !incoming.remote_address_validated() {
+                if let Err(error) = incoming.retry() {
+                    warn!(%error, "could not send retry packet");
+                }
                 continue;
             }
-        };
 
-        let cx = cx.clone();
-        let dns_hostname = dns_hostname.clone();
-        let query_path = query_path.clone();
-        inner_join_set.spawn(async move {
-            let handshake_future = H3Connection::new(connecting);
-            let Ok(connection_result) = optional_timeout(handshake_timeout, handshake_future).await
-            else {
-                warn!("h3 timeout expired during handshake");
-                return;
-            };
-            let connection = match connection_result {
-                Ok(connection) => connection,
+            // Verify that the source address is safe for responses.
+            let src_addr = incoming.remote_address();
+            if let Err(error) = sanitize_src_address(src_addr) {
+                warn!(
+                    %error, %src_addr,
+                    "address can not be responded to",
+                );
+                continue;
+            }
+
+            let connecting = match incoming.accept() {
+                Ok(connecting) => connecting,
                 Err(error) => {
-                    debug!(%error, "error establishing incoming h3 connection");
-                    return;
+                    debug!(%error, "error accepting incoming h3 connection");
+                    continue;
                 }
             };
 
-            debug!("starting h3 stream request from: {src_addr}");
+            let cx = cx.clone();
+            let dns_hostname = dns_hostname.clone();
+            let query_path = query_path.clone();
+            inner_join_set.spawn(async move {
+                let handshake_future = H3Connection::new(connecting);
+                let Ok(connection_result) =
+                    optional_timeout(handshake_timeout, handshake_future).await
+                else {
+                    warn!("h3 timeout expired during handshake");
+                    return;
+                };
+                let connection = match connection_result {
+                    Ok(connection) => connection,
+                    Err(error) => {
+                        debug!(%error, "error establishing incoming h3 connection");
+                        return;
+                    }
+                };
 
-            let result = h3_handler(
-                connection,
-                src_addr,
-                idle_timeout,
-                request_timeout,
-                dns_hostname,
-                query_path,
-                cx,
-            )
-            .await;
+                debug!("starting h3 stream request from: {src_addr}");
 
-            if let Err(error) = result {
-                warn!(%error, %src_addr, "h3 stream processing failed")
-            }
-        });
+                let result = h3_handler(
+                    connection,
+                    src_addr,
+                    idle_timeout,
+                    request_timeout,
+                    dns_hostname,
+                    query_path,
+                    cx,
+                )
+                .await;
 
-        reap_tasks(&mut inner_join_set);
+                if let Err(error) = result {
+                    warn!(%error, %src_addr, "h3 stream processing failed")
+                }
+            });
+
+            reap_tasks(&mut inner_join_set);
+        }
+
+        Ok(())
     }
-
-    Ok(())
 }
 
 pub(crate) async fn h3_handler(
