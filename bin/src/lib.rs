@@ -590,12 +590,15 @@ impl ServerSetup<'_> {
         let num_sockets = self.udp_socket_config.sockets.unwrap_or(1);
         #[cfg(not(unix))]
         let num_sockets = 1_usize;
+        // Only the plain UDP listeners share their port between several sockets; QUIC endpoints
+        // keep per-connection state, so every datagram of a connection must reach the same socket.
+        let reuse_port = num_sockets > 1;
         for addr in &self.listen_addrs {
             info!("binding {num_sockets} UDP socket(s) to {addr:?}:{port}");
 
             // Bind the first socket up-front so we can log the local address. This is helpful
             // when binding :0 and allowing the OS to choose the listen port.
-            let first_socket = build_udp_socket(*addr, port, self.udp_socket_config)
+            let first_socket = build_udp_socket(*addr, port, reuse_port, self.udp_socket_config)
                 .map_err(|err| format!("failed to bind to UDP socket address {addr:?}: {err}"))?;
             let bound_addr = first_socket
                 .local_addr()
@@ -605,9 +608,9 @@ impl ServerSetup<'_> {
             // Afterward, bind any additional sockets.
             for _ in 1..num_sockets {
                 self.server.register(Udp::new(
-                    build_udp_socket(*addr, port, self.udp_socket_config).map_err(|err| {
-                        format!("failed to bind to UDP socket address {addr:?}: {err}")
-                    })?,
+                    build_udp_socket(*addr, port, reuse_port, self.udp_socket_config).map_err(
+                        |err| format!("failed to bind to UDP socket address {addr:?}: {err}"),
+                    )?,
                 ));
             }
 
@@ -743,7 +746,7 @@ impl ServerSetup<'_> {
         for addr in &self.listen_addrs {
             info!("Binding QUIC to {addr:?}");
 
-            let quic_listener = build_udp_socket(*addr, port, self.udp_socket_config)
+            let quic_listener = build_udp_socket(*addr, port, false, self.udp_socket_config)
                 .map_err(|err| format!("failed to bind to QUIC socket address {addr:?}: {err}"))?;
 
             info!(
@@ -819,8 +822,12 @@ fn build_tcp_listener(
 fn build_udp_socket(
     ip: IpAddr,
     port: u16,
+    reuse_port: bool,
     socket_config: UdpSocketConfig,
 ) -> Result<UdpSocket, Error> {
+    #[cfg(not(unix))]
+    let _ = reuse_port;
+
     let sock = if ip.is_ipv4() {
         Socket::new(Domain::IPV4, Type::DGRAM, None)?
     } else {
@@ -832,7 +839,7 @@ fn build_udp_socket(
     sock.set_nonblocking(true)?;
 
     #[cfg(unix)]
-    if socket_config.sockets.is_some_and(|count| count > 1) {
+    if reuse_port {
         sock.set_reuse_port(true)?;
     }
 
