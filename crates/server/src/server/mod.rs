@@ -1152,7 +1152,11 @@ mod tests {
             #[cfg(feature = "__h3")]
             server.register(
                 H3::new(
-                    UdpSocket::bind(self.h3_addr).await.unwrap(),
+                    UdpSocket::bind(self.h3_addr)
+                        .await
+                        .unwrap()
+                        .try_into()
+                        .unwrap(),
                     Arc::new(default_tls_server_config(b"h3", rustls_cert_key()).unwrap()),
                 )
                 .unwrap(),
