@@ -8,8 +8,7 @@
 //! HTTP/3 related server items
 
 use core::net::SocketAddr;
-use std::io;
-use std::sync::Arc;
+use std::{fmt, io, sync::Arc};
 
 use bytes::Bytes;
 use h3::server::{Connection, RequestResolver};
@@ -94,6 +93,16 @@ impl H3Server {
     ///   associated port address with this function.
     pub fn local_addr(&self) -> Result<SocketAddr, io::Error> {
         self.endpoint.local_addr()
+    }
+}
+
+impl fmt::Debug for H3Server {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { endpoint: _ } = self;
+
+        f.debug_struct("H3Server")
+            .field("local_addr", &self.local_addr())
+            .finish_non_exhaustive()
     }
 }
 
