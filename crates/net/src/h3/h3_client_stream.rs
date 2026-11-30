@@ -29,6 +29,7 @@ use crate::error::NetError;
 use crate::http::{HttpSender, RequestContext, SetHeaders, Version, fetch_body};
 use crate::proto::ProtoError;
 use crate::proto::op::DnsRequest;
+use crate::quic::QuicSocket;
 use crate::quic::connect_quic;
 use crate::runtime::{RuntimeProvider, Spawn};
 use crate::tls::client_config;
@@ -198,7 +199,7 @@ impl H3ClientStreamBuilder {
     /// Creates a new [`DnsExchange`] wrapping the [`H3ClientStream`] from this builder
     pub async fn exchange<P: RuntimeProvider>(
         self,
-        socket: Arc<dyn quinn::AsyncUdpSocket>,
+        socket: QuicSocket,
         name_server: SocketAddr,
         server_name: Arc<str>,
         path: Arc<str>,
@@ -215,7 +216,7 @@ impl H3ClientStreamBuilder {
     /// Creates a new H3Stream with existing connection
     pub fn build_with_future(
         self,
-        socket: Arc<dyn quinn::AsyncUdpSocket>,
+        socket: QuicSocket,
         name_server: SocketAddr,
         server_name: Arc<str>,
         path: Arc<str>,
@@ -225,7 +226,7 @@ impl H3ClientStreamBuilder {
 
     async fn connect_with_future(
         self,
-        socket: Arc<dyn quinn::AsyncUdpSocket>,
+        socket: QuicSocket,
         name_server: SocketAddr,
         server_name: Arc<str>,
         path: Arc<str>,
@@ -233,7 +234,7 @@ impl H3ClientStreamBuilder {
         let endpoint = Endpoint::new_with_abstract_socket(
             EndpointConfig::default(),
             None,
-            socket,
+            socket.into_inner(),
             Arc::new(quinn::TokioRuntime),
         )?;
         self.connect_inner(endpoint, name_server, server_name, path)

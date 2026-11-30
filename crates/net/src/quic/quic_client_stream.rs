@@ -32,7 +32,7 @@ use crate::{
     xfer::{CONNECT_TIMEOUT, DnsExchange, DnsRequestSender, DnsResponseStream},
 };
 
-use super::{quic_config, quic_stream};
+use super::{QuicSocket, quic_config, quic_stream};
 
 /// A DNS client connection for DNS-over-QUIC
 #[must_use = "futures do nothing unless polled"]
@@ -239,7 +239,7 @@ impl QuicClientStreamBuilder {
     /// Creates a new [`DnsExchange`] wrapping the [`QuicClientStream`] from this builder
     pub async fn exchange<P: RuntimeProvider>(
         self,
-        socket: Arc<dyn quinn::AsyncUdpSocket>,
+        socket: QuicSocket,
         name_server: SocketAddr,
         server_name: Arc<str>,
         provider: P,
@@ -255,7 +255,7 @@ impl QuicClientStreamBuilder {
     /// Create a QuicStream with existing connection
     pub fn build_with_future(
         self,
-        socket: Arc<dyn quinn::AsyncUdpSocket>,
+        socket: QuicSocket,
         name_server: SocketAddr,
         server_name: Arc<str>,
     ) -> impl Future<Output = Result<QuicClientStream, NetError>> + Send + 'static {
@@ -264,7 +264,7 @@ impl QuicClientStreamBuilder {
 
     async fn connect_with_future(
         self,
-        socket: Arc<dyn quinn::AsyncUdpSocket>,
+        socket: QuicSocket,
         name_server: SocketAddr,
         server_name: Arc<str>,
     ) -> Result<QuicClientStream, NetError> {
@@ -272,7 +272,7 @@ impl QuicClientStreamBuilder {
         let endpoint = Endpoint::new_with_abstract_socket(
             endpoint_config,
             None,
-            socket,
+            socket.into_inner(),
             Arc::new(quinn::TokioRuntime),
         )?;
         self.connect_inner(endpoint, name_server, server_name).await
