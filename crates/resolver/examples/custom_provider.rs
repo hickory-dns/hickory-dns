@@ -71,10 +71,12 @@ impl RuntimeProvider for PrintProvider {
         local_addr: SocketAddr,
         server_addr: SocketAddr,
     ) -> Pin<Box<dyn Send + Future<Output = Result<Self::Udp, io::Error>>>> {
-        // The server_addr parameter is used only when you need to establish a tunnel or something similar.
-        // For example, you try to use a http proxy and encapsulate UDP packets inside a TCP stream.
         println!("Create udp local_addr: {local_addr}, server_addr: {server_addr}");
-        Box::pin(async move { UdpSocket::bind(local_addr).await })
+        Box::pin(async move {
+            let socket = UdpSocket::bind(local_addr).await?;
+            socket.connect(server_addr).await?;
+            Ok(socket)
+        })
     }
 }
 

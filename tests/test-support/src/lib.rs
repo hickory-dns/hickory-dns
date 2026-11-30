@@ -350,6 +350,7 @@ impl RuntimeProvider for MockProvider {
             .unwrap()
             .push((server_addr.ip(), Protocol::Udp));
         Box::pin(ready(Ok(MockUdpSocket::new(
+            server_addr,
             self.handler.clone(),
             self.queries.clone(),
         ))))
@@ -357,6 +358,7 @@ impl RuntimeProvider for MockProvider {
 }
 
 pub struct MockUdpSocket {
+    server_addr: SocketAddr,
     inner: Mutex<MockUdpSocketInner>,
     handler: Arc<dyn MockHandler + Send + Sync + 'static>,
     queries: MockQueryCache,
@@ -371,10 +373,12 @@ pub struct MockUdpSocketInner {
 
 impl MockUdpSocket {
     pub fn new(
+        server_addr: SocketAddr,
         handler: Arc<dyn MockHandler + Send + Sync + 'static>,
         queries: MockQueryCache,
     ) -> Self {
         Self {
+            server_addr,
             inner: Mutex::new(MockUdpSocketInner {
                 incoming_datagrams: VecDeque::new(),
                 waker: None,
@@ -435,6 +439,10 @@ impl DnsUdpSocket for MockUdpSocket {
         }
 
         Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_send(&self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        self.poll_send_to(cx, buf, self.server_addr)
     }
 }
 

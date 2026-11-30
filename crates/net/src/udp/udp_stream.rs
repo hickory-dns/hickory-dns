@@ -301,12 +301,18 @@ impl DnsUdpSocket for tokio::net::UdpSocket {
     ) -> Poll<io::Result<usize>> {
         Self::poll_send_to(self, cx, buf, target)
     }
+
+    fn poll_send(&self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        Self::poll_send(self, cx, buf)
+    }
 }
 
 #[cfg(test)]
 #[cfg(feature = "tokio")]
 mod tests {
     use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    use tokio::net::UdpSocket;
 
     use test_support::subscribe;
 
@@ -325,14 +331,14 @@ mod tests {
     #[tokio::test]
     async fn test_udp_stream_ipv4() {
         subscribe();
-        let provider = TokioRuntimeProvider::new();
-        udp_stream_test(IpAddr::V4(Ipv4Addr::LOCALHOST), provider).await;
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        udp_stream_test(IpAddr::V4(Ipv4Addr::LOCALHOST), socket).await;
     }
 
     #[tokio::test]
     async fn test_udp_stream_ipv6() {
         subscribe();
-        let provider = TokioRuntimeProvider::new();
-        udp_stream_test(IpAddr::V6(Ipv6Addr::LOCALHOST), provider).await;
+        let socket = UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).await.unwrap();
+        udp_stream_test(IpAddr::V6(Ipv6Addr::LOCALHOST), socket).await;
     }
 }
