@@ -15,13 +15,9 @@ use h3::server::{Connection, RequestResolver};
 use h3_quinn::Endpoint;
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Connecting, EndpointConfig, Incoming, ServerConfig};
-use rustls::server::ResolvesServerCert;
 use rustls::server::ServerConfig as TlsServerConfig;
-use rustls::version::TLS13;
 
-use crate::{error::NetError, tls::default_provider, udp::UdpSocket};
-
-use super::ALPN_H3;
+use crate::error::NetError;
 
 /// A DNS-over-HTTP/3 Server, see H3ClientStream for the client counterpart
 pub struct H3Server {
@@ -29,36 +25,10 @@ pub struct H3Server {
 }
 
 impl H3Server {
-    /// Construct the new Acceptor with the associated pkcs12 data
-    pub async fn new(
-        name_server: SocketAddr,
-        server_cert_resolver: Arc<dyn ResolvesServerCert>,
-    ) -> Result<Self, NetError> {
-        // setup a new socket for the server to use
-        let socket = <tokio::net::UdpSocket as UdpSocket>::bind(name_server).await?;
-        Self::with_socket(socket, server_cert_resolver)
-    }
-
-    /// Construct the new server with an existing socket and default TLS config.
-    pub fn with_socket(
-        socket: tokio::net::UdpSocket,
-        server_cert_resolver: Arc<dyn ResolvesServerCert>,
-    ) -> Result<Self, NetError> {
-        let mut config = TlsServerConfig::builder_with_provider(Arc::new(default_provider()))
-            .with_protocol_versions(&[&TLS13])
-            .expect("TLS1.3 not supported")
-            .with_no_client_auth()
-            .with_cert_resolver(server_cert_resolver);
-
-        config.alpn_protocols = vec![ALPN_H3.to_vec()];
-
-        Self::with_socket_and_tls_config(socket, Arc::new(config))
-    }
-
-    /// Construct the new server with an existing socket and custom TLS config.
+    /// Construct the new server with an existing socket and TLS configuration
     ///
     /// The TLS configuration should support TLS 1.3 and have the H3 ALPN protocol enabled.
-    pub fn with_socket_and_tls_config(
+    pub fn new(
         socket: tokio::net::UdpSocket,
         tls_config: Arc<TlsServerConfig>,
     ) -> Result<Self, NetError> {
