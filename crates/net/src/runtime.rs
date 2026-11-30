@@ -215,9 +215,13 @@ mod tokio_runtime {
         fn bind_udp(
             &self,
             local_addr: SocketAddr,
-            _server_addr: SocketAddr,
+            server_addr: SocketAddr,
         ) -> Pin<Box<dyn Send + Future<Output = Result<Self::Udp, io::Error>>>> {
-            Box::pin(async move { tokio::net::UdpSocket::bind(local_addr).await })
+            Box::pin(async move {
+                let socket = tokio::net::UdpSocket::bind(local_addr).await?;
+                socket.connect(server_addr).await?;
+                Ok(socket)
+            })
         }
 
         #[cfg(feature = "__quic")]
@@ -291,7 +295,13 @@ pub trait RuntimeProvider: Clone + Send + Sync + Unpin + 'static {
         timeout: Option<Duration>,
     ) -> Pin<Box<dyn Send + Future<Output = Result<Self::Tcp, io::Error>>>>;
 
-    /// Create a UDP socket bound to `local_addr`. The returned value should **not** be connected to `server_addr`.
+    /// Create a UDP socket bound to `local_addr` and connected to `server_addr`.
+    ///
+    /// The socket must be connected so that the operating system discards datagrams from any
+    /// other source and does not reveal the open port to off-path attackers, which would
+    /// otherwise make cache poisoning attacks like SAD DNS easier. Datagrams will be sent
+    /// through [`DnsUdpSocket::poll_send()`].
+    ///
     /// *Notice: the future should be ready once returned at best effort. Otherwise UDP DNS may need much more retries.*
     fn bind_udp(
         &self,
@@ -342,6 +352,14 @@ where
     /// Send data to the given address.
     async fn send_to(&self, buf: &[u8], target: SocketAddr) -> io::Result<usize> {
         poll_fn(|cx| self.poll_send_to(cx, buf, target)).await
+    }
+
+    /// Poll once to send data to the address this socket is connected to.
+    fn poll_send(&self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>>;
+
+    /// Send data to the address this socket is connected to.
+    async fn send(&self, buf: &[u8]) -> io::Result<usize> {
+        poll_fn(|cx| self.poll_send(cx, buf)).await
     }
 }
 

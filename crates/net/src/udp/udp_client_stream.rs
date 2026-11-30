@@ -199,7 +199,7 @@ impl<P: RuntimeProvider> Request for UdpRequest<P> {
         .await?;
 
         let bytes = msg.bytes();
-        let len_sent: usize = socket.send_to(bytes, addr).await?;
+        let len_sent = socket.send(bytes).await?;
 
         if bytes.len() != len_sent {
             return Err(NetError::from(format!(

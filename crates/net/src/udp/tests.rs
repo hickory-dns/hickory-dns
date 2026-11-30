@@ -2,7 +2,7 @@ use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use core::str::FromStr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
-use std::net::{ToSocketAddrs, UdpSocket};
+use std::net::UdpSocket;
 use std::sync::Arc;
 use std::{println, process, thread};
 
@@ -16,7 +16,7 @@ use crate::proto::op::{
 };
 use crate::proto::rr::rdata::NULL;
 use crate::proto::rr::{Name, RData, Record, RecordType};
-use crate::runtime::RuntimeProvider;
+use crate::runtime::{DnsUdpSocket, RuntimeProvider};
 use crate::udp::udp_stream::NextRandomUdpSocket;
 use crate::udp::{UdpClientStream, UdpStream};
 use crate::xfer::dns_handle::DnsStreamHandle;
@@ -35,7 +35,7 @@ pub(super) async fn next_random_socket_test(provider: impl RuntimeProvider) {
 }
 
 /// Test udp_stream.
-pub(super) async fn udp_stream_test<P: RuntimeProvider>(server_addr: IpAddr, provider: P) {
+pub(super) async fn udp_stream_test(server_addr: IpAddr, socket: impl DnsUdpSocket) {
     let stop_thread_killer = start_thread_killer();
 
     let server = UdpSocket::bind(SocketAddr::new(server_addr, 0)).unwrap();
@@ -77,21 +77,6 @@ pub(super) async fn udp_stream_test<P: RuntimeProvider>(server_addr: IpAddr, pro
     // setup the client, which is going to run on the testing thread...
     // the tests should run within 5 seconds... right?
     // TODO: add timeout here, so that test never hangs...
-    let client_addr = match server_addr {
-        SocketAddr::V4(_) => "127.0.0.1:0",
-        SocketAddr::V6(_) => "[::1]:0",
-    };
-
-    println!("binding client socket");
-    let socket = provider
-        .bind_udp(
-            client_addr.to_socket_addrs().unwrap().next().unwrap(),
-            server_addr,
-        )
-        .await
-        .expect("could not create socket"); // some random address...
-    println!("bound client socket");
-
     let (mut stream, mut sender) =
         UdpStream::with_bound(socket, server_addr, DEFAULT_MAX_PAYLOAD_LEN);
 

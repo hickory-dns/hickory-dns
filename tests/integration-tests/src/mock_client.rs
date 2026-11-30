@@ -85,6 +85,10 @@ impl DnsUdpSocket for UdpPlaceholder {
     ) -> Poll<io::Result<usize>> {
         Poll::Ready(Ok(buf.len()))
     }
+
+    fn poll_send(&self, _cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        Poll::Ready(Ok(buf.len()))
+    }
 }
 
 #[derive(Clone, Default)]
