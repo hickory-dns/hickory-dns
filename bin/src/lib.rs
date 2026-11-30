@@ -369,13 +369,13 @@ impl DnsServer {
             }
         }
 
+        if udp_max_payload_size < 512 {
+            return Err("udp_max_payload_size is smaller than 512 bytes".to_owned());
+        }
+
         if validate {
             info!("configuration files are validated");
             return Ok(());
-        }
-
-        if udp_max_payload_size < 512 {
-            return Err("udp_max_payload_size is smaller than 512 bytes".to_owned());
         }
 
         if nsid_hostname {
