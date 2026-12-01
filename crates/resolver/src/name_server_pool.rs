@@ -50,7 +50,7 @@ use crate::{
         access_control::AccessControlSet,
         op::{DnsRequest, DnsRequestOptions, DnsResponse, OpCode, Query, ResponseCode},
         rr::{
-            Name, RData, Record,
+            Name, RData, Record, RecordType,
             rdata::{
                 A, AAAA,
                 opt::{ClientSubnet, EdnsCode, EdnsOption},
@@ -436,12 +436,28 @@ impl<P: ConnectionProvider> PoolState<P> {
                     // Retry remaining servers on error response codes regardless of
                     // `trust_negative_responses`.
                     NetError::Dns(DnsError::ResponseCode(_)) => {}
-                    // If we got an `NXDomain` response from a server whose negative responses we
-                    // don't trust, we should try another server.
+                    // If we got a negative response (`NXDomain`, or `NODATA` -- empty `NoError`
+                    // excluding pure NS-only referrals) from a server whose negative responses
+                    // we don't trust, try another server.
+                    NetError::Dns(DnsError::NoRecordsFound(
+                        NoRecords {
+                            response_code: ResponseCode::NXDomain,
+                            ..
+                        }
+                        | NoRecords {
+                            response_code: ResponseCode::NoError,
+                            soa: Some(_),
+                            ..
+                        },
+                    )) if !server.trust_negative_responses() => {}
                     NetError::Dns(DnsError::NoRecordsFound(NoRecords {
-                        response_code: ResponseCode::NXDomain,
+                        response_code: ResponseCode::NoError,
+                        authorities,
                         ..
-                    })) if !server.trust_negative_responses() => {}
+                    })) if !server.trust_negative_responses()
+                        && authorities.as_deref().is_none_or(|records| {
+                            records.iter().all(|r| r.record_type() != RecordType::NS)
+                        }) => {}
                     _ => return Err(e),
                 }
 
