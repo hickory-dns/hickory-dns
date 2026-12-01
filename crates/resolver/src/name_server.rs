@@ -2618,8 +2618,8 @@ mod reconnect_tests {
     }
 }
 
-#[cfg(all(test, any(feature = "metrics", feature = "__tls")))]
-mod mock_provider {
+#[cfg(all(test, any(feature = "tokio", feature = "metrics")))]
+pub(crate) mod mock_provider {
     use std::collections::VecDeque;
     use std::future::Future;
     use std::io;
@@ -2643,18 +2643,18 @@ mod mock_provider {
     /// `ProtoError` can be set to have `new_connection()` return a future that will error
     /// when polled, mocking a connection failure.
     #[derive(Clone)]
-    pub(super) struct MockProvider {
+    pub(crate) struct MockProvider {
         pub(super) runtime: MockSyncRuntimeProvider,
         pub(super) new_connection_calls: Arc<SyncMutex<Vec<(IpAddr, ProtocolConfig)>>>,
         pub(super) new_connection_error: Option<NetError>,
         /// Per-send outcomes, consumed front-to-back across all connections this
         /// provider hands out: `Some(err)` fails that send, `None` (or an empty
         /// queue) succeeds.
-        pub(super) send_outcomes: Arc<SyncMutex<VecDeque<Option<NetError>>>>,
+        pub(crate) send_outcomes: Arc<SyncMutex<VecDeque<Option<NetError>>>>,
     }
 
     impl MockProvider {
-        pub(super) fn new_connection_calls(&self) -> Vec<(IpAddr, ProtocolConfig)> {
+        pub(crate) fn new_connection_calls(&self) -> Vec<(IpAddr, ProtocolConfig)> {
             self.new_connection_calls.lock().clone()
         }
     }
@@ -2703,7 +2703,7 @@ mod mock_provider {
     /// Its `send` method replays the provider's scripted `send_outcomes`: a `Some(err)`
     /// entry fails that send, while `None` or an exhausted queue yields a `NoError` response.
     #[derive(Clone, Default)]
-    pub(super) struct MockClientHandle {
+    pub(crate) struct MockClientHandle {
         send_outcomes: Arc<SyncMutex<VecDeque<Option<NetError>>>>,
     }
 
@@ -2735,7 +2735,7 @@ mod mock_provider {
     ///
     /// Trait methods other than `create_handle` are not implemented.
     #[derive(Clone)]
-    pub(super) struct MockSyncRuntimeProvider;
+    pub(crate) struct MockSyncRuntimeProvider;
 
     impl RuntimeProvider for MockSyncRuntimeProvider {
         type Handle = MockSyncHandle;
@@ -2772,7 +2772,7 @@ mod mock_provider {
     /// Provided futures will be polled until completion, allowing tests to avoid needing to
     /// coordinate with background tasks to determine their completion state.
     #[derive(Clone)]
-    pub(super) struct MockSyncHandle;
+    pub(crate) struct MockSyncHandle;
 
     impl Spawn for MockSyncHandle {
         fn spawn_bg(&mut self, future: impl Future<Output = ()> + Send + 'static) {
