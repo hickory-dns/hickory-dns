@@ -200,7 +200,7 @@ impl<S: DnsUdpSocket> Udp<S> {
 }
 
 impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
-    async fn run<H: RequestHandler>(self, cx: Arc<ServerContext<H>>) -> Result<(), NetError> {
+    async fn run(self, cx: Arc<ServerContext<impl RequestHandler>>) -> Result<(), NetError> {
         let Self {
             socket,
             max_concurrent,
@@ -327,7 +327,7 @@ impl<L: DnsTcpListener> Tcp<L> {
 }
 
 impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
-    async fn run<H: RequestHandler>(self, cx: Arc<ServerContext<H>>) -> Result<(), NetError> {
+    async fn run(self, cx: Arc<ServerContext<impl RequestHandler>>) -> Result<(), NetError> {
         let Self {
             mut listener,
             stream_timeout,
@@ -454,7 +454,7 @@ impl<L: DnsTcpListener> Tls<L> {
 
 #[cfg(feature = "__tls")]
 impl<L: DnsTcpListener> SealedTransport for Tls<L> {
-    async fn run<H: RequestHandler>(self, cx: Arc<ServerContext<H>>) -> Result<(), NetError> {
+    async fn run(self, cx: Arc<ServerContext<impl RequestHandler>>) -> Result<(), NetError> {
         let Self {
             mut listener,
             tls_config,
@@ -580,9 +580,9 @@ pub trait Transport: SealedTransport {}
 
 pub(super) trait SealedTransport: Send + 'static {
     /// Runs a transport whose listener was initialized by its constructor.
-    fn run<H: RequestHandler>(
+    fn run(
         self,
-        cx: Arc<ServerContext<H>>,
+        cx: Arc<ServerContext<impl RequestHandler>>,
     ) -> impl Future<Output = Result<(), NetError>> + Send + 'static;
 }
 

@@ -104,7 +104,7 @@ impl<L: DnsTcpListener> H2<L> {
 }
 
 impl<L: DnsTcpListener> SealedTransport for H2<L> {
-    async fn run<H: RequestHandler>(self, cx: Arc<ServerContext<H>>) -> Result<(), NetError> {
+    async fn run(self, cx: Arc<ServerContext<impl RequestHandler>>) -> Result<(), NetError> {
         let Self {
             mut listener,
             tls_config,
