@@ -11,6 +11,7 @@ use std::future::Future;
 use std::{
     fmt, io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    num::NonZero,
     sync::Arc,
     time::Duration,
 };
@@ -171,23 +172,57 @@ impl<T: RequestHandler> Server<T> {
 #[derive(Debug)]
 pub struct Udp<S: DnsUdpSocket> {
     socket: S,
+    max_concurrent: NonZero<usize>,
 }
 
 impl<S: DnsUdpSocket> Udp<S> {
     /// Constructs a new UDP transport.
     ///
-    /// The `socket` must be already bound to the desired local address.
+    /// The `socket` must be already bound to the desired local address. The number of requests
+    /// handled concurrently defaults to [`DEFAULT_MAX_CONCURRENT`].
     pub fn new(socket: S) -> Self {
-        Self { socket }
+        Self {
+            socket,
+            max_concurrent: DEFAULT_MAX_CONCURRENT,
+        }
+    }
+
+    /// Sets the maximum number of requests handled concurrently per socket.
+    ///
+    /// While the limit is reached, further datagrams are left in the kernel receive buffer until
+    /// a request finishes.
+    pub fn max_concurrent(self, max_concurrent: NonZero<usize>) -> Self {
+        Self {
+            max_concurrent,
+            ..self
+        }
     }
 }
 
 impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
     async fn run<H: RequestHandler>(self, cx: Arc<ServerContext<H>>) -> Result<(), NetError> {
-        let socket = Arc::new(self.socket);
+        let Self {
+            socket,
+            max_concurrent,
+        } = self;
+        let socket = Arc::new(socket);
         let mut buf = vec![0; usize::from(cx.max_payload_size)];
         let mut inner_join_set = JoinSet::new();
         loop {
+            if inner_join_set.len() >= max_concurrent.get() {
+                // Leave further datagrams in the kernel receive buffer until a request finishes,
+                // so that the task set stays bounded.
+                if cx
+                    .shutdown
+                    .run_until_cancelled(inner_join_set.join_next())
+                    .await
+                    .is_none()
+                {
+                    break;
+                }
+                continue;
+            }
+
             let (len, src_addr) = match cx
                 .shutdown
                 .run_until_cancelled(socket.recv_from(&mut buf))
@@ -961,11 +996,18 @@ pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const DEFAULT_STREAM_TIMEOUT: Duration =
     DEFAULT_IDLE_TIMEOUT.saturating_add(DEFAULT_REQUEST_TIMEOUT);
 
+/// Default number of requests a transport handles concurrently.
+pub const DEFAULT_MAX_CONCURRENT: NonZero<usize> = NonZero::new(32).unwrap();
+
 #[cfg(test)]
 mod tests {
     use std::{
         io,
         net::SocketAddr,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
         task::{Context, Poll},
         time::Duration,
     };
@@ -978,14 +1020,14 @@ mod tests {
     use test_support::subscribe;
     use tokio::{
         net::{TcpListener, TcpStream, UdpSocket},
-        time::timeout,
+        time::{sleep, timeout},
     };
 
     use super::*;
     #[cfg(feature = "__tls")]
     use crate::server::Tls;
     use crate::{
-        net::runtime::{Accepted, DnsTcpListener, iocompat::AsyncIoTokioAsStd},
+        net::runtime::{Accepted, DnsTcpListener, Time, iocompat::AsyncIoTokioAsStd},
         server::{Tcp, Udp},
         zone_handler::Catalog,
     };
@@ -1022,6 +1064,87 @@ mod tests {
             .expect("error while awaiting tasks");
 
         endpoints.rebind_all().await;
+    }
+
+    #[tokio::test]
+    async fn udp_limits_concurrent_requests() {
+        subscribe();
+
+        let socket = UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .await
+            .unwrap();
+        let server_addr = socket.local_addr().unwrap();
+        let client = UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .await
+            .unwrap();
+
+        let handler = SlowHandler::new();
+        let peak = handler.peak.clone();
+        let cx = Arc::new(ServerContext::new(
+            handler,
+            [],
+            [],
+            DEFAULT_MAX_PAYLOAD_LEN,
+            None,
+        ));
+        let shutdown = cx.shutdown.clone();
+        let server = tokio::spawn(Udp::new(socket).run(cx));
+
+        let mut query = crate::proto::op::Message::query();
+        query.add_query(crate::proto::op::Query::new(
+            crate::proto::rr::Name::root(),
+            crate::proto::rr::RecordType::NS,
+        ));
+        let query = crate::proto::serialize::binary::BinEncodable::to_bytes(&query).unwrap();
+
+        for _ in 0..2 * DEFAULT_MAX_CONCURRENT.get() {
+            client.send_to(&query, server_addr).await.unwrap();
+        }
+
+        timeout(Duration::from_secs(5), async {
+            while peak.load(Ordering::SeqCst) < DEFAULT_MAX_CONCURRENT.get() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("requests did not pile up to the limit");
+
+        shutdown.cancel();
+        timeout(Duration::from_secs(5), server)
+            .await
+            .expect("UDP transport did not stop")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(peak.load(Ordering::SeqCst), DEFAULT_MAX_CONCURRENT.get());
+    }
+
+    /// A catalog that takes its time, recording how many requests are in flight at once.
+    struct SlowHandler {
+        catalog: Catalog,
+        in_flight: AtomicUsize,
+        peak: Arc<AtomicUsize>,
+    }
+
+    impl SlowHandler {
+        fn new() -> Self {
+            Self {
+                catalog: Catalog::new(),
+                in_flight: AtomicUsize::new(0),
+                peak: Arc::new(AtomicUsize::new(0)),
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl RequestHandler for SlowHandler {
+        async fn handle_request<T: Time>(&self, request: &Request) -> ResponseInfo {
+            let active = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(active, Ordering::SeqCst);
+            sleep(Duration::from_millis(100)).await;
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
+            self.catalog.handle_request::<T>(request).await
+        }
     }
 
     #[test]
@@ -1191,7 +1314,7 @@ mod tests {
     #[tokio::test]
     async fn task_reap_on_nonempty_joinset() {
         let mut joinset = JoinSet::new();
-        let t = joinset.spawn(tokio::time::sleep(Duration::from_secs(2)));
+        let t = joinset.spawn(sleep(Duration::from_secs(2)));
 
         // this should return immediately since no task is ready
         reap_tasks(&mut joinset);
