@@ -64,7 +64,7 @@ impl RequestHandler for MockHandler {
 /// Helper for implementation of `RequestHandler`.
 ///
 /// Turns a `DnsResponse` into a `MessageResponse`, and encodes it into a `ResponseInfo`.
-fn encode_response(request: &Request, response: &DnsResponse) -> ResponseInfo {
+pub fn encode_response(request: &Request, response: &DnsResponse) -> ResponseInfo {
     let mut response_meta = response.metadata;
     response_meta.id = request.metadata.id;
 
