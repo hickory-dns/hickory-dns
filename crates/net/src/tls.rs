@@ -29,7 +29,7 @@ use crate::{
         DnsTcpStream, RuntimeProvider, Spawn,
         iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
     },
-    tcp::{TcpClientStream, TcpStream},
+    tcp::TcpClientStream,
     xfer::{BufDnsStreamHandle, CONNECT_TIMEOUT, DnsExchange, DnsMultiplexer, StreamReceiver},
 };
 
@@ -137,9 +137,7 @@ pub fn tls_client_connect_with_bind_addr<P: RuntimeProvider>(
         .await
     };
 
-    let new_future = Box::pin(async { Ok(TcpClientStream::from_stream(stream.await?)) });
-
-    (new_future, message_sender)
+    (Box::pin(stream), message_sender)
 }
 
 /// Creates a new TlsStream to the specified name_server connecting from a specific address.
@@ -174,10 +172,7 @@ fn tls_client_connect_with_future<S: DnsTcpStream>(
         .await
     };
 
-    (
-        async move { Ok(TcpClientStream::from_stream(stream.await?)) },
-        message_sender,
-    )
+    (stream, message_sender)
 }
 
 pub(super) async fn connect_tls_stream<S: DnsTcpStream>(
@@ -186,7 +181,7 @@ pub(super) async fn connect_tls_stream<S: DnsTcpStream>(
     name_server: SocketAddr,
     server_name: ServerName<'static>,
     outbound_messages: StreamReceiver,
-) -> Result<TcpStream<AsyncIoTokioAsStd<TokioTlsClientStream<S>>>, NetError> {
+) -> Result<TlsClientStream<S>, NetError> {
     let stream = AsyncIoStdAsTokio(stream);
     let s = match timeout(CONNECT_TIMEOUT, tls_connector.connect(server_name, stream)).await {
         Ok(Ok(s)) => s,
@@ -197,7 +192,7 @@ pub(super) async fn connect_tls_stream<S: DnsTcpStream>(
         }
     };
 
-    Ok(TcpStream::from_stream_with_receiver(
+    Ok(TcpClientStream::from_stream_with_receiver(
         AsyncIoTokioAsStd(s),
         name_server,
         outbound_messages,

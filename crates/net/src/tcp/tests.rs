@@ -8,7 +8,7 @@ use futures_util::stream::StreamExt;
 
 use crate::proto::op::SerialMessage;
 use crate::runtime::RuntimeProvider;
-use crate::tcp::TcpStream;
+use crate::tcp::TcpClientStream;
 use crate::xfer::dns_handle::DnsStreamHandle;
 
 const TEST_BYTES: &[u8; 8] = b"DEADBEEF";
@@ -86,37 +86,6 @@ fn tcp_server_setup(
     (succeeded, server_handle, server_addr)
 }
 
-/// Test tcp_stream.
-pub(super) async fn tcp_stream_test(server_addr: IpAddr, provider: impl RuntimeProvider) {
-    let (succeeded, server_handle, server_addr) =
-        tcp_server_setup("test_tcp_stream:server", server_addr);
-
-    // setup the client, which is going to run on the testing thread...
-
-    let tcp = provider
-        .connect_tcp(server_addr, None, None)
-        .await
-        .expect("connect failed");
-    let (mut stream, mut sender) = TcpStream::from_stream(tcp, server_addr);
-
-    for _ in 0..SEND_RECV_TIMES {
-        // test once
-        sender
-            .send(SerialMessage::new(TEST_BYTES.to_vec(), server_addr))
-            .expect("send failed");
-
-        let (buffer, stream_tmp) = stream.into_future().await;
-        stream = stream_tmp;
-        let message = buffer
-            .expect("no buffer received")
-            .expect("error receiving buffer");
-        assert_eq!(message.bytes(), TEST_BYTES);
-    }
-
-    succeeded.store(true, core::sync::atomic::Ordering::Relaxed);
-    server_handle.join().expect("server thread failed");
-}
-
 /// Test tcp_client_stream.
 pub(super) async fn tcp_client_stream_test(server_addr: IpAddr, provider: impl RuntimeProvider) {
     let (succeeded, server_handle, server_addr) =
@@ -128,7 +97,7 @@ pub(super) async fn tcp_client_stream_test(server_addr: IpAddr, provider: impl R
         .connect_tcp(server_addr, None, None)
         .await
         .expect("connect failed");
-    let (mut stream, mut sender) = TcpStream::from_stream(tcp, server_addr);
+    let (mut stream, mut sender) = TcpClientStream::from_stream(tcp, server_addr);
 
     for _ in 0..SEND_RECV_TIMES {
         // test once
