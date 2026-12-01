@@ -209,7 +209,7 @@ where
     // Server setup
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let local_addr = udp_socket.local_addr().unwrap();
-    let mut server = Server::new(handler);
+    let mut server = Server::builder(handler).build();
     server.register(Udp::new(udp_socket));
 
     // Client setup

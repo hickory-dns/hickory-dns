@@ -42,7 +42,7 @@ pub mod server;
 pub mod store;
 pub mod zone_handler;
 
-pub use self::server::Server;
+pub use self::server::{Server, ServerBuilder};
 
 /// Low-level types for DNSSEC operations
 #[cfg(feature = "__dnssec")]

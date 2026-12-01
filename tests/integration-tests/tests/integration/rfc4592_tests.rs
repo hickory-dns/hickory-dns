@@ -502,7 +502,7 @@ async fn setup() -> (Client<TokioRuntimeProvider>, Server<Catalog>) {
     // Server setup
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let local_addr = udp_socket.local_addr().unwrap();
-    let mut server = Server::new(catalog);
+    let mut server = Server::builder(catalog).build();
     server.register(Udp::new(udp_socket));
 
     // Client setup
@@ -581,7 +581,7 @@ async fn setup_wildcard_ns() -> (Client<TokioRuntimeProvider>, Server<Catalog>) 
 
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let local_addr = udp_socket.local_addr().unwrap();
-    let mut server = Server::new(catalog);
+    let mut server = Server::builder(catalog).build();
     server.register(Udp::new(udp_socket));
 
     let stream = UdpClientStream::builder(local_addr, TokioRuntimeProvider::new()).build();
@@ -659,7 +659,7 @@ async fn setup_empty_non_terminal_wildcard() -> (Client<TokioRuntimeProvider>, S
 
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let local_addr = udp_socket.local_addr().unwrap();
-    let mut server = Server::new(catalog);
+    let mut server = Server::builder(catalog).build();
     server.register(Udp::new(udp_socket));
 
     let stream = UdpClientStream::builder(local_addr, TokioRuntimeProvider::new()).build();

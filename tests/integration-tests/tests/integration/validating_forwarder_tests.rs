@@ -213,7 +213,7 @@ async fn setup_authoritative_server(
     let local_addr = udp_socket.local_addr().unwrap();
     let mut catalog = Catalog::new();
     catalog.upsert(Name::root().into(), vec![Arc::new(handler)]);
-    let mut server = Server::new(catalog);
+    let mut server = Server::builder(catalog).build();
     server.register(Udp::new(udp_socket));
 
     (local_addr, server, public_key)
@@ -242,7 +242,7 @@ async fn setup_client_forwarder(
     let local_addr = udp_socket.local_addr().unwrap();
     let mut catalog = Catalog::new();
     catalog.upsert(Name::root().into(), vec![Arc::new(handler)]);
-    let mut server = Server::new(catalog);
+    let mut server = Server::builder(catalog).build();
     server.register(Udp::new(udp_socket));
 
     // Client setup
