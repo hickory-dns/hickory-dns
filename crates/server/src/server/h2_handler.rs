@@ -9,7 +9,7 @@ use std::{fmt, net::SocketAddr, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use futures_util::future::poll_fn;
-use h2::server;
+use h2::{Reason, server};
 use rustls::ServerConfig;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -19,9 +19,9 @@ use tokio_rustls::TlsAcceptor;
 use tracing::{debug, warn};
 
 use super::{
-    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT, SealedTransport,
-    ServerContext, is_unrecoverable_socket_error, optional_timeout, reap_tasks,
-    request_handler::RequestHandler, sanitize_src_address,
+    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT,
+    DEFAULT_RESPONSE_TIMEOUT, SealedTransport, ServerContext, is_unrecoverable_socket_error,
+    optional_timeout, reap_tasks, request_handler::RequestHandler, sanitize_src_address,
 };
 use crate::net::{
     NetError,
@@ -42,6 +42,7 @@ pub struct H2<L: DnsTcpListener> {
     handshake_timeout: Option<Duration>,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
     dns_hostname: Option<String>,
     query_path: String,
 }
@@ -51,8 +52,8 @@ impl<L: DnsTcpListener> H2<L> {
     ///
     /// The `listener` must already be bound to a local address, and `tls_config` should enable the
     /// `h2` ALPN protocol. Timeouts default to [`DEFAULT_HANDSHAKE_TIMEOUT`],
-    /// [`DEFAULT_IDLE_TIMEOUT`], and [`DEFAULT_REQUEST_TIMEOUT`], and the query path defaults to
-    /// [`DEFAULT_QUERY_PATH`].
+    /// [`DEFAULT_IDLE_TIMEOUT`], [`DEFAULT_REQUEST_TIMEOUT`], and [`DEFAULT_RESPONSE_TIMEOUT`],
+    /// and the query path defaults to [`DEFAULT_QUERY_PATH`].
     pub fn new(listener: L, tls_config: Arc<ServerConfig>) -> Self {
         Self {
             listener,
@@ -60,6 +61,7 @@ impl<L: DnsTcpListener> H2<L> {
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
             request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
+            response_timeout: Some(DEFAULT_RESPONSE_TIMEOUT),
             dns_hostname: None,
             query_path: DEFAULT_QUERY_PATH.to_owned(),
         }
@@ -89,6 +91,14 @@ impl<L: DnsTcpListener> H2<L> {
         }
     }
 
+    /// Sets the timeout for sending a complete response on a stream; pass `None` to disable it.
+    pub fn response_timeout(self, response_timeout: Option<Duration>) -> Self {
+        Self {
+            response_timeout,
+            ..self
+        }
+    }
+
     /// Sets the expected DNS hostname for HTTPS requests; pass `None` to disable it.
     pub fn dns_hostname(self, dns_hostname: Option<String>) -> Self {
         Self {
@@ -111,6 +121,7 @@ impl<L: DnsTcpListener> SealedTransport for H2<L> {
             handshake_timeout,
             idle_timeout,
             request_timeout,
+            response_timeout,
             dns_hostname,
             query_path,
         } = self;
@@ -178,6 +189,7 @@ impl<L: DnsTcpListener> SealedTransport for H2<L> {
                     src_addr,
                     idle_timeout,
                     request_timeout,
+                    response_timeout,
                     dns_hostname,
                     query_path,
                     cx,
@@ -204,6 +216,7 @@ impl<L: DnsTcpListener + fmt::Debug> fmt::Debug for H2<L> {
             handshake_timeout,
             idle_timeout,
             request_timeout,
+            response_timeout,
             dns_hostname,
             query_path,
         } = self;
@@ -213,17 +226,20 @@ impl<L: DnsTcpListener + fmt::Debug> fmt::Debug for H2<L> {
             .field("handshake_timeout", handshake_timeout)
             .field("idle_timeout", idle_timeout)
             .field("request_timeout", request_timeout)
+            .field("response_timeout", response_timeout)
             .field("dns_hostname", dns_hostname)
             .field("query_path", query_path)
             .finish_non_exhaustive()
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn h2_handler(
     io: impl AsyncRead + AsyncWrite + Unpin,
     src_addr: SocketAddr,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
     dns_hostname: Option<Arc<str>>,
     query_path: Arc<str>,
     cx: Arc<ServerContext<impl RequestHandler>>,
@@ -287,7 +303,7 @@ pub(crate) async fn h2_handler(
                 return;
             };
 
-            let bytes = Bytes::from(info.bytes);
+            let mut bytes = Bytes::from(info.bytes);
             let response = match Version::Http2.response(bytes.len(), info.cache_ttl) {
                 Ok(response) => response,
                 Err(error) => {
@@ -305,12 +321,26 @@ pub(crate) async fn h2_handler(
                 }
             };
 
-            if let Err(error) = stream.send_data(bytes, true) {
-                warn!(%error, "failed to send response");
-                return;
+            match optional_timeout(response_timeout, async {
+                stream.reserve_capacity(bytes.len());
+                while !bytes.is_empty() {
+                    let Some(capacity) = poll_fn(|cx| stream.poll_capacity(cx)).await else {
+                        return Err(Reason::STREAM_CLOSED.into());
+                    };
+                    let chunk = bytes.split_to(capacity?.min(bytes.len()));
+                    stream.send_data(chunk, bytes.is_empty())?;
+                }
+                Ok::<(), h2::Error>(())
+            })
+            .await
+            {
+                Ok(Ok(())) => reporter.report(&info.header),
+                Ok(Err(error)) => warn!(%error, "failed to send response"),
+                Err(_) => {
+                    warn!(%src_addr, "response timeout elapsed");
+                    stream.send_reset(Reason::CANCEL);
+                }
             }
-
-            reporter.report(&info.header);
         });
 
         // we'll continue handling requests from here.

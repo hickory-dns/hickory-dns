@@ -61,7 +61,9 @@ use hickory_server::dnssec::NxProofKind;
 use hickory_server::net::runtime::TokioRuntimeProvider;
 #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
 use hickory_server::server::DEFAULT_HANDSHAKE_TIMEOUT;
-use hickory_server::server::{DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT};
+use hickory_server::server::{
+    DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT, DEFAULT_RESPONSE_TIMEOUT,
+};
 #[cfg(feature = "blocklist")]
 use hickory_server::store::blocklist::{BlocklistConfig, BlocklistZoneHandler};
 #[cfg(feature = "resolver")]
@@ -149,6 +151,12 @@ pub(crate) struct Config {
         default = "default_request_timeout"
     )]
     pub(crate) request_timeout: Option<Duration>,
+    /// Timeout for sending a complete response over a connection.
+    #[serde(
+        deserialize_with = "parse_timeout",
+        default = "default_response_timeout"
+    )]
+    pub(crate) response_timeout: Option<Duration>,
     /// Timeout before closing an idle connection.
     #[serde(deserialize_with = "parse_timeout", default = "default_idle_timeout")]
     pub(crate) idle_timeout: Option<Duration>,
@@ -854,6 +862,10 @@ fn default_handshake_timeout() -> Option<Duration> {
 
 fn default_request_timeout() -> Option<Duration> {
     Some(DEFAULT_REQUEST_TIMEOUT)
+}
+
+fn default_response_timeout() -> Option<Duration> {
+    Some(DEFAULT_RESPONSE_TIMEOUT)
 }
 
 fn default_idle_timeout() -> Option<Duration> {

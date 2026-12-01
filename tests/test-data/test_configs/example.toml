@@ -27,6 +27,10 @@
 ## in seconds. Specifying a value of 0 will disable the timeout.
 # request_timeout = 5
 
+## response_timeout: Timeout for sending a complete response over a connection,
+## in seconds. Specifying a value of 0 will disable the timeout.
+# response_timeout = 5
+
 ## idle_timeout: Timeout before closing an idle connection, in seconds.
 ## Specifying a value of 0 will disable the timeout.
 # idle_timeout = 5

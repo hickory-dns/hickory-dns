@@ -986,6 +986,9 @@ pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Default timeout for receiving a complete request once it has started.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Default timeout for sending a complete response once it has started.
+pub const DEFAULT_RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Default timeout before closing an idle connection.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
