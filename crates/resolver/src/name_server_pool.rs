@@ -430,7 +430,9 @@ impl<P: ConnectionProvider> PoolState<P> {
                     NetError::Busy => busy.push(server),
                     // If the connection failed or timed out, try another one.
                     error if error.is_transport_error() => {}
-                    NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail)) => {}
+                    // Retry remaining servers on error response codes regardless of
+                    // `trust_negative_responses`.
+                    NetError::Dns(DnsError::ResponseCode(_)) => {}
                     // If we got an `NXDomain` response from a server whose negative responses we
                     // don't trust, we should try another server.
                     NetError::Dns(DnsError::NoRecordsFound(NoRecords {
@@ -1566,7 +1568,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_pool_retries_on_servfail() {
+    async fn test_pool_retries_on_error_response_code() {
         subscribe();
 
         let failed_ip = IpAddr::from([10, 0, 0, 1]);
@@ -1574,7 +1576,12 @@ mod tests {
         let answer_ip = [93, 188, 44, 50].into();
         let query_name = Name::from_str("example.com.").unwrap();
 
-        for num_concurrent_reqs in [1, 2] {
+        for (response_code, num_concurrent_reqs) in [
+            (ResponseCode::ServFail, 1),
+            (ResponseCode::ServFail, 2),
+            (ResponseCode::Refused, 1),
+            (ResponseCode::Refused, 2),
+        ] {
             let handler = MockNetworkHandler::new(
                 [failed_ip, good_ip]
                     .map(|ip| MockRecord::a(ip, &query_name, answer_ip))
@@ -1582,7 +1589,7 @@ mod tests {
             )
             .with_mutation(Box::new(move |ip, _, message| {
                 if ip == failed_ip {
-                    message.metadata.response_code = ResponseCode::ServFail;
+                    message.metadata.response_code = response_code;
                     message.answers.clear();
                 }
             }));
@@ -1620,7 +1627,9 @@ mod tests {
                 )
                 .first_answer()
                 .await
-                .expect("pool should try another server after SERVFAIL");
+                .unwrap_or_else(|e| {
+                    panic!("pool should try another server after {response_code}: {e}")
+                });
 
             assert_eq!(response.answers.len(), 1);
             assert_eq!(
