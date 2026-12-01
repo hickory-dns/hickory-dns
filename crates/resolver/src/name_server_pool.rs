@@ -439,12 +439,25 @@ impl<P: ConnectionProvider> PoolState<P> {
                     // Retry remaining servers on error response codes regardless of
                     // `trust_negative_responses`.
                     NetError::Dns(DnsError::ResponseCode(_)) => {}
-                    // If we got an `NXDomain` response from a server whose negative responses we
-                    // don't trust, we should try another server.
-                    NetError::Dns(DnsError::NoRecordsFound(NoRecords {
-                        response_code: ResponseCode::NXDomain,
-                        ..
-                    })) if !server.trust_negative_responses() => {}
+                    // If we got a negative response (`NXDomain`, or `NODATA` -- empty `NoError`
+                    // excluding pure NS-only referrals) from a server whose negative responses
+                    // we don't trust, try another server.
+                    NetError::Dns(DnsError::NoRecordsFound(
+                        NoRecords {
+                            response_code: ResponseCode::NXDomain,
+                            ..
+                        }
+                        | NoRecords {
+                            response_code: ResponseCode::NoError,
+                            soa: Some(_),
+                            ..
+                        }
+                        | NoRecords {
+                            response_code: ResponseCode::NoError,
+                            ns: None,
+                            ..
+                        },
+                    )) if !server.trust_negative_responses() => {}
                     _ => return Err(e),
                 }
 
