@@ -2,6 +2,7 @@ mod catalog_tests;
 mod chained_zone_handler_tests;
 mod client_future_tests;
 mod client_tests;
+mod cname_invalid_response_tests;
 mod dnssec_client_handle_tests;
 mod invalid_nsec3_tests;
 mod invalid_nsec_tests;
