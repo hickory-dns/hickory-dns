@@ -343,6 +343,7 @@ impl<P: ConnectionProvider> PoolState<P> {
             }
 
             if par_servers.is_empty() {
+                busy.retain(|ns| policy.allows_server(ns));
                 if !busy.is_empty() && backoff < Duration::from_millis(300) {
                     // Cap the backoff sleep so we don't sleep past the deadline.
                     let remaining = deadline.saturating_duration_since(Instant::now());
@@ -352,7 +353,7 @@ impl<P: ConnectionProvider> PoolState<P> {
                     <<P as ConnectionProvider>::RuntimeProvider as RuntimeProvider>::Timer::delay_for(
                         backoff.min(remaining),
                     ).await;
-                    servers.extend(busy.drain(..).filter(|ns| policy.allows_server(ns)));
+                    servers.extend(busy.drain(..));
                     backoff *= 2;
                     continue;
                 }
@@ -2987,5 +2988,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_busy_udp_only_filtered_after_disable_udp() {
+        subscribe();
+
+        let provider = crate::name_server::mock_provider::MockProvider::default();
+        provider
+            .send_outcomes
+            .lock()
+            .extend([Some(NetError::Busy), Some(NetError::Truncated)]);
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            ..ResolverOpts::default()
+        };
+        let pool = NameServerPool::from_config(
+            [
+                NameServerConfig::udp([10, 0, 0, 1].into()),
+                NameServerConfig::udp([10, 0, 0, 2].into()),
+            ],
+            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            provider.clone(),
+        );
+
+        let start = Instant::now();
+        let err = pool
+            .lookup(
+                Query::new(Name::from_str("example.com.").unwrap(), RecordType::A),
+                DnsRequestOptions::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, NetError::Truncated), "got {err:?}");
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert_eq!(provider.new_connection_calls().len(), 2);
     }
 }
