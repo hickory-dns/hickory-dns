@@ -556,19 +556,32 @@ fn test_noerror_doesnt_leak() {
 }
 
 #[test]
-#[allow(clippy::uninlined_format_args)]
 fn test_distrust_nx_responses() {
     subscribe();
 
     let query = Query::query(Name::from_str("www.example.").unwrap(), RecordType::A);
 
-    const RETRYABLE_ERRORS: &[ResponseCode] = &[ResponseCode::NXDomain];
-    // Return an error response code, but have the client not trust that response.
+    let soa = soa_record(query.name().clone(), Name::from_str("example.").unwrap());
+    let ns = ns_record(
+        query.name().clone(),
+        Name::from_str("ns1.example.").unwrap(),
+    );
+
+    let cases = [
+        (ResponseCode::NXDomain, vec![], true),
+        (ResponseCode::NXDomain, vec![ns.clone()], true),
+        (ResponseCode::NoError, vec![], true),
+        (ResponseCode::NoError, vec![soa, ns.clone()], true),
+        // Pure NS-only referral is not a negative response and must not retry.
+        (ResponseCode::NoError, vec![ns], false),
+    ];
+    // `MockClientHandle` pops responses LIFO, so reverse `cases` to match the loop order.
     let error_nameserver = mock_udp_nameserver_trust_nx(
-        RETRYABLE_ERRORS
+        cases
             .iter()
-            .map(|response_code| {
-                let mut error_message = message(query.clone(), vec![], vec![], vec![]);
+            .rev()
+            .map(|(response_code, authorities, _)| {
+                let mut error_message = message(query.clone(), vec![], authorities.clone(), vec![]);
                 error_message.metadata.response_code = *response_code;
                 Ok(DnsResponse::from_message(error_message).unwrap())
             })
@@ -581,7 +594,7 @@ fn test_distrust_nx_responses() {
     let v4_record = v4_record(query.name().clone(), Ipv4Addr::new(127, 0, 0, 2));
     let success_message = message(query.clone(), vec![v4_record.clone()], vec![], vec![]);
     let fallback_nameserver = mock_udp_nameserver_trust_nx(
-        vec![Ok(DnsResponse::from_message(success_message).unwrap()); RETRYABLE_ERRORS.len()],
+        vec![Ok(DnsResponse::from_message(success_message).unwrap()); cases.len()],
         ResolverOpts::default(),
         false,
     );
@@ -590,15 +603,29 @@ fn test_distrust_nx_responses() {
     opts.num_concurrent_reqs = 1;
     opts.server_ordering_strategy = ServerOrderingStrategy::UserProvidedOrder;
     let pool = mock_nameserver_pool(vec![error_nameserver, fallback_nameserver], None, opts);
-    for response_code in RETRYABLE_ERRORS.iter() {
-        let fut = pool.send(build_request(query.clone())).first_answer();
-        let response = block_on(fut).expect("query did not eventually succeed");
-        assert_eq!(
-            response.answers,
-            slice::from_ref(&v4_record),
-            "did not see expected fallback behavior on response code `{}`",
-            response_code
-        );
+    for (response_code, _, should_retry) in &cases {
+        let result = block_on(pool.send(build_request(query.clone())).first_answer());
+        if *should_retry {
+            let response = result.expect("query did not eventually succeed");
+            assert_eq!(
+                response.answers,
+                slice::from_ref(&v4_record),
+                "did not see expected fallback behavior on response code `{response_code}`"
+            );
+        } else {
+            assert!(
+                matches!(
+                    result,
+                    Err(NetError::Dns(DnsError::NoRecordsFound(NoRecords {
+                        response_code: ResponseCode::NoError,
+                        soa: None,
+                        authorities: Some(ref authorities),
+                        ..
+                    }))) if authorities.iter().any(|r| r.record_type() == RecordType::NS)
+                ),
+                "pure referral should not retry, got {result:?}"
+            );
+        }
     }
 }
 
