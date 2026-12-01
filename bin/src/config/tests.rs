@@ -34,6 +34,7 @@ fn test_read_config() {
     #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
     assert_eq!(config.handshake_timeout, Some(Duration::from_secs(5)));
     assert_eq!(config.request_timeout, Some(Duration::from_secs(5)));
+    assert_eq!(config.response_timeout, Some(Duration::from_secs(5)));
     assert_eq!(config.idle_timeout, Some(Duration::from_secs(5)));
     assert_eq!(config.directory, Path::new("/var/named"));
 
@@ -115,6 +116,14 @@ fn test_parse_toml() {
     Config::from_toml("request_timeout = -1").unwrap_err();
 
     Config::from_toml("request_timeout = -1.0").unwrap_err();
+
+    let config = Config::from_toml("response_timeout = 0.1").unwrap();
+    assert_eq!(config.response_timeout, Some(Duration::from_millis(100)));
+
+    let config = Config::from_toml("response_timeout = 0").unwrap();
+    assert_eq!(config.response_timeout, None);
+
+    Config::from_toml("response_timeout = -1").unwrap_err();
 
     let config = Config::from_toml("directory = \"/dev/null\"").unwrap();
     assert_eq!(config.directory, Path::new("/dev/null"));
