@@ -391,17 +391,7 @@ impl<P: ConnectionProvider> PoolState<P> {
             while let Some((server, result)) = requests.next().await {
                 completed.push(server.ip());
                 let e = match result {
-                    Ok(response) if response.truncation && policy.disable_udp => {
-                        debug!("truncated response received and UDP already disabled, giving up");
-                        NetError::Truncated
-                    }
-                    Ok(response) if response.truncation => {
-                        debug!("truncated response received, retrying over TCP");
-                        policy.disable_udp = true;
-                        err = Some(NetError::Truncated);
-                        servers.push_front(server);
-                        continue;
-                    }
+                    Ok(response) if response.truncation => NetError::Truncated,
                     Ok(response) => {
                         // Penalize servers still in-flight (see `record_cancelled`).
                         let winner_rtt = batch_start.elapsed();
@@ -422,6 +412,20 @@ impl<P: ConnectionProvider> PoolState<P> {
                     NetError::QueryCaseMismatch => {
                         servers.push_front(server);
                         policy.disable_udp = true;
+                    }
+                    NetError::Truncated if !policy.disable_udp => {
+                        debug!("truncated response received, retrying over TCP");
+                        policy.disable_udp = true;
+                        servers.push_front(server);
+                    }
+                    NetError::Truncated => {
+                        debug!("truncated response received and UDP already disabled, giving up");
+                        return Err(match err {
+                            Some(previous) if ErrorRank::from(&previous) >= ErrorRank::from(&e) => {
+                                previous
+                            }
+                            _ => e,
+                        });
                     }
                     // If the server is busy, try it again later if necessary.
                     NetError::Busy => busy.push(server),
@@ -2462,5 +2466,65 @@ mod tests {
             total_queries <= 3,
             "total queries across all servers should be bounded, got {total_queries}"
         );
+    }
+
+    #[tokio::test]
+    async fn test_truncated_preserves_prior_higher_ranked_error() {
+        subscribe();
+
+        let servfail_ip = IpAddr::from([10, 0, 0, 1]);
+        let trunc_ip = IpAddr::from([10, 0, 0, 2]);
+        let query_name = Name::from_str("example.com.").unwrap();
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            ..ResolverOpts::default()
+        };
+
+        for with_tcp in [false, true] {
+            let handler = MockNetworkHandler::new(vec![
+                MockRecord::a(servfail_ip, &query_name, servfail_ip),
+                MockRecord::a(trunc_ip, &query_name, trunc_ip),
+            ])
+            .with_mutation(Box::new(move |ip, _, message| {
+                if ip == servfail_ip {
+                    message.metadata.response_code = ResponseCode::ServFail;
+                    message.answers.clear();
+                } else if ip == trunc_ip {
+                    message.metadata.truncation = true;
+                }
+            }));
+            let provider = MockProvider::new(handler);
+            let trunc_cfg = if with_tcp {
+                NameServerConfig::udp_and_tcp(trunc_ip)
+            } else {
+                NameServerConfig::udp(trunc_ip)
+            };
+            let pool = NameServerPool::from_config(
+                [NameServerConfig::udp(servfail_ip), trunc_cfg],
+                Arc::new(PoolContext::new(opts.clone(), TlsConfig::new().unwrap())),
+                provider.clone(),
+            );
+
+            let err = pool
+                .lookup(
+                    Query::query(query_name.clone(), RecordType::A),
+                    DnsRequestOptions::default(),
+                )
+                .first_answer()
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail))
+                ),
+                "with_tcp={with_tcp}: got {err:?}"
+            );
+            assert_eq!(
+                provider.queries(&trunc_ip).len(),
+                if with_tcp { 2 } else { 1 }
+            );
+        }
     }
 }
