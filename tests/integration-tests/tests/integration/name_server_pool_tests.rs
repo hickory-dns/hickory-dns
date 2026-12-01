@@ -1,5 +1,6 @@
 use std::future::poll_fn;
 use std::io;
+use std::mem::discriminant;
 use std::net::{IpAddr, Ipv4Addr};
 use std::slice;
 use std::str::FromStr;
@@ -708,6 +709,28 @@ fn test_return_first_terminal_error_after_servfail() {
         error => {
             panic!("expected error with response code `{expected_response_code:?}`, got {error:#?}")
         }
+    }
+}
+
+#[test]
+fn test_spoofed_udp_mismatch_preserved_on_udp_only_pool() {
+    subscribe();
+
+    let query = Query::new(Name::from_str("www.example.").unwrap(), RecordType::A);
+    for expected in [NetError::QueryCaseMismatch, NetError::MessageIdMismatch] {
+        let server = mock_nameserver(
+            vec![Err(expected.clone())],
+            ProtocolConfig::Udp,
+            ResolverOpts::default(),
+        );
+        let pool = mock_nameserver_pool(vec![server], None, ResolverOpts::default());
+        let err = block_on(pool.send(build_request(query.clone())))
+            .expect_err("UDP-only pool should fail after spoofed response disables UDP");
+        assert_eq!(
+            discriminant(&err),
+            discriminant(&expected),
+            "expected {expected:?}, got {err:?}"
+        );
     }
 }
 
