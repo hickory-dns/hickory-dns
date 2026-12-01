@@ -89,28 +89,10 @@ pub struct Server<T: RequestHandler> {
 }
 
 impl<T: RequestHandler> Server<T> {
-    /// Creates a new Server with the specified Handler.
-    pub fn new(handler: T) -> Self {
-        Self::with_access(handler, [], [], DEFAULT_MAX_PAYLOAD_LEN, None)
-    }
-
-    /// Creates a new Server with the specified Handler and denied/allowed networks.
-    pub fn with_access(
-        handler: T,
-        denied_networks: impl IntoIterator<Item = IpNet>,
-        allowed_networks: impl IntoIterator<Item = IpNet>,
-        max_payload_size: u16,
-        nsid: Option<NSIDPayload>,
-    ) -> Self {
-        Self {
-            context: Arc::new(ServerContext::new(
-                handler,
-                denied_networks,
-                allowed_networks,
-                max_payload_size,
-                nsid,
-            )),
-            join_set: JoinSet::new(),
+    /// Returns a [`ServerBuilder`] for a server with the specified handler.
+    pub fn builder(handler: T) -> ServerBuilder<T> {
+        ServerBuilder {
+            context: ServerContext::new(handler),
         }
     }
 
@@ -608,6 +590,48 @@ pub fn default_tls_server_config(
     Ok(config)
 }
 
+/// Builder for a [`Server`].
+pub struct ServerBuilder<T: RequestHandler> {
+    context: ServerContext<T>,
+}
+
+impl<T: RequestHandler> ServerBuilder<T> {
+    /// Denies requests from the given networks.
+    pub fn denied_networks(mut self, networks: impl IntoIterator<Item = IpNet>) -> Self {
+        self.context.access.insert_deny(networks);
+        self
+    }
+
+    /// Allows requests from the given networks, overriding any matching denied networks.
+    pub fn allowed_networks(mut self, networks: impl IntoIterator<Item = IpNet>) -> Self {
+        self.context.access.insert_allow(networks);
+        self
+    }
+
+    /// Sets the UDP payload size advertised in outgoing EDNS pseudo-records.
+    ///
+    /// This should match the server's receive buffer size. Defaults to
+    /// [`DEFAULT_MAX_PAYLOAD_LEN`].
+    pub fn max_payload_size(mut self, max_payload_size: u16) -> Self {
+        self.context.max_payload_size = max_payload_size;
+        self
+    }
+
+    /// Sets the NSID payload to include in responses to requests that ask for it.
+    pub fn nsid(mut self, nsid: Option<NSIDPayload>) -> Self {
+        self.context.nsid = nsid;
+        self
+    }
+
+    /// Builds the [`Server`].
+    pub fn build(self) -> Server<T> {
+        Server {
+            context: Arc::new(self.context),
+            join_set: JoinSet::new(),
+        }
+    }
+}
+
 /// Shared request handling and shutdown state for registered transports.
 pub(super) struct ServerContext<T> {
     handler: T,
@@ -622,22 +646,12 @@ pub(super) struct ServerContext<T> {
 }
 
 impl<T> ServerContext<T> {
-    fn new(
-        handler: T,
-        denied_networks: impl IntoIterator<Item = IpNet>,
-        allowed_networks: impl IntoIterator<Item = IpNet>,
-        max_payload_size: u16,
-        nsid: Option<NSIDPayload>,
-    ) -> Self {
-        let mut access = AccessControl::default();
-        access.insert_deny(denied_networks);
-        access.insert_allow(allowed_networks);
-
+    fn new(handler: T) -> Self {
         Self {
             handler,
-            nsid,
-            max_payload_size,
-            access,
+            nsid: None,
+            max_payload_size: DEFAULT_MAX_PAYLOAD_LEN,
+            access: AccessControl::default(),
             shutdown: CancellationToken::new(),
         }
     }
@@ -1043,7 +1057,7 @@ mod tests {
 
         let endpoints2 = endpoints.clone();
         let (abortable, abort_handle) = future::abortable(async move {
-            let mut server_future = Server::new(Catalog::new());
+            let mut server_future = Server::builder(Catalog::new()).build();
             endpoints2.register(&mut server_future).await;
             server_future.block_until_done().await
         });
@@ -1057,7 +1071,7 @@ mod tests {
     #[tokio::test]
     async fn graceful_shutdown() {
         subscribe();
-        let mut server_future = Server::new(Catalog::new());
+        let mut server_future = Server::builder(Catalog::new()).build();
         let endpoints = Endpoints::new().await;
         endpoints.register(&mut server_future).await;
 
@@ -1083,13 +1097,7 @@ mod tests {
 
         let handler = SlowHandler::new();
         let peak = handler.peak.clone();
-        let cx = Arc::new(ServerContext::new(
-            handler,
-            [],
-            [],
-            DEFAULT_MAX_PAYLOAD_LEN,
-            None,
-        ));
+        let cx = Arc::new(ServerContext::new(handler));
         let shutdown = cx.shutdown.clone();
         let server = tokio::spawn(Udp::new(socket).run(cx));
 
@@ -1176,7 +1184,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_custom_listener_permanent_close() {
-        let mut server = Server::new(Catalog::new());
+        let mut server = Server::builder(Catalog::new()).build();
         server.register(Tcp::new(ClosedListener));
 
         let result = timeout(Duration::from_secs(1), server.block_until_done()).await;

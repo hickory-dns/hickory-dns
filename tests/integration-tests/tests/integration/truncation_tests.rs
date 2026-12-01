@@ -29,7 +29,7 @@ async fn test_truncation() {
     println!("udp_socket on port: {nameserver}");
 
     // Create and start the server.
-    let mut server = Server::new(new_large_catalog(128));
+    let mut server = Server::builder(new_large_catalog(128)).build();
     server.register(Udp::new(udp_socket));
 
     // Create the UDP client.

@@ -350,7 +350,7 @@ fn new_catalog() -> Catalog {
 
 async fn server_thread_udp(udp_socket: UdpSocket, server_continue: Arc<AtomicBool>) {
     let catalog = new_catalog();
-    let mut server = Server::new(catalog);
+    let mut server = Server::builder(catalog).build();
     server.register(Udp::new(udp_socket));
 
     while server_continue.load(Ordering::Relaxed) {
@@ -362,7 +362,7 @@ async fn server_thread_udp(udp_socket: UdpSocket, server_continue: Arc<AtomicBoo
 
 async fn server_thread_tcp(tcp_listener: TcpListener, server_continue: Arc<AtomicBool>) {
     let catalog = new_catalog();
-    let mut server = Server::new(catalog);
+    let mut server = Server::builder(catalog).build();
     server.register(Tcp::new(tcp_listener));
 
     while server_continue.load(Ordering::Relaxed) {
@@ -379,7 +379,7 @@ async fn server_thread_tls(
     cert_chain: Arc<dyn ResolvesServerCert>,
 ) {
     let catalog = new_catalog();
-    let mut server = Server::new(catalog);
+    let mut server = Server::builder(catalog).build();
 
     // let pkcs12 = Pkcs12::from_der(&pkcs12_der)
     //     .expect("bad pkcs12 der")

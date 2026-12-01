@@ -419,13 +419,12 @@ impl DnsServer {
 
         // now, run the server, based on the config
         #[cfg_attr(not(feature = "__tls"), allow(unused_mut))]
-        let mut server = Server::with_access(
-            catalog,
-            deny_networks,
-            allow_networks,
-            udp_max_payload_size,
-            nsid,
-        );
+        let mut server = Server::builder(catalog)
+            .denied_networks(deny_networks)
+            .allowed_networks(allow_networks)
+            .max_payload_size(udp_max_payload_size)
+            .nsid(nsid)
+            .build();
 
         let mut listen_addrs = listen_addrs_ipv4
             .into_iter()

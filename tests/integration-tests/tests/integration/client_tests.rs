@@ -25,7 +25,7 @@ use hickory_net::xfer::{DnsHandle, DnsMultiplexer};
 use hickory_proto::dnssec::TrustAnchors;
 #[cfg(feature = "__dnssec")]
 use hickory_proto::op::ResponseCode;
-use hickory_proto::op::{DEFAULT_MAX_PAYLOAD_LEN, DnsRequest, Edns, Message, Query};
+use hickory_proto::op::{DnsRequest, Edns, Message, Query};
 use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption, NSIDPayload};
 use hickory_proto::rr::{DNSClass, Name, RData, RecordType, rdata::A};
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
@@ -102,7 +102,7 @@ async fn test_client() -> (Client<TokioRuntimeProvider>, Server<Catalog>) {
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
     let nsid = NSIDPayload::new(vec![0xC0, 0xFF, 0xEE]).unwrap();
-    let mut server = Server::with_access(catalog, [], [], DEFAULT_MAX_PAYLOAD_LEN, Some(nsid));
+    let mut server = Server::builder(catalog).nsid(Some(nsid)).build();
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let addr = socket.local_addr().unwrap();
     server.register(Udp::new(socket));
