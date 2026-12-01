@@ -6,6 +6,7 @@
 // copied, modified, or distributed except according to those terms.
 
 use std::collections::{HashMap, VecDeque};
+use std::io;
 use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::AtomicU8;
@@ -444,47 +445,40 @@ impl<P: ConnectionProvider> PoolState<P> {
                 }
 
                 err = Some(match err {
-                    Some(previous) => most_specific(previous, e),
-                    None => e,
-                })
+                    Some(previous) if ErrorRank::from(&previous) >= ErrorRank::from(&e) => previous,
+                    _ => e,
+                });
             }
         }
     }
 }
 
-/// Compare two errors to see if one contains a server response.
-fn most_specific(previous: NetError, current: NetError) -> NetError {
-    match (&previous, &current) {
-        (NetError::NoConnections, NetError::ConnectionClosed) => return current,
-        (NetError::ConnectionClosed, NetError::NoConnections) => return previous,
-        _ => (),
-    }
+/// Specificity ranking for errors returned by [`PoolState::try_send()`], ordered from
+/// least to most specific.
+#[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum ErrorRank {
+    NoConnections,
+    Busy,
+    Other,
+    Timeout,
+    Transport,
+    ResponseCode,
+    NoRecordsFound,
+}
 
-    match (&previous, &current) {
-        (
-            NetError::Dns(DnsError::NoRecordsFound { .. }),
-            NetError::Dns(DnsError::NoRecordsFound { .. }),
-        ) => return previous,
-        (NetError::Dns(DnsError::NoRecordsFound { .. }), _) => return previous,
-        (_, NetError::Dns(DnsError::NoRecordsFound { .. })) => return current,
-        _ => (),
+impl From<&NetError> for ErrorRank {
+    fn from(err: &NetError) -> Self {
+        match err {
+            NetError::NoConnections => Self::NoConnections,
+            NetError::Busy => Self::Busy,
+            NetError::Timeout => Self::Timeout,
+            NetError::Io(io) if io.kind() == io::ErrorKind::TimedOut => Self::Timeout,
+            err if err.is_transport_error() => Self::Transport,
+            NetError::Dns(DnsError::ResponseCode(_)) => Self::ResponseCode,
+            NetError::Dns(DnsError::NoRecordsFound(_)) => Self::NoRecordsFound,
+            _ => Self::Other,
+        }
     }
-
-    match (&previous, &current) {
-        (NetError::Io { .. }, NetError::Io { .. }) => return previous,
-        (NetError::Io { .. }, _) => return current,
-        (_, NetError::Io { .. }) => return previous,
-        _ => (),
-    }
-
-    match (&previous, &current) {
-        (NetError::Timeout, NetError::Timeout) => return previous,
-        (NetError::Timeout, _) => return previous,
-        (_, NetError::Timeout) => return current,
-        _ => (),
-    }
-
-    previous
 }
 
 /// Sorts servers by their decayed SRTT for query-statistics-based ordering.
@@ -1081,7 +1075,6 @@ impl Future for SharedLookup {
 mod tests {
     use std::collections::HashSet;
     use std::future::Future;
-    use std::io;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
     use std::pin::Pin;
     use std::str::FromStr;
@@ -1804,13 +1797,11 @@ mod tests {
 
     #[test]
     fn connection_closed_is_more_specific_than_no_connections() {
-        for error in [
-            most_specific(NetError::NoConnections, NetError::ConnectionClosed),
-            most_specific(NetError::ConnectionClosed, NetError::NoConnections),
-        ] {
-            assert!(matches!(&error, NetError::ConnectionClosed));
-            assert!(error.is_connection_closed());
-        }
+        assert!(
+            ErrorRank::from(&NetError::ConnectionClosed)
+                > ErrorRank::from(&NetError::NoConnections)
+        );
+        assert!(NetError::ConnectionClosed.is_connection_closed());
     }
 
     #[derive(Clone)]
@@ -2653,6 +2644,57 @@ mod tests {
         assert!(
             total_queries <= 3,
             "total queries across all servers should be bounded, got {total_queries}"
+        );
+    }
+
+    #[test]
+    fn test_error_rank() {
+        let query = Query::new(Name::from_str("example.com.").unwrap(), RecordType::A);
+        let io_refused = NetError::from(io::Error::from(io::ErrorKind::ConnectionRefused));
+        let raw_io_timeout = NetError::Io(Arc::new(io::Error::from(io::ErrorKind::TimedOut)));
+
+        let ordered = [
+            NetError::NoConnections,
+            NetError::Busy,
+            NetError::Truncated,
+            NetError::Timeout,
+            io_refused.clone(),
+            NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail)),
+            NetError::from(NoRecords::new(query, ResponseCode::NXDomain)),
+        ];
+        for pair in ordered.windows(2) {
+            assert!(
+                ErrorRank::from(&pair[0]) < ErrorRank::from(&pair[1]),
+                "expected {:?} < {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+
+        assert_eq!(
+            ErrorRank::from(&NetError::from("generic error")),
+            ErrorRank::Other
+        );
+        assert_eq!(
+            ErrorRank::from(&NetError::MessageIdMismatch),
+            ErrorRank::Other
+        );
+        assert_eq!(
+            ErrorRank::from(&NetError::QueryCaseMismatch),
+            ErrorRank::Other
+        );
+        assert_eq!(ErrorRank::from(&raw_io_timeout), ErrorRank::Timeout);
+        assert_eq!(
+            ErrorRank::from(&NetError::ConnectionClosed),
+            ErrorRank::from(&io_refused)
+        );
+        assert_eq!(
+            ErrorRank::from(&NetError::Dns(DnsError::ResponseCode(
+                ResponseCode::ServFail
+            ))),
+            ErrorRank::from(&NetError::Dns(DnsError::ResponseCode(
+                ResponseCode::Refused
+            )))
         );
     }
 }
