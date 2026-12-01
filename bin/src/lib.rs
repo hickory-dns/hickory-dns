@@ -358,6 +358,7 @@ impl DnsServer {
             #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
             handshake_timeout,
             request_timeout,
+            response_timeout,
             idle_timeout,
             #[cfg(feature = "__tls")]
             ssl_keylog_enabled,
@@ -443,6 +444,7 @@ impl DnsServer {
             #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
             handshake_timeout,
             request_timeout,
+            response_timeout,
             idle_timeout,
             #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
             cert_resolver: tls_cert
@@ -616,6 +618,9 @@ struct ServerSetup<'a> {
     handshake_timeout: Option<Duration>,
     /// Timeout for receiving a complete request over a connection.
     request_timeout: Option<Duration>,
+    /// Timeout for sending a complete response over a connection.
+    #[cfg_attr(not(any(feature = "__https", feature = "__quic")), allow(dead_code))]
+    response_timeout: Option<Duration>,
     /// Timeout before closing an idle connection.
     idle_timeout: Option<Duration>,
     #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
@@ -774,6 +779,7 @@ impl ServerSetup<'_> {
                     .handshake_timeout(self.handshake_timeout)
                     .idle_timeout(self.idle_timeout)
                     .request_timeout(self.request_timeout)
+                    .response_timeout(self.response_timeout)
                     .dns_hostname(dns_hostname.map(str::to_owned))
                     .query_path(query_path.to_owned()),
             );
@@ -817,7 +823,8 @@ impl ServerSetup<'_> {
                     .map_err(|err| format!("failed to register QUIC listener: {err}"))?
                     .handshake_timeout(self.handshake_timeout)
                     .idle_timeout(self.idle_timeout)
-                    .request_timeout(self.request_timeout),
+                    .request_timeout(self.request_timeout)
+                    .response_timeout(self.response_timeout),
             );
         }
         Ok(())
@@ -864,6 +871,7 @@ impl ServerSetup<'_> {
                     .handshake_timeout(self.handshake_timeout)
                     .idle_timeout(self.idle_timeout)
                     .request_timeout(self.request_timeout)
+                    .response_timeout(self.response_timeout)
                     .dns_hostname(dns_hostname.map(str::to_owned))
                     .query_path(query_path.to_owned()),
             );

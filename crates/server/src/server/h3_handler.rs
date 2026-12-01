@@ -8,14 +8,15 @@
 use std::{net::SocketAddr, sync::Arc, task::Context, time::Duration};
 
 use bytes::{Buf, Bytes};
+use h3::error::Code;
 use rustls::ServerConfig;
 use tokio::task::JoinSet;
 use tracing::{debug, warn};
 
 use super::{
-    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT, SealedTransport,
-    ServerContext, optional_timeout, reap_tasks, request_handler::RequestHandler,
-    sanitize_src_address,
+    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT,
+    DEFAULT_RESPONSE_TIMEOUT, SealedTransport, ServerContext, optional_timeout, reap_tasks,
+    request_handler::RequestHandler, sanitize_src_address,
 };
 use crate::net::{
     NetError,
@@ -40,6 +41,7 @@ pub struct H3 {
     handshake_timeout: Option<Duration>,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
     dns_hostname: Option<String>,
     query_path: String,
 }
@@ -49,7 +51,8 @@ impl H3 {
     ///
     /// The `socket` must already be bound to a local address, and `tls_config` must support
     /// TLS 1.3 and enable the `h3` ALPN protocol. Timeouts default to
-    /// [`DEFAULT_HANDSHAKE_TIMEOUT`], [`DEFAULT_IDLE_TIMEOUT`], and [`DEFAULT_REQUEST_TIMEOUT`],
+    /// [`DEFAULT_HANDSHAKE_TIMEOUT`], [`DEFAULT_IDLE_TIMEOUT`], [`DEFAULT_REQUEST_TIMEOUT`], and
+    /// [`DEFAULT_RESPONSE_TIMEOUT`],
     /// and the query path defaults to [`DEFAULT_QUERY_PATH`].
     ///
     /// Initializes the QUIC endpoint immediately.
@@ -59,6 +62,7 @@ impl H3 {
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
             request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
+            response_timeout: Some(DEFAULT_RESPONSE_TIMEOUT),
             dns_hostname: None,
             query_path: DEFAULT_QUERY_PATH.to_owned(),
         })
@@ -88,6 +92,14 @@ impl H3 {
         }
     }
 
+    /// Sets the timeout for sending a complete response on a stream; pass `None` to disable it.
+    pub fn response_timeout(self, response_timeout: Option<Duration>) -> Self {
+        Self {
+            response_timeout,
+            ..self
+        }
+    }
+
     /// Sets the expected DNS hostname for HTTP/3 requests; pass `None` to disable it.
     pub fn dns_hostname(self, dns_hostname: Option<String>) -> Self {
         Self {
@@ -109,6 +121,7 @@ impl SealedTransport for H3 {
             handshake_timeout,
             idle_timeout,
             request_timeout,
+            response_timeout,
             dns_hostname,
             query_path,
         } = self;
@@ -179,6 +192,7 @@ impl SealedTransport for H3 {
                     src_addr,
                     idle_timeout,
                     request_timeout,
+                    response_timeout,
                     dns_hostname,
                     query_path,
                     cx,
@@ -197,11 +211,13 @@ impl SealedTransport for H3 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn h3_handler(
     mut connection: H3Connection,
     src_addr: SocketAddr,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
     dns_hostname: Option<Arc<str>>,
     query_path: Arc<str>,
     cx: Arc<ServerContext<impl RequestHandler>>,
@@ -285,22 +301,20 @@ pub(crate) async fn h3_handler(
             };
 
             debug!("sending response: {:#?}", response);
-            if let Err(error) = send.send_response(response).await {
-                warn!(%error, "failed to send response");
-                return;
+            match optional_timeout(response_timeout, async {
+                send.send_response(response).await?;
+                send.send_data(bytes).await?;
+                send.finish().await
+            })
+            .await
+            {
+                Ok(Ok(())) => reporter.report(&info.header),
+                Ok(Err(error)) => warn!(%error, "failed to send response"),
+                Err(_) => {
+                    warn!(%src_addr, "response timeout elapsed");
+                    send.stop_stream(Code::H3_REQUEST_CANCELLED);
+                }
             }
-
-            if let Err(error) = send.send_data(bytes).await {
-                warn!(%error, "failed to send response");
-                return;
-            }
-
-            if let Err(error) = send.finish().await {
-                warn!(%error, "failed to send response");
-                return;
-            }
-
-            reporter.report(&info.header);
         });
 
         max_requests -= 1;

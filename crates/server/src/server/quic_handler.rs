@@ -13,9 +13,9 @@ use tokio::task::JoinSet;
 use tracing::{debug, warn};
 
 use super::{
-    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT, SealedTransport,
-    ServerContext, optional_timeout, reap_tasks, request_handler::RequestHandler,
-    sanitize_src_address,
+    DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT,
+    DEFAULT_RESPONSE_TIMEOUT, SealedTransport, ServerContext, optional_timeout, reap_tasks,
+    request_handler::RequestHandler, sanitize_src_address,
 };
 use crate::net::{
     NetError,
@@ -35,6 +35,7 @@ pub struct Quic {
     handshake_timeout: Option<Duration>,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
 }
 
 impl Quic {
@@ -42,7 +43,8 @@ impl Quic {
     ///
     /// The `socket` must already be bound to a local address, and `tls_config` must support
     /// TLS 1.3 and enable the `doq` ALPN protocol. Timeouts default to
-    /// [`DEFAULT_HANDSHAKE_TIMEOUT`], [`DEFAULT_IDLE_TIMEOUT`], and [`DEFAULT_REQUEST_TIMEOUT`].
+    /// [`DEFAULT_HANDSHAKE_TIMEOUT`], [`DEFAULT_IDLE_TIMEOUT`], [`DEFAULT_REQUEST_TIMEOUT`], and
+    /// [`DEFAULT_RESPONSE_TIMEOUT`].
     ///
     /// Initializes the QUIC endpoint immediately.
     pub fn new(socket: QuicSocket, tls_config: Arc<ServerConfig>) -> Result<Self, NetError> {
@@ -51,6 +53,7 @@ impl Quic {
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
             request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
+            response_timeout: Some(DEFAULT_RESPONSE_TIMEOUT),
         })
     }
 
@@ -77,6 +80,14 @@ impl Quic {
             ..self
         }
     }
+
+    /// Sets the timeout for sending a complete response on a stream; pass `None` to disable it.
+    pub fn response_timeout(self, response_timeout: Option<Duration>) -> Self {
+        Self {
+            response_timeout,
+            ..self
+        }
+    }
 }
 
 impl SealedTransport for Quic {
@@ -86,6 +97,7 @@ impl SealedTransport for Quic {
             handshake_timeout,
             idle_timeout,
             request_timeout,
+            response_timeout,
         } = self;
 
         let mut inner_join_set = JoinSet::new();
@@ -144,8 +156,15 @@ impl SealedTransport for Quic {
 
                 debug!("starting quic stream request from: {src_addr}");
 
-                let result =
-                    quic_handler(streams, src_addr, idle_timeout, request_timeout, cx).await;
+                let result = quic_handler(
+                    streams,
+                    src_addr,
+                    idle_timeout,
+                    request_timeout,
+                    response_timeout,
+                    cx,
+                )
+                .await;
 
                 if let Err(error) = result {
                     warn!(%error, %src_addr, "quic stream processing failed")
@@ -164,6 +183,7 @@ pub(crate) async fn quic_handler(
     src_addr: SocketAddr,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
     cx: Arc<ServerContext<impl RequestHandler>>,
 ) -> Result<(), NetError> {
     // TODO: we should make this configurable
@@ -226,17 +246,19 @@ pub(crate) async fn quic_handler(
 
             let bytes = Bytes::from(info.bytes);
             debug!("sending quic response: {}", bytes.len());
-            if let Err(error) = request_stream.send_bytes(bytes).await {
-                warn!(%error, "failed to send response");
-                return;
+            match optional_timeout(response_timeout, async {
+                request_stream.send_bytes(bytes).await?;
+                request_stream.finish().await
+            })
+            .await
+            {
+                Ok(Ok(())) => reporter.report(&info.header),
+                Ok(Err(error)) => warn!(%error, "failed to send response"),
+                Err(_) => {
+                    warn!(%src_addr, "response timeout elapsed");
+                    let _ = request_stream.reset(DoqErrorCode::InternalError);
+                }
             }
-
-            if let Err(error) = request_stream.finish().await {
-                warn!(%error, "failed to send response");
-                return;
-            }
-
-            reporter.report(&info.header);
         });
 
         max_requests -= 1;
