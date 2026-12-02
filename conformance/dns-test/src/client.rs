@@ -8,30 +8,22 @@ use crate::trust_anchor::TrustAnchor;
 use crate::{Error, FQDN};
 
 pub struct Client {
-    inner: Container,
+    pub container: Container,
 }
 
 impl Client {
     pub fn new(network: &Network) -> Result<Self, Error> {
         Ok(Self {
-            inner: Container::run(&Image::Client, network)?,
+            container: Container::run(&Image::Client, network)?,
         })
     }
 
-    pub fn container_id(&self) -> &str {
-        self.inner.id()
-    }
-
-    pub fn container_name(&self) -> &str {
-        self.inner.name()
-    }
-
     pub fn ipv4_addr(&self) -> Ipv4Addr {
-        self.inner.ipv4_addr()
+        self.container.ipv4_addr()
     }
 
     pub fn cp(&self, path_in_container: &str, content: &str) -> Result<(), Error> {
-        self.inner.cp(path_in_container, content)
+        self.container.cp(path_in_container, content)
     }
 
     pub fn delv(
@@ -48,9 +40,9 @@ impl Client {
             "`delv` cannot be used with an empty trust anchor"
         );
 
-        self.inner.cp(TRUST_ANCHOR_PATH, &trust_anchor.delv())?;
+        self.container.cp(TRUST_ANCHOR_PATH, &trust_anchor.delv())?;
 
-        self.inner.stdout(&[
+        self.container.stdout(&[
             "delv",
             &format!("@{server}"),
             "-a",
@@ -119,7 +111,7 @@ impl Client {
             fqdn.as_str(),
         ]);
 
-        let output = self.inner.stdout(&command_and_args)?;
+        let output = self.container.stdout(&command_and_args)?;
 
         output.parse()
     }

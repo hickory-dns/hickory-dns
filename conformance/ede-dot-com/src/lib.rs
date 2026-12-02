@@ -689,7 +689,7 @@ fn setup_hermetic_network(subdomain: &str, network: &Network) -> Result<(FQDN, G
     let parent_ns = NameServer::new(&Implementation::EdeDotCom, FQDN::EDE_DOT_COM, network)?;
     let child_ns = NameServer::new(&Implementation::EdeDotCom, subdomain_fqdn.clone(), network)?;
 
-    let child_output = child_ns.container().output(&[
+    let child_output = child_ns.container.output(&[
         "/configure_child.sh",
         &format!("{}", child_ns.ipv4_addr()),
         "extended-dns-errors.com",
@@ -704,16 +704,16 @@ fn setup_hermetic_network(subdomain: &str, network: &Network) -> Result<(FQDN, G
         );
     }
     let mut child_dsset = child_ns
-        .container()
+        .container
         .stdout(&["cat", "/dsset_for_parent.txt"])?;
-    let mut glues = child_ns.container().stdout(&["cat", "/glues.txt"])?;
+    let mut glues = child_ns.container.stdout(&["cat", "/glues.txt"])?;
     // Add back newlines stripped by `Output`.
     child_dsset.push('\n');
     glues.push('\n');
 
     parent_ns.cp("/dsset_for_parent.txt", &child_dsset)?;
     parent_ns.cp("/glues.txt", &glues)?;
-    let parent_output = parent_ns.container().output(&[
+    let parent_output = parent_ns.container.output(&[
         "/configure_parent.sh",
         &format!("{}", parent_ns.ipv4_addr()),
         "extended-dns-errors.com",
@@ -726,7 +726,7 @@ fn setup_hermetic_network(subdomain: &str, network: &Network) -> Result<(FQDN, G
             parent_output.stdout, parent_output.stderr
         );
     }
-    let parent_dsset = parent_ns.container().stdout(&[
+    let parent_dsset = parent_ns.container.stdout(&[
         "cat",
         "/etc/bind/zone_ede/extended-dns-errors.com/dsset-extended-dns-errors.com.",
     ])?;

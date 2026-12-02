@@ -76,7 +76,7 @@ fn main() -> Result<(), Error> {
         println!("{} name server's IP address: {}", ns.zone(), ns.ipv4_addr());
         println!(
             "attach to this container with: `docker exec -it {} bash`\n",
-            ns.container_name()
+            ns.container.name()
         );
     }
 
@@ -84,20 +84,20 @@ fn main() -> Result<(), Error> {
     println!("resolver's IP address: {resolver_addr}");
     println!(
         "attach to this container with: `docker exec -it {} bash`\n",
-        resolver.container_name()
+        resolver.container.name()
     );
 
     let forwarder_addr = forwarder.ipv4_addr();
     println!("forwarder's IP address: {forwarder_addr}");
     println!(
         "attach to this container with: `docker exec -it {} bash`\n",
-        forwarder.container_name()
+        forwarder.container.name()
     );
 
     println!("client's IP address: {}", client.ipv4_addr());
     println!(
         "attach to this container with: `docker exec -it {} bash`\n\n",
-        client.container_name()
+        client.container.name()
     );
 
     println!("example queries (run these in the client container):\n");
