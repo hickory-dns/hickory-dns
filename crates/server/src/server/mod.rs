@@ -261,17 +261,19 @@ impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
 pub struct Tcp<L: DnsTcpListener> {
     listener: L,
     stream_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
 }
 
 impl<L: DnsTcpListener> Tcp<L> {
     /// Constructs a new TCP transport.
     ///
     /// The `listener` must be already bound to the desired local address.
-    /// The stream timeout defaults to [`DEFAULT_STREAM_TIMEOUT`].
+    /// Timeouts default to [`DEFAULT_STREAM_TIMEOUT`] and [`DEFAULT_RESPONSE_TIMEOUT`].
     pub fn new(listener: L) -> Self {
         Self {
             listener,
             stream_timeout: Some(DEFAULT_STREAM_TIMEOUT),
+            response_timeout: Some(DEFAULT_RESPONSE_TIMEOUT),
         }
     }
 
@@ -284,6 +286,15 @@ impl<L: DnsTcpListener> Tcp<L> {
             ..self
         }
     }
+
+    /// Sets the timeout for sending a complete response once it is ready; pass `None` to
+    /// disable it.
+    pub fn response_timeout(self, response_timeout: Option<Duration>) -> Self {
+        Self {
+            response_timeout,
+            ..self
+        }
+    }
 }
 
 impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
@@ -291,6 +302,7 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
         let Self {
             mut listener,
             stream_timeout,
+            response_timeout,
         } = self;
 
         let mut inner_join_set = JoinSet::new();
@@ -332,6 +344,7 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
                     src_addr,
                     Protocol::Tcp,
                     stream_timeout,
+                    response_timeout,
                     &cx,
                 )
                 .await;
@@ -360,6 +373,7 @@ pub struct Tls<L: DnsTcpListener> {
     tls_config: Arc<ServerConfig>,
     handshake_timeout: Option<Duration>,
     stream_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
 }
 
 #[cfg(feature = "__tls")]
@@ -367,14 +381,15 @@ impl<L: DnsTcpListener> Tls<L> {
     /// Constructs a new TLS transport with the provided [`ServerConfig`].
     ///
     /// The `listener` must already be bound to a local address, and `tls_config` should enable the
-    /// `dot` ALPN protocol. Timeouts default to [`DEFAULT_HANDSHAKE_TIMEOUT`] and
-    /// [`DEFAULT_STREAM_TIMEOUT`].
+    /// `dot` ALPN protocol. Timeouts default to [`DEFAULT_HANDSHAKE_TIMEOUT`],
+    /// [`DEFAULT_STREAM_TIMEOUT`], and [`DEFAULT_RESPONSE_TIMEOUT`].
     pub fn new(listener: L, tls_config: Arc<ServerConfig>) -> Self {
         Self {
             listener,
             tls_config,
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
             stream_timeout: Some(DEFAULT_STREAM_TIMEOUT),
+            response_timeout: Some(DEFAULT_RESPONSE_TIMEOUT),
         }
     }
 
@@ -395,6 +410,15 @@ impl<L: DnsTcpListener> Tls<L> {
             ..self
         }
     }
+
+    /// Sets the timeout for sending a complete response once it is ready; pass `None` to
+    /// disable it.
+    pub fn response_timeout(self, response_timeout: Option<Duration>) -> Self {
+        Self {
+            response_timeout,
+            ..self
+        }
+    }
 }
 
 #[cfg(feature = "__tls")]
@@ -405,6 +429,7 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
             tls_config,
             handshake_timeout,
             stream_timeout,
+            response_timeout,
         } = self;
 
         let tls_acceptor = TlsAcceptor::from(tls_config);
@@ -463,7 +488,15 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
                     }
                 };
                 debug!(%src_addr, "accepted TLS request");
-                handle_stream(tls_stream, src_addr, Protocol::Tls, stream_timeout, &cx).await;
+                handle_stream(
+                    tls_stream,
+                    src_addr,
+                    Protocol::Tls,
+                    stream_timeout,
+                    response_timeout,
+                    &cx,
+                )
+                .await;
             });
 
             reap_tasks(&mut inner_join_set);
@@ -485,25 +518,29 @@ impl<L: DnsTcpListener + fmt::Debug> fmt::Debug for Tls<L> {
             tls_config: _,
             handshake_timeout,
             stream_timeout,
+            response_timeout,
         } = self;
 
         f.debug_struct("Tls")
             .field("listener", listener)
             .field("handshake_timeout", handshake_timeout)
             .field("stream_timeout", stream_timeout)
+            .field("response_timeout", response_timeout)
             .finish_non_exhaustive()
     }
 }
 
 /// Serves the requests on a TCP or TLS connection one at a time, until the peer closes it.
 ///
-/// Each request and each response must be transferred within `stream_timeout`, including
-/// the time spent waiting for the next request to start; otherwise the connection is closed.
+/// Each request must be received within `stream_timeout`, including the time spent waiting for
+/// it to start, and each response must be sent within `response_timeout`; otherwise the
+/// connection is closed.
 async fn handle_stream(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     src_addr: SocketAddr,
     protocol: Protocol,
     stream_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
     cx: &ServerContext<impl RequestHandler>,
 ) {
     loop {
@@ -525,7 +562,7 @@ async fn handle_stream(
             continue;
         };
 
-        match optional_timeout(stream_timeout, write_message(&mut stream, &info.bytes)).await {
+        match optional_timeout(response_timeout, write_message(&mut stream, &info.bytes)).await {
             Ok(Ok(())) => reporter.report(&info.header),
             Ok(Err(error)) => {
                 warn!(%src_addr, %error, "failed to send {protocol} response");
