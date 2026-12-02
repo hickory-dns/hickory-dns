@@ -911,19 +911,25 @@ impl ResponseReporter {
 /// # Returns
 ///
 /// Error if the address should not be used for returned requests
-fn sanitize_src_address(src: SocketAddr) -> Result<(), String> {
+fn sanitize_src_address(src: SocketAddr) -> anyhow::Result<()> {
     // currently checks that the src address aren't either the undefined IPv4 or IPv6 address, and not port 0.
     if src.port() == 0 {
-        return Err(format!("cannot respond to src on port 0: {src}"));
+        return Err(anyhow::Error::msg(format!(
+            "cannot respond to src on port 0: {src}"
+        )));
     }
 
-    fn verify_v4(src: Ipv4Addr) -> Result<(), String> {
+    fn verify_v4(src: Ipv4Addr) -> anyhow::Result<()> {
         if src.is_unspecified() {
-            return Err(format!("cannot respond to unspecified v4 addr: {src}"));
+            return Err(anyhow::Error::msg(format!(
+                "cannot respond to unspecified v4 addr: {src}"
+            )));
         }
 
         if src.is_broadcast() {
-            return Err(format!("cannot respond to broadcast v4 addr: {src}"));
+            return Err(anyhow::Error::msg(format!(
+                "cannot respond to broadcast v4 addr: {src}"
+            )));
         }
 
         // TODO: add check for is_reserved when that stabilizes
@@ -931,9 +937,11 @@ fn sanitize_src_address(src: SocketAddr) -> Result<(), String> {
         Ok(())
     }
 
-    fn verify_v6(src: Ipv6Addr) -> Result<(), String> {
+    fn verify_v6(src: Ipv6Addr) -> anyhow::Result<()> {
         if src.is_unspecified() {
-            return Err(format!("cannot respond to unspecified v6 addr: {src}"));
+            return Err(anyhow::Error::msg(format!(
+                "cannot respond to unspecified v6 addr: {src}"
+            )));
         }
 
         Ok(())

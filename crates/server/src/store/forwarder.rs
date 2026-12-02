@@ -13,6 +13,7 @@ use std::io;
 #[cfg(feature = "__dnssec")]
 use std::sync::Arc;
 
+use anyhow::Context;
 use serde::Deserialize;
 use tracing::{debug, info};
 
@@ -83,7 +84,7 @@ impl<P: ConnectionProvider> ForwardZoneHandlerBuilder<P> {
     }
 
     /// Construct the zone handler.
-    pub fn build(self) -> Result<ForwardZoneHandler<P>, String> {
+    pub fn build(self) -> anyhow::Result<ForwardZoneHandler<P>> {
         let Self {
             origin,
             config,
@@ -133,14 +134,14 @@ impl<P: ConnectionProvider> ForwardZoneHandlerBuilder<P> {
                 resolver_builder = resolver_builder.with_trust_anchor(trust_anchor);
             }
             (None, Some(path)) => {
-                let trust_anchor = TrustAnchors::from_file(path).map_err(|err| err.to_string())?;
+                let trust_anchor = TrustAnchors::from_file(path)?;
                 resolver_builder = resolver_builder.with_trust_anchor(Arc::new(trust_anchor));
             }
             (None, None) => {}
         }
 
         *resolver_builder.options_mut() = options;
-        let resolver = resolver_builder.build().map_err(|err| err.to_string())?;
+        let resolver = resolver_builder.build()?;
 
         info!(%origin, "forward resolver configured");
 
@@ -162,9 +163,9 @@ pub struct ForwardZoneHandler<P: ConnectionProvider = TokioRuntimeProvider> {
 impl<P: ConnectionProvider> ForwardZoneHandler<P> {
     /// Construct a new [`ForwardZoneHandler`] via [`ForwardZoneHandlerBuilder`], using the operating
     /// system's resolver configuration.
-    pub fn builder(runtime: P) -> Result<ForwardZoneHandlerBuilder<P>, String> {
+    pub fn builder(runtime: P) -> anyhow::Result<ForwardZoneHandlerBuilder<P>> {
         let (resolver_config, options) = hickory_resolver::system_conf::read_system_conf()
-            .map_err(|e| format!("error reading system configuration: {e}"))?;
+            .context("error reading system configuration")?;
         let forward_config = ForwardConfig {
             name_servers: resolver_config.name_servers().to_owned(),
             options: Some(options),

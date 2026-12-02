@@ -18,6 +18,7 @@ use std::{
     sync::Arc,
 };
 
+use anyhow::Context;
 use futures_util::lock::Mutex;
 use serde::Deserialize;
 use tracing::{debug, error, info, warn};
@@ -118,7 +119,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         root_dir: Option<&Path>,
         config: &SqliteConfig,
         #[cfg(feature = "__dnssec")] nx_proof_kind: Option<NxProofKind>,
-    ) -> Result<Self, String> {
+    ) -> anyhow::Result<Self> {
         let zone_name = origin;
 
         // to be compatible with previous versions, the extension might be zone, not jrnl
@@ -141,7 +142,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
             // load the zone
             info!("recovering zone from journal: {journal_path:?}",);
             let journal = Journal::from_file(&journal_path)
-                .map_err(|e| format!("error opening journal: {journal_path:?}: {e}"))?;
+                .with_context(|| format!("error opening journal: {journal_path:?}"))?;
 
             let in_memory = InMemoryZoneHandler::empty(
                 zone_name.clone(),
@@ -154,7 +155,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
             handler
                 .recover_with_journal(&journal)
                 .await
-                .map_err(|e| format!("error recovering from journal: {e}"))?;
+                .context("error recovering from journal")?;
 
             handler.set_journal(journal).await;
             info!("recovered zone: {zone_name}");
@@ -164,8 +165,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
             // TODO: deprecate this portion of loading, instantiate the journal through a separate tool
             info!("loading zone file: {zone_path:?}");
 
-            let records = zone_from_path(&zone_path, zone_name.clone())
-                .map_err(|e| format!("failed to load zone file: {e}"))?;
+            let records = zone_from_path(&zone_path, zone_name.clone())?;
 
             let in_memory = InMemoryZoneHandler::new(
                 zone_name.clone(),
@@ -180,7 +180,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
             // if dynamic update is enabled, enable the journal
             info!("creating new journal: {journal_path:?}");
             let journal = Journal::from_file(&journal_path)
-                .map_err(|e| format!("error creating journal {journal_path:?}: {e}"))?;
+                .with_context(|| format!("error creating journal {journal_path:?}"))?;
 
             handler.set_journal(journal).await;
 
@@ -188,12 +188,14 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
             handler
                 .persist_to_journal()
                 .await
-                .map_err(|e| format!("error persisting to journal {journal_path:?}: {e}"))?;
+                .with_context(|| format!("error persisting to journal {journal_path:?}"))?;
 
             info!("zone file loaded: {zone_name}");
             handler
         } else {
-            return Err(format!("no zone file or journal defined at: {zone_path:?}"));
+            return Err(anyhow::Error::msg(format!(
+                "no zone file or journal defined at: {zone_path:?}"
+            )));
         };
 
         #[cfg(feature = "__dnssec")]
@@ -1237,15 +1239,15 @@ pub struct TsigKeyConfig {
 
 #[cfg(feature = "__dnssec")]
 impl TsigKeyConfig {
-    fn to_signer(&self, root_dir: Option<&Path>) -> Result<TSigner, String> {
+    fn to_signer(&self, root_dir: Option<&Path>) -> anyhow::Result<TSigner> {
         let key_file = rooted(&self.key_file, root_dir);
         let key_data = fs::read(&key_file)
-            .map_err(|e| format!("error reading TSIG key file: {}: {e}", key_file.display()))?;
+            .with_context(|| format!("error reading TSIG key file: {}", key_file.display()))?;
         let signer_name = Name::from_str(&self.name)
-            .map_err(|e| format!("error parsing TSIG key name: {}: {e}", self.name))?;
+            .with_context(|| format!("error parsing TSIG key name: {}", self.name))?;
 
         TSigner::new(key_data, self.algorithm.clone(), signer_name, self.fudge)
-            .map_err(|e| format!("invalid TSIG key configuration: {e}"))
+            .context("invalid TSIG key configuration")
     }
 }
 
