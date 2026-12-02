@@ -345,12 +345,6 @@ impl NameServer<Stopped> {
         self
     }
 
-    /// Copy a file to the name server's filesystem
-    pub fn cp(&self, path: &str, contents: &str) -> Result<(), Error> {
-        self.container.cp(path, contents)?;
-        Ok(())
-    }
-
     /// Adds additional zone data to the nameserver
     pub fn add_zone(&mut self, name: FQDN, zone: ZoneFile) {
         self.add_zone_with_config(name, zone, AdditionalZoneConfig::default());
@@ -1074,7 +1068,7 @@ mod tests {
         let ip_addr = tld_ns.ipv4_addr();
 
         let client = Client::new(&network)?;
-        client.cp("/tmp/dot.root.pem", &pki.root_pem())?;
+        client.container.cp("/tmp/dot.root.pem", &pki.root_pem())?;
 
         let output = client.dig(
             *DigSettings::default()

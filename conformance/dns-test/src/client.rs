@@ -22,10 +22,6 @@ impl Client {
         self.container.ipv4_addr()
     }
 
-    pub fn cp(&self, path_in_container: &str, content: &str) -> Result<(), Error> {
-        self.container.cp(path_in_container, content)
-    }
-
     pub fn delv(
         &self,
         server: Ipv4Addr,
