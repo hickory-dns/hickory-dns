@@ -71,7 +71,7 @@ fn unresolvable_ns_returns_servfail() -> Result<(), Error> {
     let _root_ns = root_ns.start()?;
     let _tld_ns = tld_ns.start()?;
 
-    let res = Client::new(resolver.network())?.dig(
+    let res = Client::new(&network)?.dig(
         *DigSettings::default().recurse(),
         resolver.ipv4_addr(),
         RecordType::A,

@@ -117,7 +117,7 @@ impl TestNetwork {
         let resolver =
             Resolver::new(&network, root_hint).start_with_subject(&Implementation::hickory())?;
 
-        let client = Client::new(resolver.network())?;
+        let client = Client::new(&network)?;
 
         let ret = Self {
             _network: network,

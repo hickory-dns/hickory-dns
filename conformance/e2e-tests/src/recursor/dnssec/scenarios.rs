@@ -147,7 +147,7 @@ fn hard_nsec3_iteration_invalid_rrsig() -> Result<(), Error> {
         .trust_anchor(&trust_anchor.unwrap())
         .start_with_subject(&Implementation::hickory())?;
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(
         settings,

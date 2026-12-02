@@ -120,7 +120,7 @@ fn setup(transport: &'static str) -> Result<(Resolver, Client, Graph), Error> {
     let root_hint = root_ns.root_hint();
     let resolver = Resolver::new(&network, root_hint.clone()).start()?;
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let root_ns = root_ns.start()?;
     let leaf_ns = leaf_ns.start()?;

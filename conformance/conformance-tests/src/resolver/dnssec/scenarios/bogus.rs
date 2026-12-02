@@ -166,7 +166,7 @@ fn no_rrsig_ksk() -> Result<(), Error> {
 
     let resolver = resolver.trust_anchor(&trust_anchor.unwrap()).start()?;
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver.ipv4_addr(), RecordType::NS, &leaf_zone)?;
 

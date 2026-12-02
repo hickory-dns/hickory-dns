@@ -31,7 +31,7 @@ fn includes_rrsig_record_in_ns_query() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let output = client.dig(
         *DigSettings::default().dnssec().recurse(),
@@ -77,7 +77,7 @@ fn can_validate_ns_query() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let output = client.dig(
         *DigSettings::default().authentic_data().recurse(),
@@ -121,7 +121,7 @@ fn can_validate_ns_query_case_randomization() -> Result<(), Error> {
     let resolver_addr = resolver.ipv4_addr();
     let mut tshark = resolver.eavesdrop_udp()?;
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let output = client.dig(
         *DigSettings::default().authentic_data().recurse(),

@@ -32,10 +32,6 @@ impl Resolver {
         Tshark::new(&self.container)
     }
 
-    pub fn network(&self) -> &Network {
-        self.container.network()
-    }
-
     pub fn ipv4_addr(&self) -> Ipv4Addr {
         self.container.ipv4_addr()
     }
