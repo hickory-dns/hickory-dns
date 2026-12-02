@@ -198,6 +198,33 @@ async fn bogus_nodata_unrelated_insecure_record() {
     );
 }
 
+/// Queries sent through [`DnssecDnsHandle`] must not set the AD bit: per RFC 6840 section 5.7,
+/// the bit in a query signals that the requester is interested in the value of the AD bit in the
+/// response, but this handle validates every response itself and never reads the AD bit.
+///
+/// Regression test for <https://github.com/hickory-dns/hickory-dns/issues/4146>.
+#[tokio::test]
+async fn ad_bit_not_set_on_outgoing_queries() {
+    subscribe();
+
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&child)]);
+    let (handle, queries) = fixture.build();
+
+    lookup_child_a(&handle).await.unwrap();
+
+    let www = Name::from_ascii("www.child.example.com.").unwrap();
+    assert!(
+        queries.count(&www, RecordType::A) > 0,
+        "the lookup should have sent an A query"
+    );
+    assert!(
+        !queries.any_ad_bit_set(),
+        "no query should have been sent with the AD bit set"
+    );
+}
+
 async fn lookup_child_a(handle: &DnssecDnsHandle<MockHandle>) -> Result<DnsResponse, NetError> {
     let name = Name::from_ascii("www.child.example.com.").unwrap();
     handle
