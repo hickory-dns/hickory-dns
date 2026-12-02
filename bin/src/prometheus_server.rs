@@ -1,6 +1,7 @@
 use std::future::{Ready, ready};
 use std::task::{Context, Poll};
 
+use anyhow::Context as _;
 use http::header::CONTENT_TYPE;
 use hyper::{Request, Response, body::Incoming};
 use hyper_util::{
@@ -37,11 +38,11 @@ pub(crate) struct PrometheusServer {
 impl PrometheusServer {
     /// Register a metrics recorder, and start an HTTP server with the provided listener to provide
     /// metrics to Prometheus.
-    pub(crate) fn new(listener: TcpListener) -> Result<Self, String> {
+    pub(crate) fn new(listener: TcpListener) -> anyhow::Result<Self> {
         // Set up metrics recorder.
         let handle = configure_buckets(PrometheusBuilder::new())
             .install_recorder()
-            .map_err(|e| format!("failed to install prometheus endpoint {e}"))?;
+            .context("failed to install prometheus endpoint")?;
 
         let service = PrometheusService::new(handle);
         let cancellation_token = CancellationToken::new();

@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context, anyhow};
 use rustls_pki_types::PrivateKeyDer;
 use rustls_pki_types::pem::PemObject;
 use serde::Deserialize;
@@ -27,7 +28,7 @@ pub(super) async fn load_keys(
     handler: &mut impl DnssecZoneHandler,
     zone_name: &Name,
     keys: &[KeyConfig],
-) -> Result<(), String> {
+) -> anyhow::Result<()> {
     if keys.is_empty() {
         return Ok(());
     }
@@ -40,7 +41,7 @@ pub(super) async fn load_keys(
     handler
         .secure_zone()
         .await
-        .map_err(|err| format!("failed to sign zone {zone_name}: {err}"))?;
+        .with_context(|| format!("failed to sign zone {zone_name}"))?;
 
     Ok(())
 }
@@ -81,13 +82,13 @@ impl KeyConfig {
     /// keys are listed in pairs of key_name and algorithm, the search path is the
     /// same directory has the zone $file:
     ///  keys = [ "my_rsa_2048|RSASHA256", "/path/to/my_ed25519|ED25519" ]
-    pub fn try_into_signer(&self, signer_name: impl IntoName) -> Result<DnssecSigner, String> {
+    pub fn try_into_signer(&self, signer_name: impl IntoName) -> anyhow::Result<DnssecSigner> {
         let name = match self.signer_name() {
             Ok(Some(name)) => name,
             Ok(None) => signer_name
                 .into_name()
-                .map_err(|e| format!("error loading signer name: {e}"))?,
-            Err(e) => return Err(format!("error loading signer name: {e}")),
+                .context("error loading signer name")?,
+            Err(e) => return Err(e).context("error loading signer name"),
         };
 
         // read the key in
@@ -95,9 +96,7 @@ impl KeyConfig {
 
         // add the key to the zone
         // TODO: allow the duration of signatures to be customized
-        let pub_key = key
-            .to_public_key()
-            .map_err(|e| format!("error getting public key: {e}"))?;
+        let pub_key = key.to_public_key().context("error getting public key")?;
 
         let signer = DnssecSigner::new(
             DNSKEY::from_key(&pub_key),
@@ -105,12 +104,10 @@ impl KeyConfig {
             name,
             Duration::weeks(52)
                 .try_into()
-                .map_err(|e| format!("error converting time to std::Duration: {e}"))?,
+                .context("error converting time to std::Duration")?,
         );
 
-        signer
-            .test_key()
-            .map_err(|e| format!("key failed test: {e}"))?;
+        signer.test_key().context("key failed test")?;
         Ok(signer)
     }
 
@@ -118,22 +115,22 @@ impl KeyConfig {
         &self,
         handler: &mut impl DnssecZoneHandler,
         zone_name: Name,
-    ) -> Result<(), String> {
+    ) -> anyhow::Result<()> {
         info!("adding key to zone: {:?}", self.key_path,);
 
         let zone_signer = self
             .try_into_signer(zone_name)
-            .map_err(|e| format!("failed to load key: {:?} msg: {}", self.key_path, e))?;
+            .with_context(|| format!("failed to load key from {:?}", self.key_path))?;
         handler
             .add_zone_signing_key(zone_signer)
             .await
-            .map_err(|err| format!("failed to add zone signing key to zone handler: {err}"))?;
+            .context("failed to add zone signing key to zone handler")?;
 
         Ok(())
     }
 }
 
-pub fn key_from_file(path: &Path, algorithm: Algorithm) -> Result<Box<dyn SigningKey>, String> {
+pub fn key_from_file(path: &Path, algorithm: Algorithm) -> anyhow::Result<Box<dyn SigningKey>> {
     use std::fs::File;
     use std::io::Read;
 
@@ -142,21 +139,21 @@ pub fn key_from_file(path: &Path, algorithm: Algorithm) -> Result<Box<dyn Signin
     use hickory_proto::dnssec::crypto::signing_key_from_der;
 
     info!("reading key: {path:?}");
-    let mut file =
-        File::open(path).map_err(|e| format!("error opening private key file: {path:?}: {e}"))?;
+    let mut file = File::open(path)
+        .with_context(|| format!("error opening private key file: {}", path.display()))?;
 
     let mut buf = Vec::with_capacity(256);
     file.read_to_end(&mut buf)
-        .map_err(|e| format!("could not read key from: {path:?}: {e}"))?;
+        .with_context(|| format!("could not read key from {}", path.display()))?;
 
     let key = match trim_ascii_start(&buf).starts_with(b"-----BEGIN ") {
         true => PrivateKeyDer::from_pem_slice(&buf)
-            .map_err(|e| format!("could not read pem from {}: {e}", path.display()))?,
+            .map_err(|e| anyhow!("could not read pem from {}: {e}", path.display()))?,
         false => PrivateKeyDer::try_from(&*buf)
-            .map_err(|e| format!("could not read der from {}: {e}", path.display()))?,
+            .map_err(|e| anyhow!("could not read der from {}: {e}", path.display()))?,
     };
 
-    signing_key_from_der(&key, algorithm).map_err(|e| format!("could not decode key: {e}"))
+    signing_key_from_der(&key, algorithm).context("could not decode key")
 }
 
 // Copied from std, MSRV 1.80

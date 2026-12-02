@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use anyhow::Context;
 use clap::{Parser, ValueEnum};
 #[cfg(feature = "metrics")]
 use metrics_process::Collector;
@@ -191,7 +192,7 @@ pub struct DnsServer {
 }
 
 impl DnsServer {
-    pub async fn run(self) -> Result<(), String> {
+    pub async fn run(self) -> anyhow::Result<()> {
         let Self {
             validate,
             workers: _, // Used in `main()`
@@ -230,7 +231,7 @@ impl DnsServer {
         let config_path = Path::new(&config);
         info!("loading configuration from: {config_path:?}");
         let mut config = Config::read_config(config_path)
-            .map_err(|err| format!("failed to read config file from {config_path:?}: {err}"))?;
+            .with_context(|| format!("failed to read config file from {config_path:?}"))?;
 
         // Apply the command line overrides before anything else reads from the configuration, so
         // that the configuration metrics report the effective configuration.
@@ -294,12 +295,12 @@ impl DnsServer {
                 socket_addr.port(),
                 TcpSocketConfig::default(),
             )
-            .map_err(|err| {
-                format!("failed to bind to Prometheus TCP socket address {socket_addr:?}: {err}")
+            .with_context(|| {
+                format!("failed to bind to Prometheus TCP socket address {socket_addr:?}")
             })?;
             let local_addr = listener
                 .local_addr()
-                .map_err(|err| format!("failed to look up local address: {err}"))?;
+                .context("failed to look up local address")?;
 
             // Set up Prometheus HTTP server.
             let server = PrometheusServer::new(listener)?;
@@ -379,8 +380,8 @@ impl DnsServer {
         } = config;
 
         #[cfg(unix)]
-        let mut signal = signal(SignalKind::terminate())
-            .map_err(|e| format!("failed to register signal handler: {e}"))?;
+        let mut signal =
+            signal(SignalKind::terminate()).context("failed to register signal handler")?;
 
         let mut catalog = Catalog::new();
 
@@ -389,19 +390,22 @@ impl DnsServer {
         for zone in zones {
             let zone_name = zone
                 .zone()
-                .map_err(|err| format!("failed to read zone name from {config_path:?}: {err}"))?;
+                .with_context(|| format!("failed to read zone name from {config_path:?}"))?;
 
             #[cfg(feature = "metrics")]
             config_metrics.increment_zone_metrics(&zone);
 
-            match zone.load(&zone_dir).await {
-                Ok(handlers) => catalog.upsert(zone_name.into(), handlers),
-                Err(err) => return Err(format!("could not load zone {zone_name}: {err}")),
-            }
+            let handlers = zone
+                .load(&zone_dir)
+                .await
+                .with_context(|| format!("could not load zone {zone_name}"))?;
+            catalog.upsert(zone_name.into(), handlers);
         }
 
         if udp_max_payload_size < 512 {
-            return Err("udp_max_payload_size is smaller than 512 bytes".to_owned());
+            return Err(anyhow::Error::msg(
+                "udp_max_payload_size is smaller than 512 bytes",
+            ));
         }
 
         if validate {
@@ -410,10 +414,9 @@ impl DnsServer {
         }
 
         if nsid_hostname {
-            let hostname =
-                hostname::get().map_err(|e| format!("failed to get system hostname: {e}"))?;
-            let payload = NSIDPayload::new(hostname.into_encoded_bytes())
-                .map_err(|e| format!("invalid NSID payload: {e}"))?;
+            let hostname = hostname::get().context("failed to get system hostname")?;
+            let payload =
+                NSIDPayload::new(hostname.into_encoded_bytes()).context("invalid NSID payload")?;
             nsid = Some(payload);
         }
 
@@ -449,11 +452,8 @@ impl DnsServer {
             cert_resolver: tls_cert
                 .as_ref()
                 .map(|config| {
-                    config.load(&zone_dir).map_err(|err| {
-                        format!(
-                            "failed to load TLS certificate from {:?}: {err}",
-                            config.path
-                        )
+                    config.load(&zone_dir).with_context(|| {
+                        format!("failed to load TLS certificate from {:?}", config.path)
                     })
                 })
                 .transpose()?,
@@ -525,7 +525,9 @@ impl DnsServer {
         }
         #[cfg(not(target_family = "unix"))]
         if drop_privileges && (user.is_some() || group.is_some()) {
-            return Err("dropping privileges is only supported on Unix systems".to_string());
+            return Err(anyhow::Error::msg(
+                "dropping privileges is only supported on Unix systems",
+            ));
         }
 
         #[cfg(unix)]
@@ -546,8 +548,7 @@ impl DnsServer {
         info!("server starting up, awaiting connections...");
 
         #[cfg(all(unix, feature = "systemd"))]
-        sd_notify::notify(&[sd_notify::NotifyState::Ready])
-            .map_err(|e| format!("sd_notify READY=1 failed: {e}"))?;
+        sd_notify::notify(&[sd_notify::NotifyState::Ready]).context("sd_notify READY=1 failed")?;
 
         #[cfg(all(unix, feature = "systemd"))]
         if let Some(timeout) = sd_notify::watchdog_enabled() {
@@ -631,7 +632,7 @@ struct ServerSetup<'a> {
 }
 
 impl ServerSetup<'_> {
-    fn udp(&mut self, port: u16) -> Result<(), String> {
+    fn udp(&mut self, port: u16) -> anyhow::Result<()> {
         #[cfg(unix)]
         let num_sockets = self
             .udp_socket_config
@@ -648,18 +649,19 @@ impl ServerSetup<'_> {
             // Bind the first socket up-front so we can log the local address. This is helpful
             // when binding :0 and allowing the OS to choose the listen port.
             let first_socket = build_udp_socket(*addr, port, reuse_port, self.udp_socket_config)
-                .map_err(|err| format!("failed to bind to UDP socket address {addr:?}: {err}"))?;
+                .with_context(|| format!("failed to bind to UDP socket address {addr:?}"))?;
             let bound_addr = first_socket
                 .local_addr()
-                .map_err(|err| format!("failed to lookup local address: {err}"))?;
+                .context("failed to lookup local address")?;
             self.server.register(Udp::new(first_socket));
 
             // Afterward, bind any additional sockets.
             for _ in 1..num_sockets {
                 self.server.register(Udp::new(
-                    build_udp_socket(*addr, port, reuse_port, self.udp_socket_config).map_err(
-                        |err| format!("failed to bind to UDP socket address {addr:?}: {err}"),
-                    )?,
+                    build_udp_socket(*addr, port, reuse_port, self.udp_socket_config)
+                        .with_context(|| {
+                            format!("failed to bind to UDP socket address {addr:?}")
+                        })?,
                 ));
             }
 
@@ -669,18 +671,18 @@ impl ServerSetup<'_> {
         Ok(())
     }
 
-    fn tcp(&mut self, port: u16) -> Result<(), String> {
+    fn tcp(&mut self, port: u16) -> anyhow::Result<()> {
         for addr in &self.listen_addrs {
             info!("binding TCP to {addr:?}");
 
             let tcp_listener = build_tcp_listener(*addr, port, self.tcp_socket_config)
-                .map_err(|err| format!("failed to bind to TCP socket address {addr:?}: {err}"))?;
+                .with_context(|| format!("failed to bind to TCP socket address {addr:?}"))?;
 
             info!(
                 "listening for TCP on {:?}",
                 tcp_listener
                     .local_addr()
-                    .map_err(|err| format!("failed to lookup local address: {err}"))?
+                    .context("failed to lookup local address")?
             );
 
             self.server
@@ -705,7 +707,7 @@ impl ServerSetup<'_> {
     }
 
     #[cfg(feature = "__tls")]
-    fn tls(&mut self, port: u16) -> Result<(), String> {
+    fn tls(&mut self, port: u16) -> anyhow::Result<()> {
         let Some(cert_resolver) = &self.cert_resolver else {
             return Ok(());
         };
@@ -714,17 +716,17 @@ impl ServerSetup<'_> {
             info!("binding TLS to {addr:?}");
 
             let tls_listener = build_tcp_listener(*addr, port, self.tcp_socket_config)
-                .map_err(|err| format!("failed to bind to TLS socket address {addr:?}: {err}"))?;
+                .with_context(|| format!("failed to bind to TLS socket address {addr:?}"))?;
 
             info!(
                 "listening for TLS on {:?}",
                 tls_listener
                     .local_addr()
-                    .map_err(|err| format!("failed to lookup local address: {err}"))?
+                    .context("failed to lookup local address")?
             );
 
             let mut tls_config = default_tls_server_config(b"dot", cert_resolver.clone())
-                .map_err(|err| format!("failed to build default TLS config: {err}"))?;
+                .context("failed to build default TLS config")?;
             if self.ssl_keylog_enabled {
                 warn!("DoT SSL_KEYLOG_FILE support enabled");
                 tls_config.key_log = Arc::new(KeyLogFile::new());
@@ -745,7 +747,7 @@ impl ServerSetup<'_> {
         port: u16,
         query_path: &str,
         dns_hostname: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> anyhow::Result<()> {
         let Some(cert_resolver) = &self.cert_resolver else {
             return Ok(());
         };
@@ -754,17 +756,17 @@ impl ServerSetup<'_> {
             info!("binding HTTPS to {addr:?}");
 
             let https_listener = build_tcp_listener(*addr, port, self.tcp_socket_config)
-                .map_err(|err| format!("failed to bind to HTTPS socket address {addr:?}: {err}"))?;
+                .with_context(|| format!("failed to bind to HTTPS socket address {addr:?}"))?;
 
             info!(
                 "listening for HTTPS on {:?}",
                 https_listener
                     .local_addr()
-                    .map_err(|err| format!("failed to lookup local address: {err}"))?
+                    .context("failed to lookup local address")?
             );
 
             let mut tls_config = default_tls_server_config(b"h2", cert_resolver.clone())
-                .map_err(|err| format!("failed to build default TLS config: {err}"))?;
+                .context("failed to build default TLS config")?;
             if self.ssl_keylog_enabled {
                 warn!("DoH SSL_KEYLOG_FILE support enabled");
                 tls_config.key_log = Arc::new(KeyLogFile::new());
@@ -785,7 +787,7 @@ impl ServerSetup<'_> {
     }
 
     #[cfg(feature = "__quic")]
-    fn quic(&mut self, port: u16) -> Result<(), String> {
+    fn quic(&mut self, port: u16) -> anyhow::Result<()> {
         let Some(cert_resolver) = &self.cert_resolver else {
             return Ok(());
         };
@@ -794,17 +796,17 @@ impl ServerSetup<'_> {
             info!("Binding QUIC to {addr:?}");
 
             let quic_listener = build_udp_socket(*addr, port, false, self.udp_socket_config)
-                .map_err(|err| format!("failed to bind to QUIC socket address {addr:?}: {err}"))?;
+                .with_context(|| format!("failed to bind to QUIC socket address {addr:?}"))?;
 
             info!(
                 "listening for QUIC on {:?}",
                 quic_listener
                     .local_addr()
-                    .map_err(|err| format!("failed to lookup local address: {err}"))?
+                    .context("failed to lookup local address")?
             );
 
             let mut tls_config = default_tls_server_config(b"doq", cert_resolver.clone())
-                .map_err(|err| format!("failed to build default TLS config: {err}"))?;
+                .context("failed to build default TLS config")?;
             if self.ssl_keylog_enabled {
                 warn!("DoQ SSL_KEYLOG_FILE support enabled");
                 tls_config.key_log = Arc::new(KeyLogFile::new());
@@ -812,11 +814,11 @@ impl ServerSetup<'_> {
 
             let quic_socket = quic_listener
                 .try_into()
-                .map_err(|err| format!("failed to wrap QUIC socket: {err}"))?;
+                .context("failed to wrap QUIC socket")?;
 
             self.server.register(
                 Quic::new(quic_socket, Arc::new(tls_config))
-                    .map_err(|err| format!("failed to register QUIC listener: {err}"))?
+                    .context("failed to register QUIC listener")?
                     .handshake_timeout(self.handshake_timeout)
                     .idle_timeout(self.idle_timeout)
                     .request_timeout(self.request_timeout)
@@ -832,7 +834,7 @@ impl ServerSetup<'_> {
         port: u16,
         query_path: &str,
         dns_hostname: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> anyhow::Result<()> {
         let Some(cert_resolver) = &self.cert_resolver else {
             return Ok(());
         };
@@ -841,29 +843,27 @@ impl ServerSetup<'_> {
             info!("binding H3 to {addr:?}");
 
             let h3_listener = build_udp_socket(*addr, port, false, self.udp_socket_config)
-                .map_err(|err| format!("failed to bind to H3 socket address {addr:?}: {err}"))?;
+                .with_context(|| format!("failed to bind to H3 socket address {addr:?}"))?;
 
             info!(
                 "listening for H3 on {:?}",
                 h3_listener
                     .local_addr()
-                    .map_err(|err| format!("failed to lookup local address: {err}"))?
+                    .context("failed to lookup local address")?
             );
 
             let mut tls_config = default_tls_server_config(b"h3", cert_resolver.clone())
-                .map_err(|err| format!("failed to build default TLS config: {err}"))?;
+                .context("failed to build default TLS config")?;
             if self.ssl_keylog_enabled {
                 warn!("DoH3 SSL_KEYLOG_FILE support enabled");
                 tls_config.key_log = Arc::new(KeyLogFile::new());
             }
 
-            let quic_socket = h3_listener
-                .try_into()
-                .map_err(|err| format!("failed to wrap H3 socket: {err}"))?;
+            let quic_socket = h3_listener.try_into().context("failed to wrap H3 socket")?;
 
             self.server.register(
                 H3::new(quic_socket, Arc::new(tls_config))
-                    .map_err(|err| format!("failed to register H3 listener: {err}"))?
+                    .context("failed to register H3 listener")?
                     .handshake_timeout(self.handshake_timeout)
                     .idle_timeout(self.idle_timeout)
                     .request_timeout(self.request_timeout)
@@ -965,7 +965,7 @@ fn build_udp_socket(
 /// Drop privileges on Unix systems if running as root. Errors that prevent dropping privileges will
 /// halt the server.  This must be called after binding to low numbered sockets is complete.
 #[cfg(target_family = "unix")]
-fn check_drop_privs(user: &str, group: &str) -> Result<(), String> {
+fn check_drop_privs(user: &str, group: &str) -> anyhow::Result<()> {
     use libc::{getegid, geteuid, getgid, getgrnam, getpwnam, getuid, setgid, setgroups, setuid};
     use std::ffi::CString;
     use std::ptr;
@@ -988,13 +988,15 @@ fn check_drop_privs(user: &str, group: &str) -> Result<(), String> {
         );
 
         let Ok(user_cstring) = CString::new(user) else {
-            return Err(format!("unable to create CString for user {user}"));
+            return Err(anyhow::Error::msg(format!(
+                "unable to create CString for user {user}"
+            )));
         };
 
         let Ok(group_cstring) = CString::new(group) else {
-            return Err(format!(
+            return Err(anyhow::Error::msg(format!(
                 "unable to create CString for group {group}. Exiting."
-            ));
+            )));
         };
 
         // These functions must be supplied a NULL-terminated string, which is guaranteed by
@@ -1012,18 +1014,24 @@ fn check_drop_privs(user: &str, group: &str) -> Result<(), String> {
         };
 
         if user_info.is_null() {
-            return Err(format!("unable to lookup user '{user}'. Exiting."));
+            return Err(anyhow::Error::msg(format!(
+                "unable to lookup user '{user}'. Exiting."
+            )));
         }
 
         if group_info.is_null() {
-            return Err(format!("unable to lookup group '{group}'. Exiting."));
+            return Err(anyhow::Error::msg(format!(
+                "unable to lookup group '{group}'. Exiting."
+            )));
         }
 
         // Also clear the supplementary group list, before running `setuid()`;
         // the pointer should not be dereferenced when the count is zero.
         let setgroups_rc = unsafe { setgroups(0, ptr::null()) };
         if setgroups_rc < 0 {
-            return Err("unable to drop supplementary groups. Exiting.".into());
+            return Err(anyhow::Error::msg(
+                "unable to drop supplementary groups. Exiting.",
+            ));
         }
 
         // These functions must be supplied a gid_t (setgid) and uid_t (setuid), which are
@@ -1040,11 +1048,11 @@ fn check_drop_privs(user: &str, group: &str) -> Result<(), String> {
             unsafe { (setgid((*group_info).gr_gid), setuid((*user_info).pw_uid)) };
 
         if setgid_rc < 0 {
-            return Err("unable to set gid. Exiting.".into());
+            return Err(anyhow::Error::msg("unable to set gid. Exiting."));
         }
 
         if setuid_rc < 0 {
-            return Err("unable to set uid. Exiting.".into());
+            return Err(anyhow::Error::msg("unable to set uid. Exiting."));
         }
     }
 
