@@ -104,8 +104,8 @@ fmt:
     cargo ws exec cargo fmt -- --check
     cargo fmt --manifest-path fuzz/Cargo.toml -- --check
 
-# Audit all depenedencies
-audit: init-audit (check '--all-features')
+# Audit all dependencies
+audit: init-audit
     cargo audit --deny warnings
     cargo audit --file fuzz/Cargo.lock --deny warnings
 
