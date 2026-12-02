@@ -256,7 +256,7 @@ impl Entry {
                     negative_ttl,
                     soa,
                     authorities,
-                    ns,
+                    additionals,
                     ..
                 })) = &mut e
                 {
@@ -280,25 +280,13 @@ impl Entry {
                         ));
                     }
 
-                    if let Some(ns_recs) = ns.take() {
-                        ns.replace(Arc::from(
-                            ns_recs
-                                .iter()
+                    if let Some(recs) = additionals.take() {
+                        additionals.replace(Arc::from(
+                            recs.iter()
                                 .cloned()
-                                .map(|mut ns| {
-                                    ns.ns.decrement_ttl(elapsed);
-                                    ns.glue = Arc::from(
-                                        ns.glue
-                                            .iter()
-                                            .cloned()
-                                            .map(|mut glue| {
-                                                glue.decrement_ttl(elapsed);
-                                                glue
-                                            })
-                                            .collect::<Vec<_>>(),
-                                    );
-
-                                    ns
+                                .map(|mut rec| {
+                                    rec.decrement_ttl(elapsed);
+                                    rec
                                 })
                                 .collect::<Vec<_>>(),
                         ));
@@ -544,7 +532,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        net::{ForwardNSData, NetError},
+        net::NetError,
         proto::{
             op::{DnsResponse, Message, OpCode, Query, ResponseCode},
             rr::{
@@ -1001,14 +989,11 @@ mod tests {
             10,
             RData::NS(NS(ns_name.clone())),
         )]));
-        norecs.ns = Some(Arc::new([ForwardNSData {
-            ns: Record::from_rdata(zone_name.clone(), 10, RData::NS(NS(ns_name.clone()))),
-            glue: Arc::new([Record::from_rdata(
-                ns_name.clone(),
-                10,
-                RData::A(A([192, 0, 2, 1].into())),
-            )]),
-        }]));
+        norecs.additionals = Some(Arc::new([Record::from_rdata(
+            ns_name.clone(),
+            10,
+            RData::A(A([192, 0, 2, 1].into())),
+        )]));
 
         let error = NetError::from(norecs);
 
@@ -1033,17 +1018,17 @@ mod tests {
             negative_ttl: Some(negative_ttl),
             soa: Some(soa),
             authorities: Some(authorities),
-            ns: Some(ns),
+            additionals: Some(additionals),
             ..
         })) = &cache_err
         else {
-            panic!("expected NoRecordsFound with negative_ttl, soa, authorities, and ns");
+            panic!("expected NoRecordsFound with negative_ttl, soa, authorities, and additionals");
         };
 
         assert_eq!(*negative_ttl, 8);
         assert_eq!(soa.ttl, 8);
         assert_eq!(authorities[0].ttl, 8);
-        assert_eq!(ns[0].ns.ttl, 8);
+        assert_eq!(additionals[0].ttl, 8);
 
         // Cache should be expired
         assert!(cache.get(&query, now + Duration::from_secs(11)).is_none());

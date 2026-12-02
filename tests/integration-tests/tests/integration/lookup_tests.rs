@@ -488,7 +488,12 @@ async fn test_forward_soa() {
     };
 
     assert!(no_records.soa.is_some());
-    assert!(no_records.ns.is_none());
+    assert!(
+        no_records
+            .authorities
+            .is_some_and(|records| records.len() == 1)
+    );
+    assert!(no_records.additionals.is_none());
 }
 
 // This test expects a no-answer query which returns an NS record in the nameservers section to
@@ -522,5 +527,6 @@ async fn test_forward_ns() {
     };
 
     assert!(no_records.soa.is_none());
-    assert!(no_records.ns.is_some());
+    assert!(no_records.authorities.is_some());
+    assert!(no_records.additionals.is_none());
 }

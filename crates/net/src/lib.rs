@@ -11,7 +11,7 @@ pub mod client;
 pub mod dnssec;
 
 mod error;
-pub use error::{DnsError, ForwardNSData, NetError, NoRecords};
+pub use error::{DnsError, NetError, NoRecords};
 
 #[cfg(feature = "__https")]
 pub mod h2;
