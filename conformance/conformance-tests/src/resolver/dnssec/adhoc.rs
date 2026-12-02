@@ -16,12 +16,12 @@ fn empty_answer_section_on_failed_dnssec_validation_and_cd_flag_unset() -> Resul
     let leaf_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
     let leaf_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
 
-    let (resolver, _graph) =
+    let (resolver, _graph, network) =
         fixtures::bad_signature_in_leaf_nameserver(&leaf_fqdn, leaf_ipv4_addr)?;
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::A, &leaf_fqdn)?;

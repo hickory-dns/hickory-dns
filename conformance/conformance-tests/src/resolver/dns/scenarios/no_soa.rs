@@ -21,7 +21,7 @@ fn no_soa() -> Result<(), Error> {
 
     let root_hint = root_ns.root_hint();
     let resolver = Resolver::new(&network, root_hint).start()?;
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let dig_settings = *DigSettings::default().recurse();
 
     let _root_ns = root_ns.start()?;

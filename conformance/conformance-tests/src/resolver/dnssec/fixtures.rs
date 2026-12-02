@@ -11,7 +11,7 @@ use dns_test::{
 pub(super) fn bad_signature_in_leaf_nameserver(
     leaf_fqdn: &FQDN,
     leaf_ipv4_addr: Ipv4Addr,
-) -> Result<(Resolver, Graph), Error> {
+) -> Result<(Resolver, Graph, Network), Error> {
     assert_eq!(Some(FQDN::TEST_DOMAIN), leaf_fqdn.parent());
 
     let network = Network::new()?;
@@ -51,14 +51,15 @@ pub(super) fn bad_signature_in_leaf_nameserver(
         .trust_anchor(trust_anchor)
         .start()?;
 
-    Ok((resolver, graph))
+    Ok((resolver, graph, network))
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) fn minimally_secure(
     leaf_fqdn: FQDN,
     leaf_ipv4_addr: Ipv4Addr,
     settings: SignSettings,
-) -> Result<(Resolver, Vec<NameServer<Running>>, TrustAnchor), Error> {
+) -> Result<(Resolver, Vec<NameServer<Running>>, TrustAnchor, Network), Error> {
     assert_eq!(Some(FQDN::TEST_DOMAIN), leaf_fqdn.parent());
 
     let network = Network::new()?;
@@ -77,5 +78,5 @@ pub(super) fn minimally_secure(
         .trust_anchor(&trust_anchor)
         .start()?;
 
-    Ok((resolver, nameservers, trust_anchor))
+    Ok((resolver, nameservers, trust_anchor, network))
 }

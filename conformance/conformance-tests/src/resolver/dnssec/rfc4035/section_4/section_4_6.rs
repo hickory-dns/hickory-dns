@@ -15,14 +15,14 @@ fn clears_ad_bit_in_outgoing_queries() -> Result<(), Error> {
     let leaf_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
     let leaf_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
 
-    let (resolver, nameservers, _trust_anchor) =
+    let (resolver, nameservers, _trust_anchor, network) =
         fixtures::minimally_secure(leaf_fqdn.clone(), leaf_ipv4_addr, SignSettings::default())?;
 
     let mut tshark = resolver.eavesdrop_udp()?;
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let client_addr = client.ipv4_addr();
     let settings = *DigSettings::default().recurse().authentic_data();
     let _output = client.dig(settings, resolver_addr, RecordType::A, &leaf_fqdn)?;

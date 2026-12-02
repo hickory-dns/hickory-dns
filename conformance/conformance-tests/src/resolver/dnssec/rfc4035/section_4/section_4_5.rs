@@ -99,12 +99,12 @@ fn caches_query_without_dnssec_to_return_all_dnssec_records_in_subsequent_query(
 fn caches_intermediate_records() -> Result<(), Error> {
     let leaf_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
     let leaf_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
-    let (resolver, nameservers, _trust_anchor) =
+    let (resolver, nameservers, _trust_anchor, network) =
         fixtures::minimally_secure(leaf_fqdn.clone(), leaf_ipv4_addr, SignSettings::default())?;
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let settings = *DigSettings::default().recurse().authentic_data().retries(0);
 
     let output = client.dig(settings, resolver_addr, RecordType::A, &leaf_fqdn)?;

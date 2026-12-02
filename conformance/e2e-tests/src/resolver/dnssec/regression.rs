@@ -70,7 +70,7 @@ fn infinite_recursion_with_unsigned_ds_record() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let mut tshark = None;
     for ns in nameservers.iter() {
@@ -153,7 +153,7 @@ fn infinite_recursion_with_deprecated_algorithm() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     // pre-condition: `DS .` must return an empty answer section
     let ds_settings = *DigSettings::default().recurse();
