@@ -35,7 +35,7 @@ fn tx_id_validation_test() -> Result<(), Error> {
     let resolver =
         Resolver::new(&network, root_hint).start_with_subject(&Implementation::hickory())?;
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let _root_ns = root_ns.start()?;
     let _leaf_ns = leaf_ns.start()?;
@@ -507,7 +507,7 @@ fn qr_validation_test_impl(handler: &'static str, proto: &'static str) -> Result
     let _root_ns = root_ns.start()?;
     let _leaf_ns = leaf_ns.start()?;
 
-    let res = Client::new(resolver.network())?.dig(
+    let res = Client::new(&network)?.dig(
         *DigSettings::default().recurse().timeout(10),
         resolver.ipv4_addr(),
         RecordType::A,
@@ -555,7 +555,7 @@ fn foreign_class_record_rejected() -> Result<(), Error> {
     let _root_ns = root_ns.start()?;
     let _leaf_ns = leaf_ns.start()?;
 
-    let res = Client::new(resolver.network())?.dig(
+    let res = Client::new(&network)?.dig(
         *DigSettings::default().recurse().timeout(7),
         resolver.ipv4_addr(),
         RecordType::A,
@@ -664,7 +664,7 @@ fn nxns_glueless_referral_width_is_capped() -> Result<(), Error> {
     // We snoop on the victim NS with tshark to quantify the reflected query volume.
     let tshark = victim_ns_running.eavesdrop_udp()?;
 
-    let res = Client::new(resolver.network())?.dig(
+    let res = Client::new(&network)?.dig(
         *DigSettings::default().recurse().timeout(15),
         resolver.ipv4_addr(),
         RecordType::A,
@@ -823,7 +823,7 @@ fn nxns_nested_referrals_exceed_per_request_budget() -> Result<(), Error> {
     // Eavesdrop on the resolver itself to measure total upstream work.
     let tshark = resolver.eavesdrop_udp()?;
 
-    let res = Client::new(resolver.network())?.dig(
+    let res = Client::new(&network)?.dig(
         *DigSettings::default().recurse().timeout(60),
         resolver.ipv4_addr(),
         RecordType::A,
@@ -933,7 +933,7 @@ fn cyclic_glueless_referral_short_circuited() -> Result<(), Error> {
     let _azone_ns = azone_ns.start()?;
     let _bzone_ns = bzone_ns.start()?;
 
-    let res = Client::new(resolver.network())?.dig(
+    let res = Client::new(&network)?.dig(
         *DigSettings::default().recurse().timeout(30),
         resolver.ipv4_addr(),
         RecordType::A,
