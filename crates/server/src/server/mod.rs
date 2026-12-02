@@ -18,7 +18,7 @@ use std::{
 
 use bytes::Bytes;
 use futures_util::{StreamExt, future::poll_fn};
-use hickory_net::runtime::{Accepted, DnsTcpListener, DnsUdpSocket};
+use hickory_net::runtime::{Accepted, DnsTcpListener, DnsTcpStream, DnsUdpSocket};
 use hickory_proto::{
     op::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
     rr::rdata::opt::NSIDPayload,
@@ -44,7 +44,7 @@ use crate::metrics::ResponseHandlerMetrics;
 #[cfg(feature = "__tls")]
 use crate::net::{
     runtime::iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
-    tls::{default_provider, tls_from_stream},
+    tls::default_provider,
 };
 use crate::{
     access::AccessControl,
@@ -336,24 +336,7 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
             let cx = cx.clone();
             inner_join_set.spawn(async move {
                 debug!(%src_addr, "accepted TCP request");
-                // take the created stream...
-                let (buf_stream, stream_handle) = TcpStream::from_stream(connection, src_addr);
-                let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
-
-                while let Some(message) = timeout_stream.next().await {
-                    let message = match message {
-                        Ok(message) => message,
-                        Err(error) => {
-                            debug!(%src_addr, %error, "error in TCP request stream");
-                            // we're going to bail on this connection...
-                            return;
-                        }
-                    };
-
-                    // we don't spawn here to limit clients from getting too many resources
-                    cx.handle_raw_request(message, Protocol::Tcp, stream_handle.clone())
-                        .await;
-                }
+                stream_handler(connection, src_addr, Protocol::Tcp, stream_timeout, &cx).await;
             });
 
             reap_tasks(&mut inner_join_set);
@@ -482,25 +465,7 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
                     }
                 };
                 debug!(%src_addr, "accepted TLS request");
-                let (buf_stream, stream_handle) = tls_from_stream(tls_stream, src_addr);
-                let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
-                while let Some(message) = timeout_stream.next().await {
-                    let message = match message {
-                        Ok(message) => message,
-                        Err(error) => {
-                            debug!(
-                                %src_addr, %error,
-                                "error in TLS request stream",
-                            );
-
-                            // kill this connection
-                            return;
-                        }
-                    };
-
-                    cx.handle_raw_request(message, Protocol::Tls, stream_handle.clone())
-                        .await;
-                }
+                stream_handler(tls_stream, src_addr, Protocol::Tls, stream_timeout, &cx).await;
             });
 
             reap_tasks(&mut inner_join_set);
@@ -529,6 +494,33 @@ impl<L: DnsTcpListener + fmt::Debug> fmt::Debug for Tls<L> {
             .field("handshake_timeout", handshake_timeout)
             .field("stream_timeout", stream_timeout)
             .finish_non_exhaustive()
+    }
+}
+
+/// Serves the requests on a TCP or TLS connection one at a time, until the peer closes it.
+async fn stream_handler(
+    stream: impl DnsTcpStream,
+    src_addr: SocketAddr,
+    protocol: Protocol,
+    stream_timeout: Option<Duration>,
+    cx: &ServerContext<impl RequestHandler>,
+) {
+    let (buf_stream, stream_handle) = TcpStream::from_stream(stream, src_addr);
+    let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
+
+    while let Some(message) = timeout_stream.next().await {
+        let message = match message {
+            Ok(message) => message,
+            Err(error) => {
+                debug!(%src_addr, %error, "error in {protocol} request stream");
+                // we're going to bail on this connection...
+                return;
+            }
+        };
+
+        // we don't spawn here to limit clients from getting too many resources
+        cx.handle_raw_request(message, protocol, stream_handle.clone())
+            .await;
     }
 }
 
