@@ -7,13 +7,13 @@ use anyhow::Context;
 use anyhow::Result;
 use async_trait::async_trait;
 use clap::{Parser, Subcommand, ValueEnum};
-use futures::{StreamExt, future};
-use hickory_net::{DnsStreamHandle, runtime::iocompat::AsyncIoTokioAsStd, tcp::TcpStream};
+use futures::future;
 use hickory_proto::{
-    op::{Message, SerialMessage},
+    op::Message,
     rr::{Name, RecordType},
     serialize::binary::{BinEncodable, BinEncoder},
 };
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UdpSocket};
 
 mod handlers;
@@ -265,18 +265,20 @@ impl TcpServer {
 
     async fn run(self, handler: &'static dyn Handler) -> Result<()> {
         loop {
-            let (stream, peer) = self.tcp.accept().await?;
+            let (mut stream, peer) = self.tcp.accept().await?;
             tokio::spawn(async move {
-                let (mut stream, mut sender) =
-                    TcpStream::from_stream(AsyncIoTokioAsStd(stream), peer);
+                while let Ok(len) = stream.read_u16().await {
+                    let mut msg = vec![0; usize::from(len)];
+                    if stream.read_exact(&mut msg).await.is_err() {
+                        break;
+                    }
 
-                while let Some(Ok(msg)) = stream.next().await {
                     println!(
                         "client request from tcp/{peer}: {:?}",
-                        Message::from_vec(msg.bytes())
+                        Message::from_vec(&msg)
                     );
 
-                    let resp = match handler.handle(msg.bytes(), Transport::Tcp).await {
+                    let resp = match handler.handle(&msg, Transport::Tcp).await {
                         Ok(Some(resp)) => resp,
                         Ok(None) => {
                             println!("no response returned from handler for request from {peer}");
@@ -295,8 +297,16 @@ impl TcpServer {
                         Message::from_vec(&resp)
                     );
 
-                    if let Err(e) = sender.send(SerialMessage::new(resp.to_vec(), peer)) {
+                    let Ok(len) = u16::try_from(resp.len()) else {
+                        println!("response to {peer} does not fit the TCP length prefix");
+                        break;
+                    };
+                    let mut buf = Vec::with_capacity(2 + resp.len());
+                    buf.extend_from_slice(&len.to_be_bytes());
+                    buf.extend_from_slice(&resp);
+                    if let Err(e) = stream.write_all(&buf).await {
                         println!("error sending response to {peer}: {e:?}");
+                        break;
                     }
                 }
             });

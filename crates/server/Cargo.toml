@@ -113,7 +113,7 @@ serde = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
 time = { workspace = true, optional = true }
 tracing.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "sync"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "sync"] }
 tokio-rustls = { workspace = true, optional = true }
 tokio-util.workspace = true
 hickory-proto = { workspace = true, features = ["serde"] }

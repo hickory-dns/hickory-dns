@@ -163,9 +163,7 @@ pub type StreamReceiver = Peekable<Fuse<mpsc::Receiver<SerialMessage>>>;
 
 /// A buffered channel for outbound DNS messages on a connection.
 ///
-/// Used to queue messages for sending over a DNS connection. On the client/resolver side,
-/// this buffers outbound queries to nameservers. On the server side, this buffers outbound
-/// responses to clients.
+/// Used to queue outbound queries for sending over a client/resolver connection.
 #[derive(Clone)]
 pub struct BufDnsStreamHandle {
     remote_addr: SocketAddr,
@@ -179,20 +177,7 @@ impl BufDnsStreamHandle {
     ///
     /// * `remote_addr` - address of the DNS peer (nameserver for clients, client for servers)
     pub fn new(remote_addr: SocketAddr) -> (Self, StreamReceiver) {
-        Self::with_buffer_size(remote_addr, DEFAULT_STREAM_BUFFER_SIZE)
-    }
-
-    /// Constructs a new buffered stream handle with an explicit buffer size.
-    ///
-    /// Use this when you need a larger buffer to handle high message rates without
-    /// dropping messages due to backpressure.
-    ///
-    /// # Arguments
-    ///
-    /// * `remote_addr` - address of the DNS peer (nameserver for clients, client for servers)
-    /// * `buffer_size` - maximum number of messages that can be queued for sending
-    pub fn with_buffer_size(remote_addr: SocketAddr, buffer_size: usize) -> (Self, StreamReceiver) {
-        let (sender, receiver) = mpsc::channel(buffer_size);
+        let (sender, receiver) = mpsc::channel(DEFAULT_STREAM_BUFFER_SIZE);
         let receiver = receiver.fuse().peekable();
 
         let this = Self {
@@ -489,14 +474,9 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Default buffer size for outbound DNS message streams.
 ///
-/// This controls the maximum number of DNS messages that can be queued for sending on a
-/// single connection. The buffer is used in two contexts:
-///
-/// - **Server side**: buffers outbound responses to clients
-/// - **Client/resolver side**: buffers outbound queries to nameservers
-///
-/// Under high load, a larger buffer prevents messages from being dropped due to backpressure.
-pub const DEFAULT_STREAM_BUFFER_SIZE: usize = 32;
+/// Controls the maximum number of outbound DNS queries that can be queued for sending on a
+/// single client/resolver connection before backpressure applies.
+pub(crate) const DEFAULT_STREAM_BUFFER_SIZE: usize = 32;
 
 #[cfg(test)]
 mod tests {
