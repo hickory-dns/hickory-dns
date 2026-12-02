@@ -55,7 +55,7 @@ pub fn inspect(
     }
 
     for client in clients {
-        write!(output, "\n{} {}", client.container_id(), client.ipv4_addr()).unwrap();
+        write!(output, "\n{} {}", client.container.id(), client.ipv4_addr()).unwrap();
     }
 
     if !resolvers.is_empty() {
@@ -66,7 +66,7 @@ pub fn inspect(
         write!(
             output,
             "\n{} {}",
-            resolver.container_id(),
+            resolver.container.id(),
             resolver.ipv4_addr()
         )
         .unwrap();
@@ -80,7 +80,7 @@ pub fn inspect(
         write!(
             output,
             "\n{} {} {}",
-            nameserver.container_id(),
+            nameserver.container.id(),
             nameserver.ipv4_addr(),
             nameserver.zone(),
         )
@@ -95,7 +95,7 @@ pub fn inspect(
         write!(
             output,
             "\n{} {}",
-            forwarder.container_id(),
+            forwarder.container.id(),
             forwarder.ipv4_addr()
         )
         .unwrap();

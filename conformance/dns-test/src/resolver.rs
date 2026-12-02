@@ -10,7 +10,7 @@ use crate::zone_file::Root;
 use crate::{Error, Implementation};
 
 pub struct Resolver {
-    container: Container,
+    pub container: Container,
     _child: Child,
     implementation: Implementation,
 }
@@ -34,14 +34,6 @@ impl Resolver {
 
     pub fn network(&self) -> &Network {
         self.container.network()
-    }
-
-    pub fn container_id(&self) -> &str {
-        self.container.id()
-    }
-
-    pub fn container_name(&self) -> &str {
-        self.container.name()
     }
 
     pub fn ipv4_addr(&self) -> Ipv4Addr {

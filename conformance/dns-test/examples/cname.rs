@@ -242,18 +242,18 @@ fn main() -> Result<(), Error> {
         println!(
             "Name server for {}: {} at {}",
             ns.zone(),
-            ns.container_name(),
+            ns.container.name(),
             ns.ipv4_addr()
         );
     }
     println!(
         "Resolver: {} at {}",
-        resolver.container_name(),
+        resolver.container.name(),
         resolver.ipv4_addr()
     );
     println!(
         "Client: {} at {}",
-        client.container_name(),
+        client.container.name(),
         client.ipv4_addr()
     );
 
