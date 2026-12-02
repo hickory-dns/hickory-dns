@@ -11,6 +11,7 @@
 
 use std::{io, path::Path, time::Instant};
 
+use anyhow::Context;
 use tracing::{debug, info};
 
 #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
@@ -46,7 +47,7 @@ impl<P: RuntimeProvider> RecursiveZoneHandler<P> {
         config: RecursiveConfig,
         root_dir: Option<&Path>,
         conn_provider: P,
-    ) -> Result<Self, String> {
+    ) -> anyhow::Result<Self> {
         info!("loading recursor config: {}", origin);
 
         #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
@@ -56,7 +57,7 @@ impl<P: RuntimeProvider> RecursiveZoneHandler<P> {
         };
 
         let recursor = Recursor::from_config(config, root_dir, conn_provider.clone())
-            .map_err(|e| format!("failed to build recursor: {e}"))?;
+            .context("failed to build recursor")?;
 
         Ok(Self {
             origin: origin.into(),
@@ -70,10 +71,7 @@ impl<P: RuntimeProvider> RecursiveZoneHandler<P> {
                         recursor.pool_context(),
                         conn_provider.clone(),
                     )
-                    .await
-                    // TODO: temporary bridge; the server conversion switches this back to plain
-                    // `?` when the surrounding function returns `anyhow::Result`.
-                    .map_err(|e| format!("{e:#}"))?
+                    .await?
                 }
                 _ => None,
             },

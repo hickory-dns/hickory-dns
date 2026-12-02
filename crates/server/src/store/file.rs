@@ -79,10 +79,9 @@ impl FileZoneHandler {
         root_dir: Option<&Path>,
         config: &FileConfig,
         #[cfg(feature = "__dnssec")] nx_proof_kind: Option<NxProofKind>,
-    ) -> Result<Self, String> {
+    ) -> anyhow::Result<Self> {
         let zone_path = rooted(&config.zone_path, root_dir);
-        let records = zone_from_path(&zone_path, origin.clone())
-            .map_err(|e| format!("failed to load zone file: {e}"))?;
+        let records = zone_from_path(&zone_path, origin.clone())?;
 
         // Don't call `new()`, since it needs to be async to get the number of records to initialize metrics
         Ok(Self {

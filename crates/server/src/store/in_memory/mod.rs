@@ -39,6 +39,7 @@ use crate::{
         LookupRecords, ZoneHandler, ZoneTransfer, ZoneType,
     },
 };
+use anyhow::{Context, anyhow};
 use hickory_proto::rr::TSigResponseContext;
 #[cfg(feature = "__dnssec")]
 use time::OffsetDateTime;
@@ -84,7 +85,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
         records: BTreeMap<RrKey, RecordSet>,
         axfr_policy: AxfrPolicy,
         #[cfg(feature = "__dnssec")] nx_proof_kind: Option<NxProofKind>,
-    ) -> Result<Self, String> {
+    ) -> anyhow::Result<Self> {
         let mut this = Self::empty(
             origin.clone(),
             axfr_policy,
@@ -100,7 +101,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
                 RData::SOA(soa) => Some(soa),
                 _ => None,
             })
-            .ok_or_else(|| format!("SOA record must be present: {origin}"))?;
+            .ok_or_else(|| anyhow!("SOA record must be present: {origin}"))?;
         let serial = soa.serial;
 
         let iter = records.into_values();
@@ -112,9 +113,9 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
 
             for record in rrset.records_without_rrsigs() {
                 if !inner.upsert(record.clone(), serial, this.class) {
-                    return Err(format!(
+                    return Err(anyhow::Error::msg(format!(
                         "Failed to insert {name} {rr_type} to zone: {origin}"
-                    ));
+                    )));
                 };
             }
         }
@@ -726,17 +727,17 @@ fn maybe_next_name(
 pub(crate) fn zone_from_path(
     zone_path: &Path,
     origin: Name,
-) -> Result<BTreeMap<RrKey, RecordSet>, String> {
+) -> anyhow::Result<BTreeMap<RrKey, RecordSet>> {
     info!("loading zone file: {zone_path:?}");
 
     // TODO: this should really use something to read line by line or some other method to
     //  keep the usage down. and be a custom lexer...
     let buf = fs::read_to_string(zone_path)
-        .map_err(|e| format!("failed to read {}: {e:?}", zone_path.display()))?;
+        .with_context(|| format!("failed to read {}", zone_path.display()))?;
 
     let (origin, records) = Parser::new(buf, Some(zone_path.to_owned()), Some(origin))
         .parse()
-        .map_err(|e| format!("failed to parse {}: {e:?}", zone_path.display()))?;
+        .with_context(|| format!("failed to parse {}", zone_path.display()))?;
 
     info!("zone file loaded: {origin} with {} records", records.len());
     debug!("zone: {records:#?}");

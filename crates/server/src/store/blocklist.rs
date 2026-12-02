@@ -19,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use anyhow::Context;
 use serde::Deserialize;
 use tracing::{info, trace, warn};
 
@@ -85,7 +86,7 @@ impl BlocklistZoneHandler {
         origin: Name,
         config: BlocklistConfig,
         base_dir: Option<&Path>,
-    ) -> Result<Self, String> {
+    ) -> anyhow::Result<Self> {
         info!("loading blocklist config: {origin}");
 
         let mut handler = Self {
@@ -97,14 +98,10 @@ impl BlocklistZoneHandler {
             sinkhole_ipv6: config.sinkhole_ipv6.unwrap_or(Ipv6Addr::UNSPECIFIED),
             ttl: config.ttl,
             block_message: match config.block_message {
-                Some(msg) => match TXT::new([msg.into_boxed_str()].into_iter()) {
-                    Ok(txt) => Some(txt),
-                    Err(e) => {
-                        return Err(format!(
-                            "unable to create TXT record from block message: {e:?}"
-                        ));
-                    }
-                },
+                Some(msg) => Some(
+                    TXT::new([msg.into_boxed_str()].into_iter())
+                        .context("unable to create TXT record from block message")?,
+                ),
                 None => None,
             },
             consult_action: config.consult_action,
@@ -117,22 +114,12 @@ impl BlocklistZoneHandler {
         for bl in &config.lists {
             info!("adding blocklist {}", bl.display());
             let bl = rooted(bl, base_dir);
-            let file = match File::open(&bl) {
-                Ok(file) => file,
-                Err(e) => {
-                    return Err(format!(
-                        "unable to open blocklist file {}: {e:?}",
-                        bl.display()
-                    ));
-                }
-            };
+            let file = File::open(&bl)
+                .with_context(|| format!("unable to open blocklist file {}", bl.display()))?;
 
-            if let Err(e) = handler.add(file) {
-                return Err(format!(
-                    "unable to add data from blocklist {}: {e:?}",
-                    bl.display()
-                ));
-            }
+            handler
+                .add(file)
+                .with_context(|| format!("unable to add data from blocklist {}", bl.display()))?;
         }
 
         #[cfg(feature = "metrics")]

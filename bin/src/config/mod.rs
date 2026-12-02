@@ -362,7 +362,10 @@ impl ZoneConfig {
                                     #[cfg(feature = "__dnssec")]
                                     server_config.nx_proof_kind.clone(),
                                 )
-                                .await?;
+                                .await
+                                // TODO: temporary bridge; the bin conversion removes this when
+                                // the surrounding function returns anyhow::Result.
+                                .map_err(|e| ProtoError::from(format!("{e:#}")))?;
 
                             #[cfg(feature = "__dnssec")]
                             dnssec::load_keys(&mut handler, &zone_name, &server_config.keys)
@@ -379,7 +382,8 @@ impl ZoneConfig {
                                 config,
                                 #[cfg(feature = "__dnssec")]
                                 server_config.nx_proof_kind.clone(),
-                            )?;
+                            )
+                            .map_err(|e| ProtoError::from(format!("{e:#}")))?;
 
                             #[cfg(feature = "__dnssec")]
                             dnssec::load_keys(&mut handler, &zone_name, &server_config.keys)
@@ -413,17 +417,21 @@ impl ZoneConfig {
                     let handler: Arc<dyn ZoneHandler> = match store {
                         #[cfg(feature = "blocklist")]
                         ExternalStoreConfig::Blocklist(config) => {
-                            Arc::new(BlocklistZoneHandler::try_from_config(
-                                zone_name.clone(),
-                                config,
-                                Some(zone_dir),
-                            )?)
+                            Arc::new(
+                                BlocklistZoneHandler::try_from_config(
+                                    zone_name.clone(),
+                                    config,
+                                    Some(zone_dir),
+                                )
+                                .map_err(|e| ProtoError::from(format!("{e:#}")))?,
+                            )
                         }
                         #[cfg(feature = "resolver")]
                         ExternalStoreConfig::Forward(config) => {
                             let forwarder = ForwardZoneHandler::builder_tokio(config)
                                 .with_origin(zone_name.clone())
-                                .build()?;
+                                .build()
+                                .map_err(|e| ProtoError::from(format!("{e:#}")))?;
 
                             Arc::new(forwarder)
                         }
@@ -435,7 +443,8 @@ impl ZoneConfig {
                                 Some(zone_dir),
                                 TokioRuntimeProvider::default(),
                             )
-                            .await?,
+                            .await
+                            .map_err(|e| ProtoError::from(format!("{e:#}")))?,
                         ),
                         #[cfg(not(feature = "blocklist"))]
                         ExternalStoreConfig::Blocklist(_) => {
