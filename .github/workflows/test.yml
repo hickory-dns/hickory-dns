@@ -224,6 +224,22 @@ jobs:
       - name: just fmt
         if: ${{ !cancelled() }}
         run: just fmt
+
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@${{ env.JUST_VERSION }}
+
       # Audit
       - name: cargo audit
         if: ${{ !cancelled() }}
