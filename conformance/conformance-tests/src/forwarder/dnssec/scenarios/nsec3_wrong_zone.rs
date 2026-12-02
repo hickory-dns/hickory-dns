@@ -91,7 +91,7 @@ fn forged_nsec3_from_wrong_zone() -> Result<(), Error> {
     let victim_name = FQDN::TEST_TLD.push_label("victim");
 
     let attacker_ns = NameServer::new(&PEER, attacker_name.clone(), &network)?;
-    let attacker_signer = Signer::new(attacker_ns.container(), sign_settings.clone())?;
+    let attacker_signer = Signer::new(&attacker_ns.container, sign_settings.clone())?;
     let attacker_keys = attacker_signer.generate_keys(&attacker_name)?;
     let attacker_ns = attacker_ns.sign_with_keys(sign_settings.clone(), &attacker_keys)?;
 

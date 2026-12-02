@@ -40,7 +40,7 @@ fn hickory_opportunistic_probe_success() -> Result<(), Error> {
                 .port(DOT_PORT),
         ])
         .ssl_keylog_file("/tmp/sslkeys.log") // See hickory.Dockerfile
-        .build(root_ns.container())?;
+        .build(&root_ns.container)?;
 
     // Create a HickoryDNS resolver configured for DoT probing.
     let resolver = Resolver::new(network, root_info)
@@ -144,7 +144,7 @@ fn hickory_opportunistic_probe_failure() -> Result<(), Error> {
         ])
         .ssl_keylog_file("/tmp/sslkeys.log") // See hickory.Dockerfile
         .include_non_dns_packets(true)
-        .build(root_ns.container())?;
+        .build(&root_ns.container)?;
 
     // Create a HickoryDNS resolver configured for DoT probing.
     let resolver = Resolver::new(network, root_info)

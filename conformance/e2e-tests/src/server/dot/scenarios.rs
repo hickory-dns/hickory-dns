@@ -47,7 +47,7 @@ fn pdns_opportunistic_dot_success() -> Result<(), Error> {
                 .port(DOT_PORT),
         ])
         .ssl_keylog_file("/tmp/sslkeys.log") // See hickory.Dockerfile
-        .build(root_ns.container())?;
+        .build(&root_ns.container)?;
 
     // Create a PDNS resolver configured for DoT probing.
     let resolver = Resolver::new(network, root_info)

@@ -264,11 +264,11 @@ fn bogus_zone_plus_trust_anchor_dnskey() -> Result<(), Error> {
     // can copy the root zone public key into a child zone before generating
     // keys and signatures for the child zone, which produces records that are
     // needed before parent zone signing can happen.
-    let root_signer = Signer::new(root_ns.container(), sign_settings.clone())?;
+    let root_signer = Signer::new(&root_ns.container, sign_settings.clone())?;
     let root_keys = root_signer.generate_keys(&FQDN::ROOT)?;
 
     // The victim signs the leaf zone, and the victim's DS record goes into the parent zone.
-    let victim_signer = Signer::new(victim_leaf_ns.container(), sign_settings.clone())?;
+    let victim_signer = Signer::new(&victim_leaf_ns.container, sign_settings.clone())?;
     let victim_keys = victim_signer.generate_keys(&leaf_zone)?;
     let victim_leaf_zone = victim_signer.sign_zone(victim_leaf_ns.zone_file(), &victim_keys)?;
     // The victim's private keys are not used past this point.
@@ -422,7 +422,7 @@ fn bogus_zone_plus_ds_covered_dnskey() -> Result<(), Error> {
     let nameservers_ns = nameservers_ns.sign(sign_settings.clone())?;
 
     // The victim signs the leaf zone, and the victim's DS record goes into the parent zone.
-    let victim_signer = Signer::new(victim_leaf_ns.container(), sign_settings.clone())?;
+    let victim_signer = Signer::new(&victim_leaf_ns.container, sign_settings.clone())?;
     let victim_keys = victim_signer.generate_keys(&leaf_zone)?;
     let victim_leaf_zone = victim_signer.sign_zone(victim_leaf_ns.zone_file(), &victim_keys)?;
     let victim_ksk_dnskey = victim_keys.ksk.public.clone();
