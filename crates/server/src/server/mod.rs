@@ -49,10 +49,8 @@ use crate::net::{
 use crate::{
     access::AccessControl,
     net::{
-        BufDnsStreamHandle, DnsStreamHandle, NetError,
-        runtime::TokioTime,
-        tcp::TcpStream,
-        xfer::{DEFAULT_STREAM_BUFFER_SIZE, Protocol},
+        BufDnsStreamHandle, DnsStreamHandle, NetError, runtime::TokioTime, tcp::TcpStream,
+        xfer::Protocol,
     },
     proto::{
         op::{
@@ -272,28 +270,17 @@ impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
 pub struct Tcp<L: DnsTcpListener> {
     listener: L,
     stream_timeout: Option<Duration>,
-    response_buffer_size: usize,
 }
 
 impl<L: DnsTcpListener> Tcp<L> {
     /// Constructs a new TCP transport.
     ///
     /// The `listener` must be already bound to the desired local address.
-    /// The stream timeout defaults to [`DEFAULT_STREAM_TIMEOUT`], and the response buffer
-    /// defaults to [`DEFAULT_STREAM_BUFFER_SIZE`].
+    /// The stream timeout defaults to [`DEFAULT_STREAM_TIMEOUT`].
     pub fn new(listener: L) -> Self {
         Self {
             listener,
             stream_timeout: Some(DEFAULT_STREAM_TIMEOUT),
-            response_buffer_size: DEFAULT_STREAM_BUFFER_SIZE,
-        }
-    }
-
-    /// Sets the maximum number of responses queued for sending per connection.
-    pub fn response_buffer_size(self, response_buffer_size: usize) -> Self {
-        Self {
-            response_buffer_size,
-            ..self
         }
     }
 
@@ -313,7 +300,6 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
         let Self {
             mut listener,
             stream_timeout,
-            response_buffer_size,
         } = self;
 
         let mut inner_join_set = JoinSet::new();
@@ -351,11 +337,7 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
             inner_join_set.spawn(async move {
                 debug!(%src_addr, "accepted TCP request");
                 // take the created stream...
-                let (buf_stream, stream_handle) = TcpStream::from_stream_with_buffer_size(
-                    connection,
-                    src_addr,
-                    response_buffer_size,
-                );
+                let (buf_stream, stream_handle) = TcpStream::from_stream(connection, src_addr);
                 let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
 
                 while let Some(message) = timeout_stream.next().await {
