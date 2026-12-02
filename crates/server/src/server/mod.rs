@@ -17,7 +17,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures_util::{StreamExt, future::poll_fn};
+use futures_util::future::poll_fn;
 use hickory_net::runtime::{Accepted, DnsTcpListener, DnsUdpSocket};
 use hickory_proto::{
     op::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
@@ -27,12 +27,6 @@ use ipnet::IpNet;
 #[cfg(feature = "__tls")]
 use rustls::{ServerConfig, server::ResolvesServerCert};
 use tokio::task::JoinSet;
-#[cfg(any(
-    feature = "__tls",
-    feature = "__quic",
-    feature = "__https",
-    feature = "__h3"
-))]
 use tokio::time::{error::Elapsed, timeout};
 #[cfg(feature = "__tls")]
 use tokio_rustls::TlsAcceptor;
@@ -44,20 +38,15 @@ use crate::metrics::ResponseHandlerMetrics;
 #[cfg(feature = "__tls")]
 use crate::net::{
     runtime::iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
-    tls::{default_provider, tls_from_stream},
+    tls::default_provider,
 };
 use crate::{
     access::AccessControl,
-    net::{
-        BufDnsStreamHandle, DnsStreamHandle, NetError,
-        runtime::TokioTime,
-        tcp::TcpStream,
-        xfer::{DEFAULT_STREAM_BUFFER_SIZE, Protocol},
-    },
+    net::{NetError, runtime::TokioTime, xfer::Protocol},
     proto::{
         op::{
             Header, LowerQuery, MessageRequest, MessageType, Metadata, OpCode, Queries,
-            ResponseCode, SerialMessage,
+            ResponseCode,
         },
         serialize::binary::{BinDecodable, BinDecoder},
     },
@@ -78,8 +67,8 @@ mod quic_handler;
 pub use quic_handler::Quic;
 mod request_handler;
 pub use request_handler::{Request, RequestHandler, ResponseInfo};
-mod timeout_stream;
-pub use timeout_stream::TimeoutStream;
+mod stream_handler;
+use stream_handler::handle_stream;
 
 // TODO, would be nice to have a Slab for buffers here...
 /// A Futures based implementation of a DNS server
@@ -271,38 +260,48 @@ impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
 #[derive(Debug)]
 pub struct Tcp<L: DnsTcpListener> {
     listener: L,
-    stream_timeout: Option<Duration>,
-    response_buffer_size: usize,
+    idle_timeout: Option<Duration>,
+    request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
 }
 
 impl<L: DnsTcpListener> Tcp<L> {
     /// Constructs a new TCP transport.
     ///
     /// The `listener` must be already bound to the desired local address.
-    /// The stream timeout defaults to [`DEFAULT_STREAM_TIMEOUT`], and the response buffer
-    /// defaults to [`DEFAULT_STREAM_BUFFER_SIZE`].
+    /// Timeouts default to [`DEFAULT_IDLE_TIMEOUT`], [`DEFAULT_REQUEST_TIMEOUT`], and
+    /// [`DEFAULT_RESPONSE_TIMEOUT`].
     pub fn new(listener: L) -> Self {
         Self {
             listener,
-            stream_timeout: Some(DEFAULT_STREAM_TIMEOUT),
-            response_buffer_size: DEFAULT_STREAM_BUFFER_SIZE,
+            idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
+            request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
+            response_timeout: Some(DEFAULT_RESPONSE_TIMEOUT),
         }
     }
 
-    /// Sets the maximum number of responses queued for sending per connection.
-    pub fn response_buffer_size(self, response_buffer_size: usize) -> Self {
+    /// Sets the timeout before closing an idle connection; pass `None` to disable it.
+    pub fn idle_timeout(self, idle_timeout: Option<Duration>) -> Self {
         Self {
-            response_buffer_size,
+            idle_timeout,
             ..self
         }
     }
 
-    /// Sets the timeout for receiving the next request on a stream; pass `None` to disable it.
-    ///
-    /// Connections that do not send a complete request within this period are closed.
-    pub fn stream_timeout(self, stream_timeout: Option<Duration>) -> Self {
+    /// Sets the timeout for receiving a complete request once it has started; pass `None` to
+    /// disable it.
+    pub fn request_timeout(self, request_timeout: Option<Duration>) -> Self {
         Self {
-            stream_timeout,
+            request_timeout,
+            ..self
+        }
+    }
+
+    /// Sets the timeout for sending a complete response once it is ready; pass `None` to
+    /// disable it.
+    pub fn response_timeout(self, response_timeout: Option<Duration>) -> Self {
+        Self {
+            response_timeout,
             ..self
         }
     }
@@ -312,8 +311,9 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
     async fn run(self, cx: Arc<ServerContext<impl RequestHandler>>) -> Result<(), NetError> {
         let Self {
             mut listener,
-            stream_timeout,
-            response_buffer_size,
+            idle_timeout,
+            request_timeout,
+            response_timeout,
         } = self;
 
         let mut inner_join_set = JoinSet::new();
@@ -350,28 +350,16 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
             let cx = cx.clone();
             inner_join_set.spawn(async move {
                 debug!(%src_addr, "accepted TCP request");
-                // take the created stream...
-                let (buf_stream, stream_handle) = TcpStream::from_stream_with_buffer_size(
+                handle_stream(
                     connection,
                     src_addr,
-                    response_buffer_size,
-                );
-                let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
-
-                while let Some(message) = timeout_stream.next().await {
-                    let message = match message {
-                        Ok(message) => message,
-                        Err(error) => {
-                            debug!(%src_addr, %error, "error in TCP request stream");
-                            // we're going to bail on this connection...
-                            return;
-                        }
-                    };
-
-                    // we don't spawn here to limit clients from getting too many resources
-                    cx.handle_raw_request(message, Protocol::Tcp, stream_handle.clone())
-                        .await;
-                }
+                    Protocol::Tcp,
+                    idle_timeout,
+                    request_timeout,
+                    response_timeout,
+                    &cx,
+                )
+                .await
             });
 
             reap_tasks(&mut inner_join_set);
@@ -396,7 +384,9 @@ pub struct Tls<L: DnsTcpListener> {
     listener: L,
     tls_config: Arc<ServerConfig>,
     handshake_timeout: Option<Duration>,
-    stream_timeout: Option<Duration>,
+    idle_timeout: Option<Duration>,
+    request_timeout: Option<Duration>,
+    response_timeout: Option<Duration>,
 }
 
 #[cfg(feature = "__tls")]
@@ -404,14 +394,16 @@ impl<L: DnsTcpListener> Tls<L> {
     /// Constructs a new TLS transport with the provided [`ServerConfig`].
     ///
     /// The `listener` must already be bound to a local address, and `tls_config` should enable the
-    /// `dot` ALPN protocol. Timeouts default to [`DEFAULT_HANDSHAKE_TIMEOUT`] and
-    /// [`DEFAULT_STREAM_TIMEOUT`].
+    /// `dot` ALPN protocol. Timeouts default to [`DEFAULT_HANDSHAKE_TIMEOUT`],
+    /// [`DEFAULT_IDLE_TIMEOUT`], [`DEFAULT_REQUEST_TIMEOUT`], and [`DEFAULT_RESPONSE_TIMEOUT`].
     pub fn new(listener: L, tls_config: Arc<ServerConfig>) -> Self {
         Self {
             listener,
             tls_config,
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
-            stream_timeout: Some(DEFAULT_STREAM_TIMEOUT),
+            idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
+            request_timeout: Some(DEFAULT_REQUEST_TIMEOUT),
+            response_timeout: Some(DEFAULT_RESPONSE_TIMEOUT),
         }
     }
 
@@ -423,12 +415,28 @@ impl<L: DnsTcpListener> Tls<L> {
         }
     }
 
-    /// Sets the timeout for receiving the next request on a stream; pass `None` to disable it.
-    ///
-    /// Connections that do not send a complete request within this period are closed.
-    pub fn stream_timeout(self, stream_timeout: Option<Duration>) -> Self {
+    /// Sets the timeout before closing an idle connection; pass `None` to disable it.
+    pub fn idle_timeout(self, idle_timeout: Option<Duration>) -> Self {
         Self {
-            stream_timeout,
+            idle_timeout,
+            ..self
+        }
+    }
+
+    /// Sets the timeout for receiving a complete request once it has started; pass `None` to
+    /// disable it.
+    pub fn request_timeout(self, request_timeout: Option<Duration>) -> Self {
+        Self {
+            request_timeout,
+            ..self
+        }
+    }
+
+    /// Sets the timeout for sending a complete response once it is ready; pass `None` to
+    /// disable it.
+    pub fn response_timeout(self, response_timeout: Option<Duration>) -> Self {
+        Self {
+            response_timeout,
             ..self
         }
     }
@@ -441,7 +449,9 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
             mut listener,
             tls_config,
             handshake_timeout,
-            stream_timeout,
+            idle_timeout,
+            request_timeout,
+            response_timeout,
         } = self;
 
         let tls_acceptor = TlsAcceptor::from(tls_config);
@@ -482,43 +492,25 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
                 debug!(%src_addr, "starting TLS request");
 
                 // perform the TLS
-                let Ok(tls_stream) = optional_timeout(
+                let tls_stream = optional_timeout(
                     handshake_timeout,
                     tls_acceptor.accept(AsyncIoStdAsTokio(connection)),
                 )
                 .await
-                else {
-                    warn!("tls timeout expired during handshake");
-                    return;
-                };
+                .inspect_err(|_| warn!("tls timeout expired during handshake"))?
+                .inspect_err(|error| debug!(%src_addr, %error, "tls handshake error"))?;
 
-                let tls_stream = match tls_stream {
-                    Ok(tls_stream) => AsyncIoTokioAsStd(tls_stream),
-                    Err(error) => {
-                        debug!(%src_addr, %error, "tls handshake error");
-                        return;
-                    }
-                };
                 debug!(%src_addr, "accepted TLS request");
-                let (buf_stream, stream_handle) = tls_from_stream(tls_stream, src_addr);
-                let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
-                while let Some(message) = timeout_stream.next().await {
-                    let message = match message {
-                        Ok(message) => message,
-                        Err(error) => {
-                            debug!(
-                                %src_addr, %error,
-                                "error in TLS request stream",
-                            );
-
-                            // kill this connection
-                            return;
-                        }
-                    };
-
-                    cx.handle_raw_request(message, Protocol::Tls, stream_handle.clone())
-                        .await;
-                }
+                handle_stream(
+                    AsyncIoTokioAsStd(tls_stream),
+                    src_addr,
+                    Protocol::Tls,
+                    idle_timeout,
+                    request_timeout,
+                    response_timeout,
+                    &cx,
+                )
+                .await
             });
 
             reap_tasks(&mut inner_join_set);
@@ -539,13 +531,17 @@ impl<L: DnsTcpListener + fmt::Debug> fmt::Debug for Tls<L> {
             listener,
             tls_config: _,
             handshake_timeout,
-            stream_timeout,
+            idle_timeout,
+            request_timeout,
+            response_timeout,
         } = self;
 
         f.debug_struct("Tls")
             .field("listener", listener)
             .field("handshake_timeout", handshake_timeout)
-            .field("stream_timeout", stream_timeout)
+            .field("idle_timeout", idle_timeout)
+            .field("request_timeout", request_timeout)
+            .field("response_timeout", response_timeout)
             .finish_non_exhaustive()
     }
 }
@@ -569,7 +565,7 @@ pub(super) trait SealedTransport: Send + 'static {
 }
 
 /// Reap finished tasks from a `JoinSet`, without awaiting or blocking.
-fn reap_tasks(join_set: &mut JoinSet<()>) {
+fn reap_tasks<T: 'static>(join_set: &mut JoinSet<T>) {
     while join_set.try_join_next().is_some() {}
 }
 
@@ -658,26 +654,6 @@ impl<T> ServerContext<T> {
 }
 
 impl<T: RequestHandler> ServerContext<T> {
-    async fn handle_raw_request(
-        &self,
-        message: SerialMessage,
-        protocol: Protocol,
-        mut stream_handle: BufDnsStreamHandle,
-    ) {
-        let (message, src_addr) = message.into_parts();
-        let Some((info, reporter)) = self
-            .handle_request(Bytes::from(message), src_addr, protocol)
-            .await
-        else {
-            return;
-        };
-
-        match stream_handle.send(SerialMessage::new(info.bytes, src_addr)) {
-            Ok(()) => reporter.report(&info.header),
-            Err(error) => warn!(%error, "failed to send response"),
-        }
-    }
-
     /// Decodes and handles a request
     async fn handle_request(
         &self,
@@ -978,12 +954,6 @@ fn is_unrecoverable_socket_error(err: &io::Error) -> bool {
 }
 
 /// Optionally applies a timeout to a future.
-#[cfg(any(
-    feature = "__tls",
-    feature = "__quic",
-    feature = "__https",
-    feature = "__h3"
-))]
 async fn optional_timeout<T>(
     timeout_opt: Option<Duration>,
     future: impl Future<Output = T>,
@@ -1005,13 +975,6 @@ pub const DEFAULT_RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Default timeout before closing an idle connection.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Default timeout for receiving the next request on a TCP or TLS stream.
-///
-/// A single timer covers both the idle period and receiving the request, so this is
-/// [`DEFAULT_IDLE_TIMEOUT`] plus [`DEFAULT_REQUEST_TIMEOUT`].
-pub const DEFAULT_STREAM_TIMEOUT: Duration =
-    DEFAULT_IDLE_TIMEOUT.saturating_add(DEFAULT_REQUEST_TIMEOUT);
 
 /// Default number of requests a transport handles concurrently.
 pub const DEFAULT_MAX_CONCURRENT: NonZero<usize> = NonZero::new(32).unwrap();
@@ -1316,7 +1279,7 @@ mod tests {
 
     #[test]
     fn task_reap_on_empty_joinset() {
-        let mut joinset = JoinSet::new();
+        let mut joinset = JoinSet::<()>::new();
 
         // this should return immediately
         reap_tasks(&mut joinset);

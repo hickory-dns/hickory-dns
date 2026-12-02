@@ -489,14 +489,9 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Default buffer size for outbound DNS message streams.
 ///
-/// This controls the maximum number of DNS messages that can be queued for sending on a
-/// single connection. The buffer is used in two contexts:
-///
-/// - **Server side**: buffers outbound responses to clients
-/// - **Client/resolver side**: buffers outbound queries to nameservers
-///
-/// Under high load, a larger buffer prevents messages from being dropped due to backpressure.
-pub const DEFAULT_STREAM_BUFFER_SIZE: usize = 32;
+/// Controls the maximum number of outbound DNS queries that can be queued for sending on a
+/// single client/resolver connection before backpressure applies.
+pub(crate) const DEFAULT_STREAM_BUFFER_SIZE: usize = 32;
 
 #[cfg(test)]
 mod tests {

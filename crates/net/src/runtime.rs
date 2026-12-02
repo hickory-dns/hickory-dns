@@ -14,6 +14,7 @@ use std::{
 
 use async_trait::async_trait;
 use futures_io::{AsyncRead, AsyncWrite};
+use futures_util::io::{AsyncReadExt, ReadHalf, WriteHalf};
 #[cfg(any(test, feature = "tokio"))]
 use tokio::runtime::Runtime;
 #[cfg(any(test, feature = "tokio"))]
@@ -21,6 +22,7 @@ use tokio::task::JoinHandle;
 
 #[cfg(feature = "__quic")]
 use crate::quic::QuicSocket;
+use crate::tcp::{FrameReader, FrameWriter};
 
 /// Spawn a background task, if it was present
 #[cfg(any(test, feature = "tokio"))]
@@ -381,6 +383,12 @@ pub trait QuicSocketBinder {
 pub trait DnsTcpStream: AsyncRead + AsyncWrite + Unpin + Send + Sync + Sized + 'static {
     /// Timer type to use with this TCP stream type
     type Time: Time;
+
+    /// Splits this stream into length-prefixed DNS frame read and write halves.
+    fn framed(self) -> (FrameReader<ReadHalf<Self>>, FrameWriter<WriteHalf<Self>>) {
+        let (rd, wr) = AsyncReadExt::split(self);
+        (FrameReader::new(rd), FrameWriter::new(wr))
+    }
 }
 
 /// Trait for an incoming TCP connection listener.
