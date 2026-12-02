@@ -14,6 +14,8 @@ use std::{borrow::Cow, io, sync::Arc};
 use thiserror::Error;
 use tracing::warn;
 
+#[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
+use crate::name_server_pool::StatePersistenceError;
 use crate::{
     net::{DnsError, ForwardNSData, NetError, NoRecords},
     proto::{
@@ -72,6 +74,11 @@ pub enum RecursorError {
     /// The per-request upstream-query budget was exhausted before resolution completed.
     #[error("per-request query budget exceeded")]
     QueryBudgetExceeded,
+
+    /// An error occurred loading the persisted opportunistic encryption state
+    #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
+    #[error("failed to load opportunistic encryption state")]
+    StatePersistence(#[source] StatePersistenceError),
 }
 
 impl RecursorError {
@@ -173,6 +180,13 @@ impl From<&'static str> for RecursorError {
     }
 }
 
+#[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
+impl From<StatePersistenceError> for RecursorError {
+    fn from(e: StatePersistenceError) -> Self {
+        Self::StatePersistence(e)
+    }
+}
+
 impl Clone for RecursorError {
     fn clone(&self) -> Self {
         use self::RecursorError::*;
@@ -189,6 +203,12 @@ impl Clone for RecursorError {
             Timeout => Self::Timeout,
             RecursionLimitExceeded { count } => RecursionLimitExceeded { count: *count },
             QueryBudgetExceeded => QueryBudgetExceeded,
+            // The source cannot be cloned, so degrade to the variant's message, the same way the
+            // `Io` variant degrades.
+            #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
+            StatePersistence(_) => Message(Cow::Borrowed(
+                "failed to load opportunistic encryption state",
+            )),
         }
     }
 }

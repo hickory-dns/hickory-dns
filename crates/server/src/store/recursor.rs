@@ -70,7 +70,10 @@ impl<P: RuntimeProvider> RecursiveZoneHandler<P> {
                         recursor.pool_context(),
                         conn_provider.clone(),
                     )
-                    .await?
+                    .await
+                    // TODO: temporary bridge; the server conversion switches this back to plain
+                    // `?` when the surrounding function returns `anyhow::Result`.
+                    .map_err(|e| format!("{e:#}"))?
                 }
                 _ => None,
             },

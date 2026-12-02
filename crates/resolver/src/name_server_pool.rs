@@ -872,7 +872,9 @@ enum TransportState {
 }
 
 #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
-pub use opportunistic_encryption_persistence::OpportunisticEncryptionStatePersistTask;
+pub use opportunistic_encryption_persistence::{
+    OpportunisticEncryptionStatePersistTask, StatePersistenceError,
+};
 
 #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
 mod opportunistic_encryption_persistence {
@@ -885,11 +887,11 @@ mod opportunistic_encryption_persistence {
         path::{Path, PathBuf},
     };
 
-    use tracing::trace;
-
     use super::*;
     use crate::config::OpportunisticEncryptionPersistence;
     use crate::net::runtime::Spawn;
+    use thiserror::Error;
+    use tracing::trace;
 
     /// A background task for periodically saving opportunistic encryption state.
     pub struct OpportunisticEncryptionStatePersistTask<T> {
@@ -905,7 +907,7 @@ mod opportunistic_encryption_persistence {
             config: OpportunisticEncryptionPersistence,
             pool_context: &Arc<PoolContext>,
             conn_provider: P,
-        ) -> Result<Option<P::Handle>, String> {
+        ) -> Result<Option<P::Handle>, StatePersistenceError> {
             info!(
                 path = %config.path.display(),
                 save_interval = ?config.save_interval,
@@ -918,11 +920,9 @@ mod opportunistic_encryption_persistence {
             // Try to save the state back immediately so we can surface write errors early
             // instead of when the background task runs later on.
             new.save(&*new.cx.transport_state.lock().await)
-                .map_err(|err| {
-                    format!(
-                        "failed to save opportunistic encryption state: {path}: {err}",
-                        path = new.path.display()
-                    )
+                .map_err(|source| StatePersistenceError::Save {
+                    path: new.path.clone(),
+                    source,
                 })?;
 
             let mut handle = conn_provider.create_handle();
@@ -1005,6 +1005,41 @@ mod opportunistic_encryption_persistence {
             true => Path::new("."),
             false => parent,
         })
+    }
+
+    /// An error persisting the opportunistic encryption state file.
+    #[derive(Debug, Error)]
+    #[non_exhaustive]
+    pub enum StatePersistenceError {
+        /// The state file could not be read.
+        #[error("failed to read opportunistic encryption state file: {}", path.display())]
+        Read {
+            /// The state file path.
+            path: PathBuf,
+            /// The underlying error.
+            #[source]
+            source: io::Error,
+        },
+
+        /// The state file could not be parsed.
+        #[error("failed to parse opportunistic encryption state file: {}", path.display())]
+        Parse {
+            /// The state file path.
+            path: PathBuf,
+            /// The underlying error.
+            #[source]
+            source: toml::de::Error,
+        },
+
+        /// The state file could not be saved.
+        #[error("failed to save opportunistic encryption state file: {}", path.display())]
+        Save {
+            /// The state file path.
+            path: PathBuf,
+            /// The underlying error.
+            #[source]
+            source: io::Error,
+        },
     }
 }
 
