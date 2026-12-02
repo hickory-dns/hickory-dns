@@ -69,6 +69,7 @@ path = "src/hickory-dns.rs"
 # - `suggestions` for advanced help with error in cli
 # - `derive` for clap derive api
 # - `help` to generate --help
+anyhow.workspace = true
 cfg-if.workspace = true
 clap = { workspace = true, default-features = false, features = ["cargo", "derive", "help", "std", "suggestions"] }
 futures-util = { workspace = true, default-features = false, features = ["std"] }

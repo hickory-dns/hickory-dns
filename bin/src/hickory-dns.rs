@@ -31,6 +31,7 @@
 //!       -V, --version            Print version
 //! ```
 
+use anyhow::Context;
 use clap::Parser;
 #[cfg(feature = "systemd")]
 use std::{env, io, io::IsTerminal as _};
@@ -45,18 +46,7 @@ use hickory_dns::DnsServer;
 use hickory_dns::Logging;
 
 /// Main method for running the named server.
-fn main() -> Result<(), String> {
-    // this is essential for custom formatting the returned error message.
-    // the displayed message of termination impl trait is not pretty.
-    // https://doc.rust-lang.org/stable/src/std/process.rs.html#2439
-    if let Err(e) = run() {
-        eprintln!("Error: {e}");
-        std::process::exit(1);
-    }
-    Ok(())
-}
-
-fn run() -> Result<(), String> {
+fn main() -> anyhow::Result<()> {
     let args = DnsServer::parse();
 
     // TODO: this should be set after loading config, but it's necessary for initial log lines, no?
@@ -87,9 +77,7 @@ fn run() -> Result<(), String> {
             EnvFilter::builder()
                 .with_default_directive(level.into())
                 .from_env()
-                .map_err(|err| {
-                    format!("failed to parse environment variable for tracing: {err}")
-                })?,
+                .context("failed to parse environment variable for tracing")?,
         )
         .init();
 
@@ -102,15 +90,14 @@ fn run() -> Result<(), String> {
     }
     let runtime = runtime
         .build()
-        .map_err(|err| format!("failed to initialize Tokio runtime: {err}"))?;
+        .context("failed to initialize Tokio runtime")?;
 
     runtime.block_on(args.run())
 }
 
 #[cfg(feature = "systemd")]
-fn journal_layer() -> Result<tracing_journald::Layer, String> {
-    tracing_journald::layer()
-        .map_err(|err| format!("failed to initialize systemd journal logging: {err}"))
+fn journal_layer() -> anyhow::Result<tracing_journald::Layer> {
+    tracing_journald::layer().context("failed to initialize systemd journal logging")
 }
 
 #[cfg(all(feature = "jemalloc", not(target_env = "msvc")))]

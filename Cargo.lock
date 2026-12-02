@@ -991,6 +991,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 name = "hickory-dns"
 version = "0.27.0-alpha.1"
 dependencies = [
+ "anyhow",
  "bytes",
  "cfg-if",
  "clap",
@@ -1166,6 +1167,7 @@ dependencies = [
 name = "hickory-server"
 version = "0.27.0-alpha.1"
 dependencies = [
+ "anyhow",
  "async-trait",
  "bytes",
  "cfg-if",

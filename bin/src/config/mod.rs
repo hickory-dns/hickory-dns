@@ -25,6 +25,8 @@ use std::{
     time::Duration,
 };
 
+#[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
+use anyhow::{Context, anyhow};
 #[cfg(feature = "sqlite")]
 use cfg_if::cfg_if;
 use ipnet::IpNet;
@@ -326,15 +328,10 @@ pub(crate) struct ZoneConfig {
 }
 
 impl ZoneConfig {
-    pub(crate) async fn load(
-        self,
-        zone_dir: &Path,
-    ) -> Result<Vec<Arc<dyn ZoneHandler>>, ProtoError> {
+    pub(crate) async fn load(self, zone_dir: &Path) -> anyhow::Result<Vec<Arc<dyn ZoneHandler>>> {
         debug!("loading zone with config: {self:#?}");
 
-        let zone_name = self
-            .zone()
-            .map_err(|err| format!("failed to read zone name: {err}"))?;
+        let zone_name = self.zone()?;
 
         // load the zone and insert any configured zone handlers in the catalog.
 
@@ -362,10 +359,7 @@ impl ZoneConfig {
                                     #[cfg(feature = "__dnssec")]
                                     server_config.nx_proof_kind.clone(),
                                 )
-                                .await
-                                // TODO: temporary bridge; the bin conversion removes this when
-                                // the surrounding function returns anyhow::Result.
-                                .map_err(|e| ProtoError::from(format!("{e:#}")))?;
+                                .await?;
 
                             #[cfg(feature = "__dnssec")]
                             dnssec::load_keys(&mut handler, &zone_name, &server_config.keys)
@@ -382,8 +376,7 @@ impl ZoneConfig {
                                 config,
                                 #[cfg(feature = "__dnssec")]
                                 server_config.nx_proof_kind.clone(),
-                            )
-                            .map_err(|e| ProtoError::from(format!("{e:#}")))?;
+                            )?;
 
                             #[cfg(feature = "__dnssec")]
                             dnssec::load_keys(&mut handler, &zone_name, &server_config.keys)
@@ -392,12 +385,12 @@ impl ZoneConfig {
                         }
                         #[cfg(not(feature = "sqlite"))]
                         ServerStoreConfig::Sqlite(_) => {
-                            return Err(ProtoError::from(
+                            return Err(anyhow::Error::msg(
                                 "store type `sqlite` requires the `sqlite` Cargo feature, \
                                  which was not enabled when this binary was built",
                             ));
                         }
-                        _ => return Err(ProtoError::from(EMPTY_STORES)),
+                        _ => return Err(anyhow::Error::msg(EMPTY_STORES)),
                     };
 
                     handlers.push(handler);
@@ -417,21 +410,17 @@ impl ZoneConfig {
                     let handler: Arc<dyn ZoneHandler> = match store {
                         #[cfg(feature = "blocklist")]
                         ExternalStoreConfig::Blocklist(config) => {
-                            Arc::new(
-                                BlocklistZoneHandler::try_from_config(
-                                    zone_name.clone(),
-                                    config,
-                                    Some(zone_dir),
-                                )
-                                .map_err(|e| ProtoError::from(format!("{e:#}")))?,
-                            )
+                            Arc::new(BlocklistZoneHandler::try_from_config(
+                                zone_name.clone(),
+                                config,
+                                Some(zone_dir),
+                            )?)
                         }
                         #[cfg(feature = "resolver")]
                         ExternalStoreConfig::Forward(config) => {
                             let forwarder = ForwardZoneHandler::builder_tokio(config)
                                 .with_origin(zone_name.clone())
-                                .build()
-                                .map_err(|e| ProtoError::from(format!("{e:#}")))?;
+                                .build()?;
 
                             Arc::new(forwarder)
                         }
@@ -443,31 +432,30 @@ impl ZoneConfig {
                                 Some(zone_dir),
                                 TokioRuntimeProvider::default(),
                             )
-                            .await
-                            .map_err(|e| ProtoError::from(format!("{e:#}")))?,
+                            .await?,
                         ),
                         #[cfg(not(feature = "blocklist"))]
                         ExternalStoreConfig::Blocklist(_) => {
-                            return Err(ProtoError::from(
+                            return Err(anyhow::Error::msg(
                                 "store type `blocklist` requires the `blocklist` Cargo feature, \
                                  which was not enabled when this binary was built",
                             ));
                         }
                         #[cfg(not(feature = "resolver"))]
                         ExternalStoreConfig::Forward(_) => {
-                            return Err(ProtoError::from(
+                            return Err(anyhow::Error::msg(
                                 "store type `forward` requires the `resolver` Cargo feature, \
                                  which was not enabled when this binary was built",
                             ));
                         }
                         #[cfg(not(feature = "recursor"))]
                         ExternalStoreConfig::Recursor(_) => {
-                            return Err(ProtoError::from(
+                            return Err(anyhow::Error::msg(
                                 "store type `recursor` requires the `recursor` Cargo feature, \
                                  which was not enabled when this binary was built",
                             ));
                         }
-                        _ => return Err(ProtoError::from(EMPTY_STORES)),
+                        _ => return Err(anyhow::Error::msg(EMPTY_STORES)),
                     };
 
                     handlers.push(handler);
@@ -770,7 +758,7 @@ pub(crate) struct TlsCertConfig {
 #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
 impl TlsCertConfig {
     /// Load a Certificate from the path (with rustls)
-    pub(crate) fn load(&self, zone_dir: &Path) -> Result<Arc<dyn ResolvesServerCert>, String> {
+    pub(crate) fn load(&self, zone_dir: &Path) -> anyhow::Result<Arc<dyn ResolvesServerCert>> {
         if let Some(endpoint_name) = &self.endpoint_name {
             info!("loading TLS cert for {endpoint_name} from {:?}", self.path);
         } else {
@@ -778,10 +766,10 @@ impl TlsCertConfig {
         }
 
         if self.path.extension().and_then(OsStr::to_str) != Some("pem") {
-            return Err(format!(
+            return Err(anyhow::Error::msg(format!(
                 "unsupported certificate file format (expected `.pem` extension): {}",
                 self.path.display()
-            ));
+            )));
         }
 
         let cert_path = zone_dir.join(&self.path);
@@ -791,42 +779,31 @@ impl TlsCertConfig {
         );
 
         let cert_chain = CertificateDer::pem_file_iter(&cert_path)
-            .map_err(|e| {
-                format!(
-                    "failed to read cert chain from {}: {e}",
-                    cert_path.display()
-                )
-            })?
+            .with_context(|| format!("failed to read cert chain from {}", cert_path.display()))?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| {
-                format!(
-                    "failed to parse cert chain from {}: {e}",
-                    cert_path.display()
-                )
-            })?;
+            .with_context(|| format!("failed to parse cert chain from {}", cert_path.display()))?;
 
         let key_extension = self.private_key.extension();
         let key = if key_extension.is_some_and(|ext| ext == "pem") {
             let key_path = zone_dir.join(&self.private_key);
             info!("loading TLS PKCS8 key from PEM: {}", key_path.display());
             PrivateKeyDer::from_pem_file(&key_path)
-                .map_err(|e| format!("failed to read key from {}: {e}", key_path.display()))?
+                .map_err(|e| anyhow!("failed to read key from {}: {e}", key_path.display()))?
         } else if key_extension.is_some_and(|ext| ext == "der" || ext == "key") {
             let key_path = zone_dir.join(&self.private_key);
             info!("loading TLS PKCS8 key from DER: {}", key_path.display());
 
-            let buf =
-                fs::read(&key_path).map_err(|e| format!("error reading key from file: {e}"))?;
-            PrivateKeyDer::try_from(buf).map_err(|e| format!("error parsing key DER: {e}"))?
+            let buf = fs::read(&key_path).context("error reading key from file")?;
+            PrivateKeyDer::try_from(buf).map_err(|e| anyhow!("error parsing key DER: {e}"))?
         } else {
-            return Err(format!(
+            return Err(anyhow::Error::msg(format!(
                 "unsupported private key file format (expected `.pem` or `.der` extension): {}",
                 self.private_key.display()
-            ));
+            )));
         };
 
         let certified_key = CertifiedKey::from_der(cert_chain, key, &default_provider())
-            .map_err(|err| format!("failed to read certificate and keys: {err:?}"))?;
+            .context("failed to read certificate and keys")?;
 
         Ok(Arc::new(SingleCertAndKey::from(certified_key)))
     }
