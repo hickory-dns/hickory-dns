@@ -27,7 +27,7 @@ fn no_soa_insecure() -> Result<(), Error> {
     let resolver = Resolver::new(&network, root_hint)
         .trust_anchor(&root_ns.trust_anchor())
         .start()?;
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let dig_settings = *DigSettings::default().recurse();
 
     let _root_ns = root_ns.start()?;

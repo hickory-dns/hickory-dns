@@ -29,12 +29,12 @@ fn if_cd_bit_is_set_then_respond_with_data_that_fails_authentication() -> Result
     let needle_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
     let needle_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
 
-    let (resolver, _graph) =
+    let (resolver, _graph, network) =
         fixtures::bad_signature_in_leaf_nameserver(&needle_fqdn, needle_ipv4_addr)?;
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let settings = *DigSettings::default()
         .recurse()
@@ -59,12 +59,12 @@ fn if_cd_bit_is_clear_and_data_is_not_authentic_then_respond_with_servfail() -> 
     let needle_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
     let needle_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
 
-    let (resolver, _graph) =
+    let (resolver, _graph, network) =
         fixtures::bad_signature_in_leaf_nameserver(&needle_fqdn, needle_ipv4_addr)?;
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::A, &needle_fqdn)?;

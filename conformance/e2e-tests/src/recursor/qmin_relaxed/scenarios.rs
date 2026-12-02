@@ -213,7 +213,7 @@ impl TestNetwork {
             .custom_config(HICKORY_RECURSOR_QMIN_RELAXED_CONFIG.to_string())
             .start_with_subject(&Implementation::hickory())?;
 
-        let client = Client::new(resolver.network())?;
+        let client = Client::new(&network)?;
 
         let ret = Self {
             _network: network,

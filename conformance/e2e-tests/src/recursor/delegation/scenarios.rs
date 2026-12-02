@@ -61,7 +61,7 @@ fn parent_ns_in_authority_does_not_prevent_resolution() -> Result<(), Error> {
     let resolver =
         Resolver::new(&network, root_hint).start_with_subject(&Implementation::hickory())?;
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let _root_ns = root_ns.start()?;
     let _example_ns = example_ns.start()?;
@@ -150,7 +150,7 @@ fn recursive_delegation() -> Result<(), Error> {
     let resolver =
         Resolver::new(&network, root_hint).start_with_subject(&Implementation::hickory())?;
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let _root_ns = root_ns.start()?;
     let _tld_ns = tld_ns.start()?;
@@ -284,7 +284,7 @@ fn multi_domain_delegation() -> Result<(), Error> {
     let resolver =
         Resolver::new(&network, root_hint).start_with_subject(&Implementation::hickory())?;
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
 
     let _root_ns = root_ns.start()?;
     let _tld_ns = tld_ns.start()?;

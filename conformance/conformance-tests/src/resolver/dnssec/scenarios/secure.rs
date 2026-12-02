@@ -48,7 +48,7 @@ fn can_validate_with_delegation() -> Result<(), Error> {
     let expected_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
     let needle_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
 
-    let (resolver, _nameservers, _trust_anchor) = fixtures::minimally_secure(
+    let (resolver, _nameservers, _trust_anchor, network) = fixtures::minimally_secure(
         needle_fqdn.clone(),
         expected_ipv4_addr,
         SignSettings::default(),
@@ -56,7 +56,7 @@ fn can_validate_with_delegation() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::A, &needle_fqdn)?;
 
@@ -80,7 +80,7 @@ fn also_secure_when_do_is_set() -> Result<(), Error> {
     let expected_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
     let needle_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
 
-    let (resolver, _nameservers, _trust_anchor) = fixtures::minimally_secure(
+    let (resolver, _nameservers, _trust_anchor, network) = fixtures::minimally_secure(
         needle_fqdn.clone(),
         expected_ipv4_addr,
         SignSettings::default(),
@@ -88,7 +88,7 @@ fn also_secure_when_do_is_set() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let settings = *DigSettings::default()
         .recurse()
         .dnssec() // DO = 1
@@ -118,7 +118,7 @@ fn caches_answer() -> Result<(), Error> {
     let expected_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
     let needle_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
 
-    let (resolver, nameservers, _trust_anchor) = fixtures::minimally_secure(
+    let (resolver, nameservers, _trust_anchor, network) = fixtures::minimally_secure(
         needle_fqdn.clone(),
         expected_ipv4_addr,
         SignSettings::default(),
@@ -126,7 +126,7 @@ fn caches_answer() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let settings = *DigSettings::default().recurse().authentic_data().retries(0);
 
     let mut tshark = None;
@@ -264,7 +264,7 @@ fn nxdomain_nsec() -> Result<(), Error> {
     let expected_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
     let needle_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
 
-    let (resolver, _nameservers, _trust_anchor) = fixtures::minimally_secure(
+    let (resolver, _nameservers, _trust_anchor, network) = fixtures::minimally_secure(
         needle_fqdn.clone(),
         expected_ipv4_addr,
         SignSettings::default().nsec(Nsec::_1),
@@ -272,7 +272,7 @@ fn nxdomain_nsec() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(
         settings,
@@ -293,7 +293,7 @@ fn nxdomain_nsec3() -> Result<(), Error> {
     let expected_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
     let needle_fqdn = FQDN::EXAMPLE_SUBDOMAIN;
 
-    let (resolver, _nameservers, _trust_anchor) = fixtures::minimally_secure(
+    let (resolver, _nameservers, _trust_anchor, network) = fixtures::minimally_secure(
         needle_fqdn.clone(),
         expected_ipv4_addr,
         SignSettings::default(),
@@ -301,7 +301,7 @@ fn nxdomain_nsec3() -> Result<(), Error> {
 
     let resolver_addr = resolver.ipv4_addr();
 
-    let client = Client::new(resolver.network())?;
+    let client = Client::new(&network)?;
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(
         settings,
