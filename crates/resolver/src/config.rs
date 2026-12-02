@@ -42,7 +42,7 @@ use tracing::{debug, info};
     feature = "serde",
     any(feature = "__tls", feature = "__quic")
 ))]
-use crate::name_server_pool::NameServerTransportState;
+use crate::name_server_pool::{NameServerTransportState, StatePersistenceError};
 #[cfg(any(feature = "__https", feature = "__h3"))]
 use crate::net::http::DEFAULT_QUERY_PATH;
 use crate::net::xfer::{CONNECT_TIMEOUT, Protocol};
@@ -876,7 +876,9 @@ impl OpportunisticEncryption {
         feature = "serde",
         any(feature = "__tls", feature = "__quic")
     ))]
-    pub(super) fn persisted_state(&self) -> Result<Option<NameServerTransportState>, String> {
+    pub(super) fn persisted_state(
+        &self,
+    ) -> Result<Option<NameServerTransportState>, StatePersistenceError> {
         let OpportunisticEncryption::Enabled {
             config:
                 OpportunisticEncryptionConfig {
@@ -889,12 +891,12 @@ impl OpportunisticEncryption {
         };
 
         let state = match fs::read_to_string(path) {
-            Ok(toml_content) => toml::from_str(&toml_content).map_err(|e| {
-                format!(
-                    "failed to parse opportunistic encryption state TOML file: {file_path}: {e}",
-                    file_path = path.display()
-                )
-            })?,
+            Ok(toml_content) => {
+                toml::from_str(&toml_content).map_err(|source| StatePersistenceError::Parse {
+                    path: path.to_owned(),
+                    source,
+                })?
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 info!(
                     state_file = %path.display(),
@@ -902,11 +904,11 @@ impl OpportunisticEncryption {
                 );
                 NameServerTransportState::default()
             }
-            Err(e) => {
-                return Err(format!(
-                    "failed to read opportunistic encryption state TOML file: {file_path}: {e}",
-                    file_path = path.display()
-                ));
+            Err(source) => {
+                return Err(StatePersistenceError::Read {
+                    path: path.to_owned(),
+                    source,
+                });
             }
         };
 
