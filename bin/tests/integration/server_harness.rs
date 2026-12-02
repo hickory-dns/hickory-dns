@@ -10,7 +10,6 @@ use std::{
     time::*,
 };
 
-use regex::Regex;
 use tracing::{info, warn};
 
 use hickory_net::{NetError, client::ClientHandle, xfer::Protocol};
@@ -143,12 +142,6 @@ impl TestServer {
         let mut found = false;
         let wait_for_start_until = Instant::now() + Duration::from_secs(60);
 
-        // Search strings for the ports used during testing
-        let addr_regex = Regex::new(
-            r"listening for (UDP|TCP|TLS|HTTPS|QUIC|H3|Prometheus metrics) on ((?:(?:0\.0\.0\.0)|(?:127\.0\.0\.1)|(?:\[::\])):\d+)",
-        )
-        .unwrap();
-
         while Instant::now() < wait_for_start_until {
             if let Some(ret_code) = named.try_wait().expect("failed to check status of named") {
                 panic!("named has already exited with code: {ret_code}");
@@ -156,13 +149,7 @@ impl TestServer {
 
             collect_and_print(&mut stdout, &mut output);
 
-            if let Some(addr) = addr_regex.captures(&output) {
-                let proto = addr.get(1).expect("missing protocol").as_str();
-                let socket_addr = addr.get(2).expect("missing socket addr").as_str();
-
-                let socket_addr =
-                    SocketAddr::from_str(socket_addr).expect("could not parse socket_addr");
-
+            if let Some((proto, socket_addr)) = listening(&output) {
                 match proto {
                     "UDP" => ports.put(Protocol::Udp, socket_addr),
                     "TCP" => ports.put(Protocol::Tcp, socket_addr),
@@ -223,6 +210,15 @@ impl Drop for TestServer {
             }
         }
     }
+}
+
+/// Parse the protocol and socket address from a "listening for <proto> on <addr>" log line
+fn listening(line: &str) -> Option<(&str, SocketAddr)> {
+    let (_, rest) = line.split_once("listening for ")?;
+    let (proto, rest) = rest.split_once(" on ")?;
+    let addr = rest.split_whitespace().next()?;
+    let addr = SocketAddr::from_str(addr).expect("could not parse socket_addr");
+    Some((proto, addr))
 }
 
 pub async fn query_message<C: ClientHandle>(
