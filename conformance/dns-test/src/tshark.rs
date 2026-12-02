@@ -604,7 +604,7 @@ mod tests {
     fn nameserver_udp() -> Result<(), Error> {
         let network = &Network::new()?;
         let ns = NameServer::new(&Implementation::Unbound, FQDN::ROOT, network)?.start()?;
-        let tshark = Tshark::new(ns.container())?;
+        let tshark = Tshark::new(&ns.container)?;
         test_nameserver(network, ns, DigSettings::default(), Protocol::Udp, tshark)
     }
 
@@ -614,7 +614,7 @@ mod tests {
         let ns = NameServer::new(&Implementation::Unbound, FQDN::ROOT, network)?.start()?;
         let tshark = Tshark::builder()
             .filters(vec![ProtocolFilter::default().protocol(Protocol::Tcp)])
-            .build(ns.container())?;
+            .build(&ns.container)?;
         let dig_settings = *DigSettings::default().tcp();
         test_nameserver(network, ns, dig_settings, Protocol::Tcp, tshark)
     }
@@ -634,7 +634,7 @@ mod tests {
                     .port(DOT_PORT),
             ])
             .ssl_keylog_file("/tmp/sslkeys.log") // See hickory.Dockerfile
-            .build(ns.container())?;
+            .build(&ns.container)?;
         // NOTE: We have to specify both tcp() and tls() because the default settings will write
         // +notcp otherwise, and that takes priority over the +tls arg!
         let dig_settings = *DigSettings::default().tcp().tls();
@@ -698,7 +698,7 @@ mod tests {
                     .port(DOT_PORT),
             ])
             .ssl_keylog_file("/tmp/sslkeys.log") // See hickory.Dockerfile
-            .build(ns.container())?;
+            .build(&ns.container)?;
 
         let client = Client::new(network)?;
 

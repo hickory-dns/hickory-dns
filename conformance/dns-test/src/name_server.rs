@@ -253,7 +253,7 @@ impl NameServerBuilder {
 }
 
 pub struct NameServer<State> {
-    container: Container,
+    pub container: Container,
     implementation: Implementation,
     state: State,
     zone_file: ZoneFile,
@@ -708,18 +708,6 @@ impl NameServer<Running> {
 }
 
 impl<S> NameServer<S> {
-    pub fn container_id(&self) -> &str {
-        self.container.id()
-    }
-
-    pub fn container_name(&self) -> &str {
-        self.container.name()
-    }
-
-    pub fn container(&self) -> &Container {
-        &self.container
-    }
-
     pub fn ipv4_addr(&self) -> Ipv4Addr {
         self.container.ipv4_addr()
     }
