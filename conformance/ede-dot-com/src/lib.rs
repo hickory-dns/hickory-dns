@@ -711,8 +711,10 @@ fn setup_hermetic_network(subdomain: &str, network: &Network) -> Result<(FQDN, G
     child_dsset.push('\n');
     glues.push('\n');
 
-    parent_ns.cp("/dsset_for_parent.txt", &child_dsset)?;
-    parent_ns.cp("/glues.txt", &glues)?;
+    parent_ns
+        .container
+        .cp("/dsset_for_parent.txt", &child_dsset)?;
+    parent_ns.container.cp("/glues.txt", &glues)?;
     let parent_output = parent_ns.container.output(&[
         "/configure_parent.sh",
         &format!("{}", parent_ns.ipv4_addr()),
