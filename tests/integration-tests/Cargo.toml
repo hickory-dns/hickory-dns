@@ -95,7 +95,7 @@ rustls-pki-types = { workspace = true, optional = true }
 time.workspace = true
 tokio = { workspace = true, features = ["time", "rt"] }
 tracing.workspace = true
-hickory-proto = { workspace = true, features = ["testing", "std"] }
+hickory-proto = { workspace = true, features = ["testing", "std", "thread-rng"] }
 hickory-net = { workspace = true, features = ["tokio"] }
 hickory-resolver = { workspace = true, features = ["tokio"] }
 hickory-server = { workspace = true, features = ["testing", "resolver"] }

@@ -9,7 +9,7 @@ version = "0.1.0"
 dns-test.workspace = true
 futures.workspace = true
 hickory-net = { workspace = true, features = ["dnssec-ring"] }
-hickory-proto = { workspace = true, features = ["dnssec-ring"] }
+hickory-proto = { workspace = true, features = ["dnssec-ring", "thread-rng"] }
 test-support.workspace = true
 time.workspace = true
 tokio.workspace = true

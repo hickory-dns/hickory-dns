@@ -11,7 +11,7 @@ aws-lc-rs.workspace = true
 clap = { workspace = true, features = ["derive", "std"] }
 data-encoding = { workspace = true }
 futures = { workspace = true, default-features = false }
-hickory-proto = { workspace = true, default-features = false, features = ["std"] }
+hickory-proto = { workspace = true, default-features = false, features = ["std", "thread-rng"] }
 hickory-net = { workspace = true, default-features = false, features = ["dnssec-aws-lc-rs", "tokio"] }
 tokio = { workspace = true, features = ["macros", "net", "io-util", "rt-multi-thread"] }
 time = { workspace = true, features = ["formatting", "macros", "parsing"] }

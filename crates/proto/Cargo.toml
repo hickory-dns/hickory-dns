@@ -24,7 +24,6 @@ std = [
     "data-encoding/std",
     "ipnet/std",
     "rand/std",
-    "rand/thread_rng",
     "ring?/std",
     "thiserror/std",
     "tracing/std",
@@ -35,7 +34,11 @@ dnssec-ring = ["dep:ring", "__dnssec"]
 __dnssec = ["dep:bitflags", "dep:rustls-pki-types", "dep:time", "std"]
 testing = ["std"]
 
-default = ["std"]
+default = ["std", "thread-rng"]
+
+# draws random values from `rand`'s thread-local generator unless the application installs
+# its own source with `random::set_random_source`; without it a source must be installed
+thread-rng = ["std", "rand/thread_rng"]
 
 serde = ["dep:serde", "std"]
 

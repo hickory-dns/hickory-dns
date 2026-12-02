@@ -82,7 +82,7 @@ impl Name {
         for (i, b) in self.label_data.iter_mut().enumerate() {
             // Generate fresh random bits on the zeroth and then every 32nd iteration.
             if i % 32 == 0 {
-                rand_bits = rand::random();
+                rand_bits = crate::random();
             }
 
             let flip_case = rand_bits & 1 == 1;

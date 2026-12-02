@@ -14,7 +14,7 @@ publish = false
 [dependencies]
 bytes.workspace = true
 futures-util = { workspace = true, default-features = false, features = ["std", "io"] }
-hickory-proto.workspace = true
+hickory-proto = { workspace = true, features = ["thread-rng"] }
 hickory-net = { workspace = true, features = ["tls-aws-lc-rs", "tokio"] }
 metrics.workspace = true
 metrics-util = { workspace = true, features = ["debugging"] }

@@ -38,7 +38,9 @@ pub mod rr;
 pub mod serialize;
 
 #[cfg(feature = "std")]
-pub(crate) use rand::random;
+pub mod random;
+#[cfg(feature = "std")]
+pub(crate) use random::random;
 
 #[cfg(all(not(feature = "std"), feature = "no-std-rand"))]
 pub(crate) use no_std_rand::random;

@@ -94,7 +94,7 @@ toml.workspace = true
 tower = { workspace = true, features = ["util"], optional = true }
 tower-http = { workspace = true, features = ["compression-gzip"], optional = true }
 hex.workspace = true
-hickory-proto.workspace = true
+hickory-proto = { workspace = true, features = ["thread-rng"] }
 hickory-net.workspace = true
 hickory-resolver = { workspace = true, optional = true }
 hickory-server = { workspace = true, features = ["toml"] }
@@ -114,7 +114,7 @@ sd-notify = { workspace = true, optional = true }
 bytes.workspace = true
 futures-executor = { workspace = true, default-features = false, features = ["std"] }
 regex.workspace = true
-hickory-proto = { workspace = true, features = ["testing", "std"] }
+hickory-proto = { workspace = true, features = ["testing", "std", "thread-rng"] }
 hickory-server = { workspace = true, features = ["testing"]}
 hickory-resolver.workspace = true
 rustls-pki-types.workspace = true

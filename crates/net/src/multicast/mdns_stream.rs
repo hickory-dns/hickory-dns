@@ -383,7 +383,7 @@ impl Future for NextRandomUdpSocket {
                 //
                 //    The dynamic port range defined by IANA consists of the 49152-65535
                 //    range, and is meant for the selection of ephemeral ports.
-                let port = rand::random_range(49152_u16..=u16::MAX);
+                let port = hickory_proto::random::random_range(49152_u16..=u16::MAX);
 
                 // see one_shot usage info: https://tools.ietf.org/html/rfc6762#section-5
                 //  the MDNS_PORT is used to signal to remote processes that this is capable of receiving multicast packets

@@ -132,7 +132,9 @@ impl<P: ConnectionProvider> NameServer<P> {
         Self {
             config,
             connections: AsyncMutex::new(connections),
-            server_srtt: DecayingSrtt::new(Duration::from_micros(rand::random_range(1..32))),
+            server_srtt: DecayingSrtt::new(Duration::from_micros(
+                hickory_proto::random::random_range(1..32),
+            )),
             #[cfg(all(feature = "metrics", any(feature = "__tls", feature = "__quic")))]
             opportunistic_probe_metrics: ProbeMetrics::default(),
             #[cfg(feature = "metrics")]
@@ -698,7 +700,9 @@ impl Default for ConnectionMeta {
         // early.
         Self {
             status: AtomicU8::new(Status::Init.into()),
-            srtt: DecayingSrtt::new(Duration::from_micros(rand::random_range(1..32))),
+            srtt: DecayingSrtt::new(Duration::from_micros(hickory_proto::random::random_range(
+                1..32,
+            ))),
         }
     }
 }

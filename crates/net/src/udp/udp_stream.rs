@@ -219,7 +219,7 @@ impl<P: RuntimeProvider> Future for NextRandomUdpSocket<P> {
                             // As mentioned in Section 2.1, the dynamic ports consist of the range
                             // 49152-65535.  However, ephemeral port selection algorithms should use
                             // the whole range 1024-65535.
-                            let port = rand::random_range(1024..=u16::MAX);
+                            let port = hickory_proto::random::random_range(1024..=u16::MAX);
                             if this.avoid_local_ports.contains(&port) {
                                 // Count this against the total number of attempts to pick a port.
                                 // RFC 6056 Section 3.3.2 notes that this algorithm should find a

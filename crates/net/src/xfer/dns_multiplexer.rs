@@ -21,7 +21,6 @@ use futures_util::{
     future::BoxFuture,
     stream::{Stream, StreamExt},
 };
-use rand::RngExt;
 use tracing::debug;
 
 use super::{
@@ -174,10 +173,8 @@ impl<S: DnsClientStream> DnsMultiplexer<S> {
 
     /// creates random query_id, validates against all active queries
     fn next_random_query_id(&self) -> Result<u16, NetError> {
-        let mut rand = rand::rng();
-
         for _ in 0..100 {
-            let id: u16 = rand.random(); // the range is [0 ... u16::max]
+            let id: u16 = hickory_proto::random::random(); // the range is [0 ... u16::max]
 
             if !self.active_requests.contains_key(&id) {
                 return Ok(id);
