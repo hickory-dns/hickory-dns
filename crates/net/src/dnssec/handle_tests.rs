@@ -337,7 +337,7 @@ impl MockHandleBuilder {
         let queries = QueryLog::default();
         let handle = MockHandle {
             responses: Arc::new(responses),
-            queries: queries.clone(),
+            log: queries.clone(),
         };
 
         let mut anchors = TrustAnchors::empty();
@@ -432,24 +432,38 @@ fn a(name: &Name) -> Record {
     Record::from_rdata(name.clone(), TTL, RData::A(A(Ipv4Addr::new(192, 0, 2, 1))))
 }
 
+/// Log of the requests received by [`MockHandle`].
 #[derive(Clone, Default)]
-struct QueryLog(Arc<Mutex<Vec<Query>>>);
+struct QueryLog {
+    queries: Arc<Mutex<Vec<Query>>>,
+    /// Whether the AD bit was set on each logged request, parallel to `queries`.
+    ad_bits: Arc<Mutex<Vec<bool>>>,
+}
 
 impl QueryLog {
     fn count(&self, name: &Name, record_type: RecordType) -> usize {
-        self.0
+        self.queries
             .lock()
             .unwrap()
             .iter()
             .filter(|query| &query.name == name && query.query_type == record_type)
             .count()
     }
+
+    fn record(&self, query: Query, authentic_data: bool) {
+        self.queries.lock().unwrap().push(query);
+        self.ad_bits.lock().unwrap().push(authentic_data);
+    }
+
+    fn any_ad_bit_set(&self) -> bool {
+        self.ad_bits.lock().unwrap().iter().any(|set| *set)
+    }
 }
 
 #[derive(Clone)]
 struct MockHandle {
     responses: Arc<HashMap<(LowerName, RecordType), Message>>,
-    queries: QueryLog,
+    log: QueryLog,
 }
 
 impl DnsHandle for MockHandle {
@@ -460,7 +474,8 @@ impl DnsHandle for MockHandle {
         request: DnsRequest,
     ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
         let query = request.queries[0].clone();
-        self.queries.0.lock().unwrap().push(query.clone());
+        self.log
+            .record(query.clone(), request.metadata.authentic_data);
 
         let key = (LowerName::from(&query.name), query.query_type);
         let Some(message) = self.responses.get(&key) else {
