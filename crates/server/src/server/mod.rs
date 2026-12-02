@@ -17,8 +17,8 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures_util::{StreamExt, future::poll_fn};
-use hickory_net::runtime::{Accepted, DnsTcpListener, DnsTcpStream, DnsUdpSocket};
+use futures_util::future::poll_fn;
+use hickory_net::runtime::{Accepted, DnsTcpListener, DnsUdpSocket};
 use hickory_proto::{
     op::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
     rr::rdata::opt::NSIDPayload,
@@ -26,13 +26,8 @@ use hickory_proto::{
 use ipnet::IpNet;
 #[cfg(feature = "__tls")]
 use rustls::{ServerConfig, server::ResolvesServerCert};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::task::JoinSet;
-#[cfg(any(
-    feature = "__tls",
-    feature = "__quic",
-    feature = "__https",
-    feature = "__h3"
-))]
 use tokio::time::{error::Elapsed, timeout};
 #[cfg(feature = "__tls")]
 use tokio_rustls::TlsAcceptor;
@@ -42,20 +37,18 @@ use tracing::{debug, info, warn};
 #[cfg(feature = "metrics")]
 use crate::metrics::ResponseHandlerMetrics;
 #[cfg(feature = "__tls")]
-use crate::net::{
-    runtime::iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
-    tls::default_provider,
-};
+use crate::net::tls::default_provider;
 use crate::{
     access::AccessControl,
     net::{
-        BufDnsStreamHandle, DnsStreamHandle, NetError, runtime::TokioTime, tcp::TcpStream,
+        NetError,
+        runtime::{TokioTime, iocompat::AsyncIoStdAsTokio},
         xfer::Protocol,
     },
     proto::{
         op::{
             Header, LowerQuery, MessageRequest, MessageType, Metadata, OpCode, Queries,
-            ResponseCode, SerialMessage,
+            ResponseCode,
         },
         serialize::binary::{BinDecodable, BinDecoder},
     },
@@ -336,7 +329,14 @@ impl<L: DnsTcpListener> SealedTransport for Tcp<L> {
             let cx = cx.clone();
             inner_join_set.spawn(async move {
                 debug!(%src_addr, "accepted TCP request");
-                handle_stream(connection, src_addr, Protocol::Tcp, stream_timeout, &cx).await;
+                handle_stream(
+                    AsyncIoStdAsTokio(connection),
+                    src_addr,
+                    Protocol::Tcp,
+                    stream_timeout,
+                    &cx,
+                )
+                .await;
             });
 
             reap_tasks(&mut inner_join_set);
@@ -458,7 +458,7 @@ impl<L: DnsTcpListener> SealedTransport for Tls<L> {
                 };
 
                 let tls_stream = match tls_stream {
-                    Ok(tls_stream) => AsyncIoTokioAsStd(tls_stream),
+                    Ok(tls_stream) => tls_stream,
                     Err(error) => {
                         debug!(%src_addr, %error, "tls handshake error");
                         return;
@@ -498,30 +498,89 @@ impl<L: DnsTcpListener + fmt::Debug> fmt::Debug for Tls<L> {
 }
 
 /// Serves the requests on a TCP or TLS connection one at a time, until the peer closes it.
+///
+/// Each request and each response must be transferred within `stream_timeout`, including
+/// the time spent waiting for the next request to start; otherwise the connection is closed.
 async fn handle_stream(
-    stream: impl DnsTcpStream,
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
     src_addr: SocketAddr,
     protocol: Protocol,
     stream_timeout: Option<Duration>,
     cx: &ServerContext<impl RequestHandler>,
 ) {
-    let (buf_stream, stream_handle) = TcpStream::from_stream(stream, src_addr);
-    let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
-
-    while let Some(message) = timeout_stream.next().await {
-        let message = match message {
-            Ok(message) => message,
-            Err(error) => {
-                debug!(%src_addr, %error, "error in {protocol} request stream");
-                // we're going to bail on this connection...
+    loop {
+        let message = match optional_timeout(stream_timeout, read_message(&mut stream)).await {
+            Ok(Ok(Some(message))) => message,
+            Ok(Ok(None)) => return,
+            Ok(Err(error)) => {
+                debug!(%src_addr, %error, "error reading {protocol} request");
+                return;
+            }
+            Err(_) => {
+                debug!(%src_addr, "timeout reading {protocol} request");
                 return;
             }
         };
 
         // we don't spawn here to limit clients from getting too many resources
-        cx.handle_raw_request(message, protocol, stream_handle.clone())
-            .await;
+        let Some((info, reporter)) = cx.handle_request(message, src_addr, protocol).await else {
+            continue;
+        };
+
+        match optional_timeout(stream_timeout, write_message(&mut stream, &info.bytes)).await {
+            Ok(Ok(())) => reporter.report(&info.header),
+            Ok(Err(error)) => {
+                warn!(%src_addr, %error, "failed to send {protocol} response");
+                return;
+            }
+            Err(_) => {
+                debug!(%src_addr, "timeout sending {protocol} response");
+                return;
+            }
+        }
     }
+}
+
+/// Reads a length-prefixed DNS message from a TCP or TLS stream.
+///
+/// Returns `None` if the peer closed the stream before a new message started.
+async fn read_message(stream: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Bytes>> {
+    let len = match stream.read_u16().await {
+        Ok(len) => len,
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(error) => return Err(error),
+    };
+
+    // Grow the buffer as bytes arrive, rather than allocating the announced length up front.
+    let mut buf = Vec::new();
+    stream.take(u64::from(len)).read_to_end(&mut buf).await?;
+    if buf.len() < usize::from(len) {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "closed while reading message",
+        ));
+    }
+
+    Ok(Some(Bytes::from(buf)))
+}
+
+/// Writes a DNS message to a TCP or TLS stream, prefixed with its length.
+async fn write_message(stream: &mut (impl AsyncWrite + Unpin), message: &[u8]) -> io::Result<()> {
+    let Ok(len) = u16::try_from(message.len()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "message of {} bytes does not fit the 16-bit TCP length prefix",
+                message.len()
+            ),
+        ));
+    };
+
+    let mut buf = Vec::with_capacity(2 + message.len());
+    buf.extend_from_slice(&len.to_be_bytes());
+    buf.extend_from_slice(message);
+    stream.write_all(&buf).await?;
+    stream.flush().await
 }
 
 impl<T: SealedTransport> Transport for T {}
@@ -632,26 +691,6 @@ impl<T> ServerContext<T> {
 }
 
 impl<T: RequestHandler> ServerContext<T> {
-    async fn handle_raw_request(
-        &self,
-        message: SerialMessage,
-        protocol: Protocol,
-        mut stream_handle: BufDnsStreamHandle,
-    ) {
-        let (message, src_addr) = message.into_parts();
-        let Some((info, reporter)) = self
-            .handle_request(Bytes::from(message), src_addr, protocol)
-            .await
-        else {
-            return;
-        };
-
-        match stream_handle.send(SerialMessage::new(info.bytes, src_addr)) {
-            Ok(()) => reporter.report(&info.header),
-            Err(error) => warn!(%error, "failed to send response"),
-        }
-    }
-
     /// Decodes and handles a request
     async fn handle_request(
         &self,
@@ -952,12 +991,6 @@ fn is_unrecoverable_socket_error(err: &io::Error) -> bool {
 }
 
 /// Optionally applies a timeout to a future.
-#[cfg(any(
-    feature = "__tls",
-    feature = "__quic",
-    feature = "__https",
-    feature = "__h3"
-))]
 async fn optional_timeout<T>(
     timeout_opt: Option<Duration>,
     future: impl Future<Output = T>,
