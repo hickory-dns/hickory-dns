@@ -27,7 +27,6 @@ use crate::proto::ProtoError;
 #[cfg(feature = "__dnssec")]
 use crate::proto::dnssec::Proof;
 use crate::proto::op::{DnsResponse, Query, ResponseCode};
-use crate::proto::rr::RData;
 use crate::proto::rr::{DNSClass, Name, Record, RecordType, rdata::SOA};
 use crate::proto::serialize::binary::DecodeError;
 
@@ -566,41 +565,14 @@ impl DnsError {
             return Ok(response);
         }
 
-        // Collect any referral nameservers and associated glue records
-        let mut referral_name_servers = vec![];
-        for ns in response
-            .authorities
-            .iter()
-            .filter(|ns| ns.record_type() == RecordType::NS)
-        {
-            let glue = response
-                .additionals
-                .iter()
-                .filter_map(|record| {
-                    if let RData::NS(ns_data) = &ns.data {
-                        if record.name == **ns_data
-                            && matches!(&record.data, RData::A(_) | RData::AAAA(_))
-                        {
-                            return Some(Record::to_owned(record));
-                        }
-                    }
-
-                    None
-                })
-                .collect::<Vec<Record>>();
-            referral_name_servers.push(ForwardNSData {
-                ns: Record::to_owned(ns),
-                glue: glue.into(),
-            })
-        }
-
         Err(Self::NoRecordsFound(NoRecords {
             soa: response.soa().as_ref().map(|soa| Box::new(soa.to_owned())),
-            ns: (!referral_name_servers.is_empty()).then(|| Arc::from(referral_name_servers)),
             negative_ttl: response.negative_ttl(),
             answers: (!response.answers.is_empty()).then(|| Arc::from(response.answers.to_owned())),
             authorities: (!response.authorities.is_empty())
                 .then(|| Arc::from(response.authorities.to_owned())),
+            additionals: (!response.additionals.is_empty())
+                .then(|| Arc::from(response.additionals.to_owned())),
             query: Box::new(
                 response
                     .into_message()
@@ -654,9 +626,6 @@ pub struct NoRecords {
     pub query: Box<Query>,
     /// If an SOA is present, then this is an authoritative response or a referral to another nameserver, see the negative_type field.
     pub soa: Option<Box<Record<SOA>>>,
-    /// Nameservers may be present in addition to or in lieu of an SOA for a referral
-    /// The tuple struct layout is vec[(Nameserver, [vec of glue records])]
-    pub ns: Option<Arc<[ForwardNSData]>>,
     /// negative ttl, as determined from DnsResponse::negative_ttl
     ///  this will only be present if the SOA was also present.
     pub negative_ttl: Option<u32>,
@@ -665,8 +634,10 @@ pub struct NoRecords {
     pub response_code: ResponseCode,
     /// Answer section records from the response. These may be necessary for a CNAME chain.
     pub answers: Option<Arc<[Record]>>,
-    /// Authority records from the query. These are important to preserve for DNSSEC validation.
+    /// Authority records from the response. These are important to preserve for DNSSEC validation.
     pub authorities: Option<Arc<[Record]>>,
+    /// Additional records from the response. These may be needed for a referral.
+    pub additionals: Option<Arc<[Record]>>,
 }
 
 impl NoRecords {
@@ -675,23 +646,13 @@ impl NoRecords {
         Self {
             query: query.into(),
             soa: None,
-            ns: None,
             negative_ttl: None,
             response_code,
             answers: None,
             authorities: None,
+            additionals: None,
         }
     }
-}
-
-/// Data needed to process a NS-record-based referral.
-#[allow(clippy::exhaustive_structs)]
-#[derive(Clone, Debug)]
-pub struct ForwardNSData {
-    /// The referant NS record
-    pub ns: Record,
-    /// Any glue records associated with the referant NS record.
-    pub glue: Arc<[Record]>,
 }
 
 #[cfg(test)]
