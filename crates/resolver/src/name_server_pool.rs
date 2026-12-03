@@ -167,38 +167,34 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
 
             let key = Arc::new(CacheKey::from_request(&request));
 
-            let (lookup, is_creator) = {
+            let (lookup, _cleanup) = {
                 let mut active = active_requests.lock();
                 if let Some(existing) = active.get(&key) {
                     debug!(%query, "query currently in progress - returning shared lookup");
-                    (existing.clone(), false)
+                    (existing.clone(), None)
                 } else {
                     debug!(%query, "creating new shared lookup");
 
+                    let cleanup = Arc::new(ActiveRequestCleanup {
+                        active_requests: active_requests.clone(),
+                        key: Mutex::new(Some(key.clone())),
+                    });
+                    let finished = Arc::downgrade(&cleanup);
                     let lookup = async move {
-                        match state.try_send(request).await {
-                            Ok(response) => Some(Ok(response)),
-                            Err(e) => Some(Err(e)),
+                        let result = state.try_send(request).await;
+                        if let Some(cleanup) = finished.upgrade() {
+                            cleanup.remove();
                         }
+                        Some(result)
                     }
                     .boxed()
                     .shared();
 
                     let shared_lookup = SharedLookup(lookup);
-                    active.insert(key.clone(), shared_lookup.clone());
-                    (shared_lookup, true)
+                    active.insert(key, shared_lookup.clone());
+                    (shared_lookup, Some(cleanup))
                 }
             };
-
-            // Only the creator removes the key so that the entry is not
-            // removed prematurely by a waiter task.  Using a guard ensures
-            // the entry is removed even if `lookup.await` panics, which
-            // would otherwise leave a poisoned `SharedLookup` in the map and
-            // cause every subsequent request for the same key to also panic.
-            let _cleanup = is_creator.then(|| ActiveRequestCleanup {
-                active_requests: active_requests.clone(),
-                key: key.clone(),
-            });
 
             let response = lookup.await;
             let mut response = response?;
@@ -1008,20 +1004,32 @@ mod opportunistic_encryption_persistence {
     }
 }
 
-/// RAII guard that removes a deduplication key from `active_requests` when dropped.
+/// Removes a deduplication key from `active_requests` exactly once.
 ///
-/// This is created only by the "creator" task (the one that inserted the key).
-/// Using `Drop` guarantees the entry is removed even if the inner future panics,
-/// preventing a poisoned [`SharedLookup`] from remaining in the map and causing
-/// every subsequent request for the same key to also panic.
+/// The creator task (the one that inserted the key) holds the only strong
+/// reference, and the shared lookup holds a weak one. The lookup removes the
+/// key as soon as it finishes, before any task sees the result, so a finished
+/// lookup is never handed out again. Dropping the creator's reference removes
+/// the key if the lookup has not, which covers cancellation and a panic in the
+/// inner future (that would otherwise leave a poisoned [`SharedLookup`] in the
+/// map). Taking the key out of the `Option` ensures that a later lookup
+/// inserted under the same key is never removed by mistake.
 struct ActiveRequestCleanup {
     active_requests: Arc<Mutex<HashMap<Arc<CacheKey>, SharedLookup>>>,
-    key: Arc<CacheKey>,
+    key: Mutex<Option<Arc<CacheKey>>>,
+}
+
+impl ActiveRequestCleanup {
+    fn remove(&self) {
+        if let Some(key) = self.key.lock().take() {
+            self.active_requests.lock().remove(&key);
+        }
+    }
 }
 
 impl Drop for ActiveRequestCleanup {
     fn drop(&mut self) {
-        self.active_requests.lock().remove(&self.key);
+        self.remove();
     }
 }
 
@@ -2654,5 +2662,63 @@ mod tests {
             total_queries <= 3,
             "total queries across all servers should be bounded, got {total_queries}"
         );
+    }
+
+    /// A waiter that drives a shared lookup to completion must find the key
+    /// gone, even while the creator task has not run again. Otherwise every
+    /// retry is handed the finished lookup and spins without yielding. The
+    /// stale creator must also not remove a newer lookup for the same key.
+    #[tokio::test]
+    async fn test_finished_shared_lookup_is_not_reused() {
+        subscribe();
+
+        let server_v4 = Ipv4Addr::new(10, 0, 0, 1);
+        let server_ip = IpAddr::from(server_v4);
+        let query_name = Name::from_str("example.com.").unwrap();
+        let handler = MockNetworkHandler::new(vec![
+            MockResponse::new(server_v4, &query_name, RecordType::A).a(&query_name, server_v4),
+        ]);
+        let provider = MockProvider::new(handler);
+
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            ..ResolverOpts::default()
+        };
+        let pool = NameServerPool::from_nameservers(
+            vec![Arc::new(NameServer::new(
+                [].into_iter(),
+                NameServerConfig::udp(server_ip),
+                &opts,
+                provider,
+            ))],
+            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+        );
+
+        let query = Query::new(query_name, RecordType::A);
+        let mut creator = Box::pin(pool.lookup(query.clone(), DnsRequestOptions::default()));
+        assert!(futures_util::poll!(creator.as_mut()).is_pending());
+        assert_eq!(pool.active_requests.lock().len(), 1);
+
+        let response = pool
+            .lookup(query.clone(), DnsRequestOptions::default())
+            .await;
+        assert!(response.is_ok(), "lookup failed: {response:?}");
+
+        assert!(
+            pool.active_requests.lock().is_empty(),
+            "finished shared lookup left in active_requests"
+        );
+
+        let mut next = Box::pin(pool.lookup(query, DnsRequestOptions::default()));
+        assert!(futures_util::poll!(next.as_mut()).is_pending());
+        drop(creator);
+        assert_eq!(
+            pool.active_requests.lock().len(),
+            1,
+            "finished creator removed a newer shared lookup"
+        );
+        drop(next);
+        assert!(pool.active_requests.lock().is_empty());
     }
 }
