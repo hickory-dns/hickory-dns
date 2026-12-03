@@ -493,6 +493,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "flaky test against internet server"]
     async fn test_h3_cloudflare() {
         subscribe();
 
