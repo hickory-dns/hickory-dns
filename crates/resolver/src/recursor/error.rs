@@ -47,16 +47,6 @@ pub enum RecursorError {
     #[error("negative response")]
     Negative(AuthorityData),
 
-    /// Upstream DNS authority returned a referral to another set of nameservers in the form of
-    /// additional NS records.
-    #[error("forward NS Response")]
-    ForwardNS {
-        /// Authorities section of the referral response.
-        authorities: Option<Arc<[Record]>>,
-        /// Additionals section of the referral response.
-        additionals: Option<Arc<[Record]>>,
-    },
-
     /// An error got returned from IO
     #[error("io error: {0}")]
     Io(#[from] io::Error),
@@ -144,26 +134,14 @@ impl From<NetError> for RecursorError {
         // An NXDOMAIN answer denies the whole subtree below the queried name (RFC 8020), so NS
         // records in its authority section are not a referral to follow.
         let nx_domain = matches!(no_records.response_code, ResponseCode::NXDomain);
-        let any_ns = no_records.authorities.as_ref().is_some_and(|authorities| {
-            authorities
-                .iter()
-                .any(|record| record.record_type() == RecordType::NS)
-        });
-        if any_ns && !nx_domain {
-            Self::ForwardNS {
-                authorities: no_records.authorities,
-                additionals: no_records.additionals,
-            }
-        } else {
-            Self::Negative(AuthorityData {
-                query: no_records.query,
-                soa: no_records.soa,
-                no_records_found: true,
-                nx_domain,
-                answers: None,
-                authorities: no_records.authorities,
-            })
-        }
+        Self::Negative(AuthorityData {
+            query: no_records.query,
+            soa: no_records.soa,
+            no_records_found: true,
+            nx_domain,
+            answers: None,
+            authorities: no_records.authorities,
+        })
     }
 }
 
@@ -211,13 +189,6 @@ impl Clone for RecursorError {
             },
             Message(msg) => Message(msg.clone()),
             Negative(ns) => Negative(ns.clone()),
-            ForwardNS {
-                authorities,
-                additionals,
-            } => ForwardNS {
-                authorities: authorities.clone(),
-                additionals: additionals.clone(),
-            },
             Io(io) => Io(io::Error::from(io.kind())),
             Net(net) => Net(net.clone()),
             Timeout => Self::Timeout,
