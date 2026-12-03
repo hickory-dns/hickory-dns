@@ -167,38 +167,34 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
 
             let key = Arc::new(CacheKey::from_request(&request));
 
-            let (lookup, is_creator) = {
+            let (lookup, _cleanup) = {
                 let mut active = active_requests.lock();
                 if let Some(existing) = active.get(&key) {
                     debug!(%query, "query currently in progress - returning shared lookup");
-                    (existing.clone(), false)
+                    (existing.clone(), None)
                 } else {
                     debug!(%query, "creating new shared lookup");
 
+                    let cleanup = Arc::new(ActiveRequestCleanup {
+                        active_requests: active_requests.clone(),
+                        key: Mutex::new(Some(key.clone())),
+                    });
+                    let finished = Arc::downgrade(&cleanup);
                     let lookup = async move {
-                        match state.try_send(request).await {
-                            Ok(response) => Some(Ok(response)),
-                            Err(e) => Some(Err(e)),
+                        let result = state.try_send(request).await;
+                        if let Some(cleanup) = finished.upgrade() {
+                            cleanup.remove();
                         }
+                        Some(result)
                     }
                     .boxed()
                     .shared();
 
                     let shared_lookup = SharedLookup(lookup);
-                    active.insert(key.clone(), shared_lookup.clone());
-                    (shared_lookup, true)
+                    active.insert(key, shared_lookup.clone());
+                    (shared_lookup, Some(cleanup))
                 }
             };
-
-            // Only the creator removes the key so that the entry is not
-            // removed prematurely by a waiter task.  Using a guard ensures
-            // the entry is removed even if `lookup.await` panics, which
-            // would otherwise leave a poisoned `SharedLookup` in the map and
-            // cause every subsequent request for the same key to also panic.
-            let _cleanup = is_creator.then(|| ActiveRequestCleanup {
-                active_requests: active_requests.clone(),
-                key: key.clone(),
-            });
 
             let response = lookup.await;
             let response = response?;
@@ -1044,20 +1040,32 @@ mod opportunistic_encryption_persistence {
     }
 }
 
-/// RAII guard that removes a deduplication key from `active_requests` when dropped.
+/// Removes a deduplication key from `active_requests` exactly once.
 ///
-/// This is created only by the "creator" task (the one that inserted the key).
-/// Using `Drop` guarantees the entry is removed even if the inner future panics,
-/// preventing a poisoned [`SharedLookup`] from remaining in the map and causing
-/// every subsequent request for the same key to also panic.
+/// The creator task (the one that inserted the key) holds the only strong
+/// reference, and the shared lookup holds a weak one. The lookup removes the
+/// key as soon as it finishes, before any task sees the result, so a finished
+/// lookup is not reused with subsequent requests. Dropping the creator's reference removes
+/// the key if the lookup has not finished, which covers cancellation and a panic in the
+/// inner future (that would otherwise leave a poisoned [`SharedLookup`] in the
+/// map). Taking the key out of the `Option` ensures that a later lookup
+/// inserted under the same key is never removed by mistake.
 struct ActiveRequestCleanup {
     active_requests: Arc<Mutex<HashMap<Arc<CacheKey>, SharedLookup>>>,
-    key: Arc<CacheKey>,
+    key: Mutex<Option<Arc<CacheKey>>>,
+}
+
+impl ActiveRequestCleanup {
+    fn remove(&self) {
+        if let Some(key) = self.key.lock().take() {
+            self.active_requests.lock().remove(&key);
+        }
+    }
 }
 
 impl Drop for ActiveRequestCleanup {
     fn drop(&mut self) {
-        self.active_requests.lock().remove(&self.key);
+        self.remove();
     }
 }
 
@@ -1137,8 +1145,8 @@ mod tests {
     };
     use crate::connection_provider::ConnectionProvider;
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
-    use crate::net::xfer::{DnsHandle, Protocol};
-    use crate::proto::op::{DnsRequestOptions, Query};
+    use crate::net::xfer::{DnsHandle, Protocol, RetryDnsHandle};
+    use crate::proto::op::{DnsRequestOptions, Message, Query};
     use crate::proto::rr::{DNSClass, Name, RecordType};
 
     /// Servers sharing a TLS server name are pushed apart so the parallel
@@ -2690,5 +2698,195 @@ mod tests {
             total_queries <= 3,
             "total queries across all servers should be bounded, got {total_queries}"
         );
+    }
+
+    /// When two tasks make the same query and get deduplicated into a SharedLookup, and the second
+    /// task finishes the lookup, the `active_requests` entry should be deleted immediately.
+    /// Otherwise, a retry from that second task would get the same result without actually
+    /// retrying, which could turn into an infinite loop. Additionally, when the first task wakes up
+    /// again, it shouldn't remove a newer `active_requests` entry under the same key.
+    #[tokio::test]
+    async fn test_finished_shared_lookup_is_not_reused() {
+        subscribe();
+
+        let server_v4 = Ipv4Addr::new(10, 0, 0, 1);
+        let server_ip = IpAddr::from(server_v4);
+        let query_name = Name::from_str("example.com.").unwrap();
+        let handler = MockNetworkHandler::new(vec![
+            MockResponse::new(server_v4, &query_name, RecordType::A).a(&query_name, server_v4),
+        ]);
+        let provider = MockProvider::new(handler);
+
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            ..ResolverOpts::default()
+        };
+        let pool = NameServerPool::from_nameservers(
+            vec![Arc::new(NameServer::new(
+                [].into_iter(),
+                NameServerConfig::udp(server_ip),
+                &opts,
+                provider,
+            ))],
+            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+        );
+
+        let query = Query::new(query_name, RecordType::A);
+        let mut creator = Box::pin(pool.lookup(query.clone(), DnsRequestOptions::default()));
+        assert!(futures_util::poll!(creator.as_mut()).is_pending());
+        assert_eq!(pool.active_requests.lock().len(), 1);
+
+        let response = pool
+            .lookup(query.clone(), DnsRequestOptions::default())
+            .await;
+        assert!(response.is_ok(), "lookup failed: {response:?}");
+
+        assert!(
+            pool.active_requests.lock().is_empty(),
+            "finished shared lookup left in active_requests"
+        );
+
+        let mut next = Box::pin(pool.lookup(query, DnsRequestOptions::default()));
+        assert!(futures_util::poll!(next.as_mut()).is_pending());
+        drop(creator);
+        assert_eq!(
+            pool.active_requests.lock().len(),
+            1,
+            "finished creator removed a newer shared lookup"
+        );
+        drop(next);
+        assert!(pool.active_requests.lock().is_empty());
+    }
+
+    /// A burst of identical queries against a server that answers `Busy` must not spin in
+    /// `RetryDnsHandle`: once a waiter finishes the shared lookup, a resend has to start a new
+    /// lookup that backs off, rather than receive the finished `Busy` result again.
+    #[tokio::test(start_paused = true)]
+    async fn test_busy_shared_lookup_retry_does_not_spin() {
+        subscribe();
+
+        let server_ip = IpAddr::from([10, 0, 0, 1]);
+        let provider = BusyProvider {
+            inner: MockProvider::new(MockNetworkHandler::new(Vec::new())),
+            busy_sends: 7,
+            sends: Arc::new(AtomicUsize::new(0)),
+        };
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            ..ResolverOpts::default()
+        };
+        let pool = NameServerPool::from_nameservers(
+            vec![Arc::new(NameServer::new(
+                [].into_iter(),
+                NameServerConfig::tcp(server_ip),
+                &opts,
+                provider.clone(),
+            ))],
+            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+        );
+
+        let query = Query::new(Name::from_str("example.com.").unwrap(), RecordType::A);
+        let mut creator = Box::pin(pool.lookup(query.clone(), DnsRequestOptions::default()));
+        assert!(futures_util::poll!(creator.as_mut()).is_pending());
+
+        let resends = Arc::new(AtomicUsize::new(0));
+        let waiter = RetryDnsHandle::new(
+            SpinGuard {
+                pool: pool.clone(),
+                resends: resends.clone(),
+            },
+            2,
+        );
+        let response = waiter.lookup(query, DnsRequestOptions::default()).await;
+        assert!(response.is_ok(), "lookup failed: {response:?}");
+        assert_eq!(resends.load(Ordering::SeqCst), 2);
+        assert_eq!(provider.sends.load(Ordering::SeqCst), 8);
+
+        drop(creator);
+        assert!(pool.active_requests.lock().is_empty());
+    }
+
+    #[derive(Clone)]
+    struct SpinGuard {
+        pool: NameServerPool<BusyProvider>,
+        resends: Arc<AtomicUsize>,
+    }
+
+    impl DnsHandle for SpinGuard {
+        type Runtime = MockProvider;
+
+        fn send(
+            &self,
+            request: DnsRequest,
+        ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
+            let sends = self.resends.fetch_add(1, Ordering::SeqCst) + 1;
+            assert!(
+                sends <= 16,
+                "RetryDnsHandle is spinning on a finished lookup"
+            );
+            self.pool.send(request)
+        }
+    }
+
+    #[derive(Clone)]
+    struct BusyProvider {
+        inner: MockProvider,
+        busy_sends: usize,
+        sends: Arc<AtomicUsize>,
+    }
+
+    impl ConnectionProvider for BusyProvider {
+        type Conn = BusyConnection;
+        type FutureConn = future::Ready<Result<Self::Conn, NetError>>;
+        type RuntimeProvider = MockProvider;
+
+        fn new_connection(
+            &self,
+            _ip: IpAddr,
+            _config: &ConnectionConfig,
+            _cx: &PoolContext,
+        ) -> Result<Self::FutureConn, NetError> {
+            Ok(future::ready(Ok(BusyConnection {
+                busy_sends: self.busy_sends,
+                sends: self.sends.clone(),
+            })))
+        }
+
+        fn runtime_provider(&self) -> &Self::RuntimeProvider {
+            &self.inner
+        }
+    }
+
+    #[derive(Clone)]
+    struct BusyConnection {
+        busy_sends: usize,
+        sends: Arc<AtomicUsize>,
+    }
+
+    impl DnsHandle for BusyConnection {
+        type Runtime = MockProvider;
+
+        fn send(
+            &self,
+            request: DnsRequest,
+        ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
+            let busy = self.sends.fetch_add(1, Ordering::SeqCst) < self.busy_sends;
+            future::ready(if busy {
+                Err(NetError::Busy)
+            } else {
+                let mut response = Message::response(request.id, request.op_code);
+                response.add_queries(request.queries.clone());
+                if let Some(query) = request.queries.first() {
+                    response.add_answer(Record::from_rdata(
+                        query.name.clone(),
+                        0,
+                        RData::A(A::new(10, 0, 0, 1)),
+                    ));
+                }
+                DnsResponse::from_message(response).map_err(Into::into)
+            })
+        }
     }
 }
