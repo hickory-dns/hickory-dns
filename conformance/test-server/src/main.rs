@@ -267,7 +267,7 @@ impl TcpServer {
         loop {
             let (stream, peer) = self.tcp.accept().await?;
             tokio::spawn(async move {
-                let (mut stream, _) = TcpStream::from_stream(AsyncIoTokioAsStd(stream), peer);
+                let mut stream = TcpStream::new(AsyncIoTokioAsStd(stream), peer);
 
                 while let Some(Ok(msg)) = stream.next().await {
                     println!(

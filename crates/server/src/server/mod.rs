@@ -565,7 +565,7 @@ async fn stream_handler(
     response_timeout: Option<Duration>,
     cx: &ServerContext<impl RequestHandler>,
 ) {
-    let (mut stream, _) = TcpStream::from_stream(stream, src_addr);
+    let mut stream = TcpStream::new(stream, src_addr);
 
     loop {
         match optional_timeout(idle_timeout, stream.wait()).await {
