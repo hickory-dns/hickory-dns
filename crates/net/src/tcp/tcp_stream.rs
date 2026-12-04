@@ -317,6 +317,98 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
     }
 }
 
+#[expect(dead_code)]
+mod buffer {
+    use core::ops::Deref;
+    use core::pin::Pin;
+    use core::task::{Context, Poll, ready};
+    use std::io;
+
+    use futures_io::AsyncRead;
+
+    /// Contiguous byte buffer with a read cursor that compacts before growing.
+    #[derive(Default)]
+    pub(super) struct Buffer {
+        buf: Vec<u8>,
+        start: usize,
+        end: usize,
+    }
+
+    impl Buffer {
+        /// Reads bytes from `reader` into the buffer's spare capacity, growing by at least
+        /// `chunk` bytes first when full.
+        pub(super) fn poll_fill(
+            &mut self,
+            cx: &mut Context<'_>,
+            reader: &mut (impl AsyncRead + Unpin),
+            chunk: usize,
+        ) -> Poll<io::Result<usize>> {
+            assert!(chunk > 0);
+            if self.end == self.buf.len() {
+                self.reserve(chunk);
+                self.buf.resize(self.buf.capacity(), 0);
+            }
+            let n = ready!(Pin::new(reader).poll_read(cx, &mut self.buf[self.end..]))?;
+            self.end += n;
+            Poll::Ready(Ok(n))
+        }
+
+        pub(super) fn extend_from_slice(&mut self, bytes: &[u8]) {
+            self.reserve(bytes.len());
+            let tail = self.buf.len() - self.end;
+            let copy = bytes.len().min(tail);
+            self.buf[self.end..self.end + copy].copy_from_slice(&bytes[..copy]);
+            self.buf.extend_from_slice(&bytes[copy..]);
+            self.end += bytes.len();
+        }
+
+        pub(super) fn reserve(&mut self, additional: usize) {
+            if self.buf.capacity() - self.end >= additional {
+                return;
+            }
+            if self.start > 0 {
+                self.buf.copy_within(self.start..self.end, 0);
+                self.end -= self.start;
+                self.start = 0;
+            }
+            if self.buf.capacity() - self.end < additional {
+                // `Vec::reserve` reserves beyond `self.buf.len()`, not `self.end`.
+                self.buf.reserve(additional - (self.buf.len() - self.end));
+            }
+        }
+
+        pub(super) fn read(&mut self, n: usize) -> &[u8] {
+            let start = self.start;
+            self.advance(n);
+            &self.buf[start..start + n]
+        }
+
+        pub(super) fn advance(&mut self, n: usize) {
+            assert!(n <= self.len());
+            self.start += n;
+            if self.start == self.end {
+                self.start = 0;
+                self.end = 0;
+            }
+        }
+
+        /// Drops the backing allocation if the buffer is empty and larger than `threshold`.
+        pub(super) fn trim(&mut self, threshold: usize) {
+            if self.is_empty() && self.buf.capacity() > threshold {
+                *self = Self::default();
+            }
+        }
+    }
+
+    impl Deref for Buffer {
+        type Target = [u8];
+
+        fn deref(&self) -> &[u8] {
+            &self.buf[self.start..self.end]
+        }
+    }
+}
+
 #[cfg(test)]
 #[cfg(feature = "tokio")]
 mod tests {
