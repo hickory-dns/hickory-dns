@@ -16,6 +16,8 @@ use std::borrow::Cow;
 use std::io;
 use std::sync::Arc;
 
+#[cfg(feature = "__dnssec")]
+use hickory_proto::op::Message;
 #[cfg(any(feature = "__https", feature = "__h3"))]
 use http::StatusCode;
 #[cfg(any(feature = "__https", feature = "__h3"))]
@@ -507,7 +509,7 @@ pub enum DnsError {
         /// Query for which the NSEC was returned
         query: Box<Query>,
         /// Response for which the NSEC was returned
-        response: Box<DnsResponse>,
+        response: Box<Message>,
         /// DNSSEC proof of the record
         proof: Proof,
     },

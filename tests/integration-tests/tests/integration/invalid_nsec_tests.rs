@@ -297,7 +297,7 @@ async fn test_exclude_nsec(
     dnskey_response: &DnsResponse,
     nsec_owner_name: Name,
 ) {
-    let mut modified_response = original_response.clone();
+    let mut modified_response = original_response.clone().into_message();
     modified_response.authorities.retain(|record| {
         record.name != nsec_owner_name || record.record_type() != RecordType::NSEC
     });
@@ -313,7 +313,7 @@ async fn test_exclude_nsec(
     let mock = MockHandler::new(
         query_name.into(),
         query_type,
-        modified_response,
+        DnsResponse::from_message(modified_response).unwrap(),
         dnskey_response.clone(),
     );
     let zone_name = Name::parse("example.", None).unwrap();
