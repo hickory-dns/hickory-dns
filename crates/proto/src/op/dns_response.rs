@@ -8,10 +8,7 @@
 //! `DnsResponse` wraps a `Message` and any associated connection details
 
 use alloc::vec::Vec;
-use core::{
-    convert::TryFrom,
-    ops::{Deref, DerefMut},
-};
+use core::ops::{Deref, DerefMut};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -19,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::ProtoError,
     op::{Message, MessageType},
-    rr::{RData, RecordType, rdata::SOA, record::RecordRef},
+    rr::{RData, RecordType},
 };
 
 // TODO: this needs to have the IP addr of the remote system...
@@ -58,13 +55,6 @@ impl DnsResponse {
         }
 
         Ok(Self { message, buffer })
-    }
-
-    /// Retrieves the SOA from the response. This will only exist if it was an authoritative response.
-    pub fn soa(&self) -> Option<RecordRef<'_, SOA>> {
-        self.authorities
-            .iter()
-            .find_map(|record| RecordRef::try_from(record).ok())
     }
 
     /// Looks in the authority section for an SOA record from the response, and returns the negative_ttl, None if not available.
