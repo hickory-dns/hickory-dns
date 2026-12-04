@@ -8,30 +8,37 @@
 //! This module contains all the TCP structures for demuxing TCP into streams of DNS packets.
 
 use core::future::poll_fn;
-use core::net::SocketAddr;
 use core::pin::Pin;
 use core::task::{Context, Poll, ready};
 use std::io;
 
 use futures_util::stream::Stream;
-use tracing::debug;
 
 use crate::runtime::DnsTcpStream;
-use crate::xfer::{BufDnsStreamHandle, StreamReceiver};
 
-/// A Stream used for sending data to and from a remote DNS endpoint (client or server).
+/// A connection that sends and receives length-prefixed DNS messages (client or server).
+///
+/// Messages are read through [`Stream`] and written through [`Self::send()`].
+/// All state lives in the struct, so a cancelled read resumes where it left off.
 #[must_use = "futures do nothing unless polled"]
 pub struct TcpStream<S: DnsTcpStream> {
     socket: S,
-    outbound_messages: StreamReceiver,
     /// Bytes read from the socket that do not make up a whole message yet.
     rx: Buffer,
     /// Messages not written to the socket yet, each with its length prefix.
     tx: Buffer,
-    peer_addr: SocketAddr,
 }
 
 impl<S: DnsTcpStream> TcpStream<S> {
+    /// Wraps an established connection.
+    pub fn new(socket: S) -> Self {
+        Self {
+            socket,
+            rx: Buffer::default(),
+            tx: Buffer::default(),
+        }
+    }
+
     /// Waits until the next message has started to arrive.
     ///
     /// Returns `false` if the peer closed the connection before it did. This tells how long the
@@ -49,83 +56,13 @@ impl<S: DnsTcpStream> TcpStream<S> {
     }
 
     /// Writes a message to the connection and flushes it.
+    ///
+    /// If this is cancelled, the message may be partly written, and the next call first writes the
+    /// rest of it. Sending the same message again would send it twice, so drop the connection
+    /// instead.
     pub async fn send(&mut self, message: &[u8]) -> io::Result<()> {
         poll_fn(|cx| self.poll_write(cx, message)).await?;
         poll_fn(|cx| self.poll_flush(cx)).await
-    }
-
-    /// Returns the address of the peer connection.
-    pub fn peer_addr(&self) -> SocketAddr {
-        self.peer_addr
-    }
-
-    /// Initializes a TcpStream with an established connection.
-    ///
-    /// Uses the default buffer size (32) for the outbound message queue.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - the established IO stream for communication
-    /// * `peer_addr` - address of the remote peer
-    pub fn from_stream(stream: S, peer_addr: SocketAddr) -> (Self, BufDnsStreamHandle) {
-        let (message_sender, outbound_messages) = BufDnsStreamHandle::new(peer_addr);
-        let stream = Self::from_stream_with_receiver(stream, peer_addr, outbound_messages);
-        (stream, message_sender)
-    }
-
-    /// Wraps a stream where a sender and receiver have already been established
-    pub fn from_stream_with_receiver(
-        socket: S,
-        peer_addr: SocketAddr,
-        outbound_messages: StreamReceiver,
-    ) -> Self {
-        Self {
-            socket,
-            outbound_messages,
-            rx: Buffer::default(),
-            tx: Buffer::default(),
-            peer_addr,
-        }
-    }
-}
-
-impl<S: DnsTcpStream> TcpStream<S> {
-    /// Writes queued messages until all are written and flushed, or the socket is not ready.
-    fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        loop {
-            ready!(self.poll_flush(cx))?;
-
-            let Poll::Ready(Some(message)) = Pin::new(&mut self.outbound_messages).poll_next(cx)
-            else {
-                break;
-            };
-
-            let (buffer, dst) = message.into();
-            // This is TCP, so a message for any other destination is an error.
-            if self.peer_addr != dst {
-                return Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("mismatched peer: {} and dst: {dst}", self.peer_addr),
-                )));
-            }
-
-            let Ok(len) = u16::try_from(buffer.len()) else {
-                return Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "message of {} bytes does not fit the 16-bit TCP length prefix",
-                        buffer.len()
-                    ),
-                )));
-            };
-
-            debug!("sending message len: {} to: {}", buffer.len(), dst);
-            self.tx.reserve(2 + buffer.len());
-            self.tx.extend_from_slice(&len.to_be_bytes());
-            self.tx.extend_from_slice(&buffer);
-        }
-
-        self.poll_flush(cx)
     }
 
     /// Encodes `message` with its length prefix into the write buffer, after flushing any
@@ -179,11 +116,6 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
     /// messages.
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = &mut *self;
-
-        // Queued messages are written before anything is read.
-        if let Err(error) = ready!(this.poll_send(cx)) {
-            return Poll::Ready(Some(Err(error)));
-        }
 
         loop {
             // A message starts with its 16-bit length prefix.
@@ -348,7 +280,7 @@ mod tests {
             .await
             .unwrap();
         let (_server, _) = listener.accept().unwrap();
-        let (mut stream, _sender) = TcpStream::from_stream(tcp, server_addr);
+        let mut stream = TcpStream::new(tcp);
 
         // 65536 bytes would wrap to a length prefix of 0
         let oversized = vec![0; usize::from(u16::MAX) + 1];
@@ -369,7 +301,7 @@ mod tests {
             .await
             .unwrap();
         let (mut peer, _) = listener.accept().await.unwrap();
-        let (mut stream, _sender) = TcpStream::from_stream(tcp, server_addr);
+        let mut stream = TcpStream::new(tcp);
 
         peer.write_all(&[0, 0, 0, 1, 7]).await.unwrap();
         let empty = stream.next().await.unwrap().unwrap();

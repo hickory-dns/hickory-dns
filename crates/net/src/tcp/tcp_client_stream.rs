@@ -9,8 +9,10 @@ use core::net::SocketAddr;
 use core::pin::Pin;
 use core::task::{Context, Poll, ready};
 use core::time::Duration;
+use std::io;
 
 use futures_util::{StreamExt, stream::Stream};
+use tracing::debug;
 
 use super::{REQUEST_TIMEOUT, TcpStream};
 use crate::error::NetError;
@@ -22,7 +24,9 @@ use crate::runtime::TokioTime;
 #[cfg(feature = "tokio")]
 use crate::runtime::iocompat::AsyncIoTokioAsStd;
 use crate::runtime::{DnsTcpStream, RuntimeProvider, Spawn};
-use crate::xfer::{CONNECT_TIMEOUT, DnsClientStream, DnsExchange, DnsRequestSender};
+use crate::xfer::{
+    CONNECT_TIMEOUT, DnsClientStream, DnsExchange, DnsRequestSender, StreamReceiver,
+};
 use crate::{BufDnsStreamHandle, DnsMultiplexer};
 
 /// Builder for creating a TCP client stream with configurable options
@@ -111,11 +115,8 @@ impl<'a, P: RuntimeProvider> TcpClientStreamBuilder<'a, P> {
         let tcp = provider
             .connect_tcp(remote_addr, bind_addr, Some(connect_timeout))
             .await?;
-        let stream = TcpClientStream::from_stream(TcpStream::from_stream_with_receiver(
-            tcp,
-            remote_addr,
-            outbound_messages,
-        ));
+        let stream =
+            TcpClientStream::from_stream(TcpStream::new(tcp), remote_addr, outbound_messages);
 
         let mut multiplexer = DnsMultiplexer::new(stream, sender).with_timeout(request_timeout);
         if let Some(max) = max_active_requests {
@@ -140,12 +141,47 @@ where
     S: DnsTcpStream,
 {
     tcp_stream: TcpStream<S>,
+    peer_addr: SocketAddr,
+    outbound_messages: StreamReceiver,
 }
 
 impl<S: DnsTcpStream> TcpClientStream<S> {
-    /// Wraps the TcpStream in TcpClientStream
-    pub(crate) fn from_stream(tcp_stream: TcpStream<S>) -> Self {
-        Self { tcp_stream }
+    /// Wraps the TcpStream in TcpClientStream, writing the messages from `outbound_messages`.
+    pub(crate) fn from_stream(
+        tcp_stream: TcpStream<S>,
+        peer_addr: SocketAddr,
+        outbound_messages: StreamReceiver,
+    ) -> Self {
+        Self {
+            tcp_stream,
+            peer_addr,
+            outbound_messages,
+        }
+    }
+
+    /// Writes queued messages until all are written and flushed, or the socket is not ready.
+    fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut outbound = Pin::new(&mut self.outbound_messages);
+        while let Poll::Ready(Some(message)) = outbound.as_mut().poll_peek(cx) {
+            // This is TCP, so a message for any other destination is an error.
+            let dst = message.addr();
+            if self.peer_addr != dst {
+                let _ = outbound.as_mut().poll_next(cx);
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("mismatched peer: {} and dst: {dst}", self.peer_addr),
+                )));
+            }
+
+            let len = message.bytes().len();
+            let result = ready!(self.tcp_stream.poll_write(cx, message.bytes()));
+            // Take the message off the queue even if writing it failed, or it would block the rest.
+            let _ = outbound.as_mut().poll_next(cx);
+            result?;
+            debug!("sending message len: {len} to: {dst}");
+        }
+
+        self.tcp_stream.poll_flush(cx)
     }
 }
 
@@ -153,7 +189,7 @@ impl<S: DnsTcpStream> DnsClientStream for TcpClientStream<S> {
     type Time = S::Time;
 
     fn name_server_addr(&self) -> SocketAddr {
-        self.tcp_stream.peer_addr()
+        self.peer_addr
     }
 }
 
@@ -161,11 +197,13 @@ impl<S: DnsTcpStream> Stream for TcpClientStream<S> {
     type Item = Result<SerialMessage, NetError>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        // Queued messages are written before anything is read.
+        if let Err(error) = ready!(self.poll_send(cx)) {
+            return Poll::Ready(Some(Err(NetError::from(error))));
+        }
+
         match ready!(self.tcp_stream.poll_next_unpin(cx)) {
-            Some(Ok(message)) => Poll::Ready(Some(Ok(SerialMessage::new(
-                message,
-                self.tcp_stream.peer_addr(),
-            )))),
+            Some(Ok(message)) => Poll::Ready(Some(Ok(SerialMessage::new(message, self.peer_addr)))),
             Some(Err(error)) => Poll::Ready(Some(Err(NetError::from(error)))),
             None => Poll::Ready(None),
         }
@@ -183,12 +221,20 @@ where
 #[cfg(test)]
 #[cfg(feature = "tokio")]
 mod tests {
-    use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+    use futures_util::StreamExt;
     use test_support::subscribe;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
+    use super::TcpClientStream;
+    use crate::proto::op::SerialMessage;
     use crate::runtime::TokioRuntimeProvider;
+    use crate::runtime::iocompat::AsyncIoTokioAsStd;
+    use crate::tcp::TcpStream;
     use crate::tcp::tests::tcp_client_stream_test;
+    use crate::xfer::{BufDnsStreamHandle, DnsStreamHandle};
+
     #[tokio::test]
     async fn test_tcp_stream_ipv4() {
         subscribe();
@@ -199,5 +245,36 @@ mod tests {
     async fn test_tcp_stream_ipv6() {
         subscribe();
         tcp_client_stream_test(IpAddr::V6(Ipv6Addr::LOCALHOST), TokioRuntimeProvider::new()).await;
+    }
+
+    #[tokio::test]
+    async fn test_tcp_client_stream_drops_oversized_message() {
+        subscribe();
+        let server_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, 53));
+        let (socket, mut peer) = duplex(64);
+        let (mut sender, outbound_messages) = BufDnsStreamHandle::new(server_addr);
+        let mut stream = TcpClientStream::from_stream(
+            TcpStream::new(AsyncIoTokioAsStd(socket)),
+            server_addr,
+            outbound_messages,
+        );
+
+        // 65536 bytes would wrap to a length prefix of 0
+        let oversized = vec![0; usize::from(u16::MAX) + 1];
+        sender
+            .send(SerialMessage::new(oversized, server_addr))
+            .unwrap();
+        sender
+            .send(SerialMessage::new(vec![1, 2, 3], server_addr))
+            .unwrap();
+        peer.write_all(&[0, 1, 9]).await.unwrap();
+        assert!(stream.next().await.unwrap().is_err());
+
+        // The message behind it is still written, and responses are still read.
+        let response = stream.next().await.unwrap().unwrap();
+        assert_eq!(response.bytes(), [9]);
+        let mut request = [0; 5];
+        peer.read_exact(&mut request).await.unwrap();
+        assert_eq!(request, [0, 3, 1, 2, 3]);
     }
 }
