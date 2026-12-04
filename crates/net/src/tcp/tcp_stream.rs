@@ -127,18 +127,14 @@ impl<S: DnsTcpStream> TcpStream<S> {
     }
 }
 
-impl<S: DnsTcpStream> Stream for TcpStream<S> {
-    type Item = io::Result<SerialMessage>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+impl<S: DnsTcpStream> TcpStream<S> {
+    /// Writes queued messages until all are written and flushed, or the socket is not ready.
+    fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let peer = self.peer_addr;
-        let (socket, outbound_messages, send_state, read_state) = self.pollable_split();
+        let (socket, outbound_messages, send_state, _) = self.pollable_split();
         let mut socket = Pin::new(socket);
         let mut outbound_messages = Pin::new(outbound_messages);
 
-        // this will not accept incoming data while there is data to send
-        //  makes this self throttling.
-        // TODO: it might be interesting to try and split the sending and receiving futures.
         loop {
             // in the case we are sending, send it all?
             if send_state.is_some() {
@@ -206,22 +202,22 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
                         // This is an error if the destination is not our peer (this is TCP after all)
                         //  This will kill the connection...
                         if peer != dst {
-                            return Poll::Ready(Some(Err(io::Error::new(
+                            return Poll::Ready(Err(io::Error::new(
                                 io::ErrorKind::InvalidData,
                                 format!("mismatched peer: {peer} and dst: {dst}"),
-                            ))));
+                            )));
                         }
 
                         // will return if the socket will block
                         // the length is 16 bits
                         let Ok(len) = u16::try_from(buffer.len()) else {
-                            return Poll::Ready(Some(Err(io::Error::new(
+                            return Poll::Ready(Err(io::Error::new(
                                 io::ErrorKind::InvalidData,
                                 format!(
                                     "message of {} bytes does not fit the 16-bit TCP length prefix",
                                     buffer.len()
                                 ),
-                            ))));
+                            )));
                         };
                         let len = len.to_be_bytes();
 
@@ -234,14 +230,28 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
                     }
                     // now we get to drop through to the receives...
                     // TODO: should we also return None if there are no more messages to send?
-                    Poll::Pending => break,
+                    Poll::Pending => return Poll::Ready(Ok(())),
                     Poll::Ready(None) => {
                         debug!("no messages to send");
-                        break;
+                        return Poll::Ready(Ok(()));
                     }
                 }
             }
         }
+    }
+}
+
+impl<S: DnsTcpStream> Stream for TcpStream<S> {
+    type Item = io::Result<SerialMessage>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        // Queued messages are written before anything is read.
+        if let Err(error) = ready!(self.poll_send(cx)) {
+            return Poll::Ready(Some(Err(error)));
+        }
+
+        let (socket, _, _, read_state) = self.pollable_split();
+        let mut socket = Pin::new(socket);
 
         let mut ret_buf = None;
 
