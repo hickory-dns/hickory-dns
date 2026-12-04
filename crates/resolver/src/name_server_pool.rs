@@ -201,7 +201,7 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
             });
 
             let response = lookup.await;
-            let mut response = response?;
+            let response = response?;
 
             for record in response
                 .answers
@@ -250,6 +250,7 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
                 }
             };
 
+            let mut response = response.into_message();
             let answers_len = response.answers.len();
             let authorities_len = response.authorities.len();
 
@@ -267,7 +268,7 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
 
             // Since the message might have changed, create a new response from
             // the message to update the buffer.
-            DnsResponse::from_message(response.into_message()).map_err(NetError::from)
+            DnsResponse::from_message(response).map_err(NetError::from)
         }
     }
 }

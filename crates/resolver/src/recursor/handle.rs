@@ -536,7 +536,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
             true
         };
 
-        let mut response = match response.await {
+        let response = match response.await {
             Ok(r) => r,
             Err(mut error) => {
                 warn!(?query, %error, "lookup error");
@@ -589,6 +589,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
             }
         };
 
+        let mut response = response.into_message();
         let answers_len = response.answers.len();
         let authorities_len = response.authorities.len();
 
@@ -613,7 +614,6 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
             }));
         }
 
-        let message = response.into_message();
         // Ghost domain attack mitigation: Since we use NS queries to probe for referrals, and we
         // use NS answers to determine which server to connect to, use a different code path for
         // these queries. This lets us avoid extending the cache TTL of responses without consulting
@@ -621,8 +621,8 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         // we handle caching of referrals and zone cuts differently.
         let query_type_is_ns = query.query_type == RecordType::NS;
         self.response_cache
-            .upsert_clamped_ttl(query, Ok(message.clone()), now, query_type_is_ns);
-        Ok(message)
+            .upsert_clamped_ttl(query, Ok(response.clone()), now, query_type_is_ns);
+        Ok(response)
     }
 
     /// Identify the correct NameServerPool to use to answer queries for a given name.

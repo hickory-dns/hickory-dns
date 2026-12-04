@@ -748,7 +748,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         options: DnsRequestOptions,
     ) -> Result<Vec<Record<DS>>, ProofError> {
         let query = Query::new(zone.clone(), RecordType::DS);
-        let mut response = match Box::pin(self.lookup(query, options)).await {
+        let response = match Box::pin(self.lookup(query, options)).await {
             Ok(response) => response,
             Err(net) => {
                 return Err(ProofError::new(
@@ -760,6 +760,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
                 ));
             }
         };
+        let mut response = response.into_message();
 
         if response
             .answers
