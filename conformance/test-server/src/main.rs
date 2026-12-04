@@ -7,7 +7,7 @@ use anyhow::Context;
 use anyhow::Result;
 use async_trait::async_trait;
 use clap::{Parser, Subcommand, ValueEnum};
-use futures::{StreamExt, future};
+use futures::future;
 use hickory_net::{runtime::iocompat::AsyncIoTokioAsStd, tcp::TcpStream};
 use hickory_proto::{
     op::Message,
@@ -269,13 +269,13 @@ impl TcpServer {
             tokio::spawn(async move {
                 let mut stream = TcpStream::new(AsyncIoTokioAsStd(stream));
 
-                while let Some(Ok(msg)) = stream.next().await {
+                while let Ok(Some(msg)) = stream.recv().await {
                     println!(
                         "client request from tcp/{peer}: {:?}",
-                        Message::from_vec(&msg)
+                        Message::from_vec(msg)
                     );
 
-                    let resp = match handler.handle(&msg, Transport::Tcp).await {
+                    let resp = match handler.handle(msg, Transport::Tcp).await {
                         Ok(Some(resp)) => resp,
                         Ok(None) => {
                             println!("no response returned from handler for request from {peer}");

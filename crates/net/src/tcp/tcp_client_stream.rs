@@ -11,7 +11,7 @@ use core::task::{Context, Poll, ready};
 use core::time::Duration;
 use std::io;
 
-use futures_util::{StreamExt, stream::Stream};
+use futures_util::stream::Stream;
 use tracing::debug;
 
 use super::{REQUEST_TIMEOUT, TcpStream};
@@ -202,10 +202,13 @@ impl<S: DnsTcpStream> Stream for TcpClientStream<S> {
             return Poll::Ready(Some(Err(NetError::from(error))));
         }
 
-        match ready!(self.tcp_stream.poll_next_unpin(cx)) {
-            Some(Ok(message)) => Poll::Ready(Some(Ok(SerialMessage::new(message, self.peer_addr)))),
-            Some(Err(error)) => Poll::Ready(Some(Err(NetError::from(error)))),
-            None => Poll::Ready(None),
+        match ready!(self.tcp_stream.poll_recv(cx)) {
+            Ok(Some(message)) => Poll::Ready(Some(Ok(SerialMessage::new(
+                message.to_vec(),
+                self.peer_addr,
+            )))),
+            Err(error) => Poll::Ready(Some(Err(NetError::from(error)))),
+            Ok(None) => Poll::Ready(None),
         }
     }
 }

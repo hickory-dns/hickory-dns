@@ -17,7 +17,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures_util::{StreamExt, future::poll_fn};
+use futures_util::future::poll_fn;
 use hickory_net::runtime::{Accepted, DnsTcpListener, DnsTcpStream, DnsUdpSocket};
 use hickory_proto::{
     op::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
@@ -583,10 +583,10 @@ async fn stream_handler(
             }
         }
 
-        let message = match optional_timeout(request_timeout, stream.next()).await {
-            Ok(Some(Ok(message))) => message,
-            Ok(None) => return,
-            Ok(Some(Err(error))) => {
+        let message = match optional_timeout(request_timeout, stream.recv()).await {
+            Ok(Ok(Some(message))) => Bytes::copy_from_slice(message),
+            Ok(Ok(None)) => return,
+            Ok(Err(error)) => {
                 debug!(%src_addr, %error, "error reading {protocol} request");
                 return;
             }
@@ -597,10 +597,7 @@ async fn stream_handler(
         };
 
         // we don't spawn here to limit clients from getting too many resources
-        let Some((info, reporter)) = cx
-            .handle_request(Bytes::from(message), src_addr, protocol)
-            .await
-        else {
+        let Some((info, reporter)) = cx.handle_request(message, src_addr, protocol).await else {
             // Let other tasks run. There is no response to write, and the next request may already
             // be in the read buffer, so this loop could otherwise handle thousands in one go.
             yield_now().await;

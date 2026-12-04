@@ -12,15 +12,11 @@ use core::pin::Pin;
 use core::task::{Context, Poll, ready};
 use std::io;
 
-use futures_util::stream::Stream;
-
 use crate::runtime::DnsTcpStream;
 
 /// A connection that sends and receives length-prefixed DNS messages (client or server).
 ///
-/// Messages are read through [`Stream`] and written through [`Self::send()`].
 /// All state lives in the struct, so a cancelled read resumes where it left off.
-#[must_use = "futures do nothing unless polled"]
 pub struct TcpStream<S: DnsTcpStream> {
     socket: S,
     /// Bytes read from the socket that do not make up a whole message yet.
@@ -55,6 +51,13 @@ impl<S: DnsTcpStream> TcpStream<S> {
         .await
     }
 
+    /// Reads the next message, or returns `Ok(None)` if the peer closed the connection between
+    /// messages.
+    pub async fn recv(&mut self) -> io::Result<Option<&[u8]>> {
+        let len = poll_fn(|cx| self.poll_frame(cx)).await?;
+        Ok(len.map(|len| self.rx.read(len)))
+    }
+
     /// Writes a message to the connection and flushes it.
     ///
     /// If this is cancelled, the message may be partly written, and the next call first writes the
@@ -63,6 +66,11 @@ impl<S: DnsTcpStream> TcpStream<S> {
     pub async fn send(&mut self, message: &[u8]) -> io::Result<()> {
         poll_fn(|cx| self.poll_write(cx, message)).await?;
         poll_fn(|cx| self.poll_flush(cx)).await
+    }
+
+    /// Polls for the next message; see [`Self::recv()`].
+    pub(super) fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<Option<&[u8]>>> {
+        Poll::Ready(Ok(ready!(self.poll_frame(cx))?.map(|len| self.rx.read(len))))
     }
 
     /// Encodes `message` with its length prefix into the write buffer, flushing first once
@@ -109,36 +117,31 @@ impl<S: DnsTcpStream> TcpStream<S> {
 
         Pin::new(&mut self.socket).poll_flush(cx)
     }
-}
 
-impl<S: DnsTcpStream> Stream for TcpStream<S> {
-    type Item = io::Result<Vec<u8>>;
-
-    /// Reads the next message, or returns `None` if the peer closed the connection between
-    /// messages.
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let this = &mut *self;
-
+    /// Polls until a whole message is in the read buffer, advancing past its length prefix and
+    /// returning its length.
+    fn poll_frame(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<Option<usize>>> {
         loop {
             // A message starts with its 16-bit length prefix.
-            if this.rx.len() >= 2 {
-                let len = usize::from(u16::from_be_bytes([this.rx[0], this.rx[1]]));
-                if this.rx.len() >= 2 + len {
-                    this.rx.advance(2);
-                    let message = this.rx.read(len).to_vec();
-                    return Poll::Ready(Some(Ok(message)));
+            if self.rx.len() >= 2 {
+                let len = usize::from(u16::from_be_bytes([self.rx[0], self.rx[1]]));
+                if self.rx.len() >= 2 + len {
+                    self.rx.advance(2);
+                    return Poll::Ready(Ok(Some(len)));
                 }
             }
 
-            this.rx.trim(TRIM_THRESHOLD);
+            self.rx.trim(TRIM_THRESHOLD);
 
-            if ready!(this.rx.poll_fill(cx, &mut this.socket, READ_CHUNK))? == 0 {
-                return Poll::Ready((!this.rx.is_empty()).then(|| {
+            if ready!(self.rx.poll_fill(cx, &mut self.socket, READ_CHUNK))? == 0 {
+                return Poll::Ready(if self.rx.is_empty() {
+                    Ok(None)
+                } else {
                     Err(io::Error::new(
                         io::ErrorKind::BrokenPipe,
                         "closed while reading message",
                     ))
-                }));
+                });
             }
         }
     }
@@ -255,7 +258,6 @@ mod tests {
     use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     use std::io;
 
-    use futures_util::StreamExt;
     use test_support::subscribe;
     use tokio::io::AsyncWriteExt;
 
@@ -310,9 +312,9 @@ mod tests {
         let mut stream = TcpStream::new(tcp);
 
         peer.write_all(&[0, 0, 0, 1, 7]).await.unwrap();
-        let empty = stream.next().await.unwrap().unwrap();
+        let empty = stream.recv().await.unwrap().unwrap();
         assert!(empty.is_empty());
-        let message = stream.next().await.unwrap().unwrap();
+        let message = stream.recv().await.unwrap().unwrap();
         assert_eq!(message, [7]);
     }
 }

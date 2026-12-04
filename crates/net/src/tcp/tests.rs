@@ -104,10 +104,10 @@ pub(super) async fn tcp_stream_test(server_addr: IpAddr, provider: impl RuntimeP
         stream.send(TEST_BYTES).await.expect("send failed");
 
         let message = stream
-            .next()
+            .recv()
             .await
-            .expect("no buffer received")
-            .expect("error receiving buffer");
+            .expect("error receiving buffer")
+            .expect("no buffer received");
         assert_eq!(message, TEST_BYTES);
     }
 
