@@ -185,7 +185,7 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
                         if let Some(cleanup) = finished.upgrade() {
                             cleanup.remove();
                         }
-                        Some(result)
+                        result
                     }
                     .boxed()
                     .shared();
@@ -1107,16 +1107,13 @@ impl CacheKey {
 }
 
 #[derive(Clone)]
-pub(crate) struct SharedLookup(Shared<BoxFuture<'static, Option<Result<DnsResponse, NetError>>>>);
+pub(crate) struct SharedLookup(Shared<BoxFuture<'static, Result<DnsResponse, NetError>>>);
 
 impl Future for SharedLookup {
     type Output = Result<DnsResponse, NetError>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        self.0.poll_unpin(cx).map(|o| match o {
-            Some(r) => r,
-            None => Err("no response from nameserver".into()),
-        })
+        self.0.poll_unpin(cx)
     }
 }
 
