@@ -65,8 +65,8 @@ impl<S: DnsTcpStream> TcpStream<S> {
         poll_fn(|cx| self.poll_flush(cx)).await
     }
 
-    /// Encodes `message` with its length prefix into the write buffer, after flushing any
-    /// buffered bytes.
+    /// Encodes `message` with its length prefix into the write buffer, flushing first once
+    /// [`FLUSH_THRESHOLD`] bytes are waiting.
     pub(super) fn poll_write(
         &mut self,
         cx: &mut Context<'_>,
@@ -82,7 +82,9 @@ impl<S: DnsTcpStream> TcpStream<S> {
             )));
         };
 
-        ready!(self.poll_flush(cx))?;
+        if self.tx.len() >= FLUSH_THRESHOLD {
+            ready!(self.poll_flush(cx))?;
+        }
 
         self.tx.reserve(2 + message.len());
         self.tx.extend_from_slice(&len.to_be_bytes());
@@ -238,6 +240,10 @@ mod buffer {
 /// Initial and minimum growth size of the read buffer, sized for a typical DNS message so the
 /// buffer grows as bytes arrive instead of preallocating the announced length.
 const READ_CHUNK: usize = 512;
+
+/// Once this many bytes are waiting to be written, `poll_write()` flushes them out before it
+/// accepts another message.
+const FLUSH_THRESHOLD: usize = 8 * 1024;
 
 /// Buffers larger than this are dropped once drained so one large message does not keep memory
 /// allocated on a long-lived connection.
