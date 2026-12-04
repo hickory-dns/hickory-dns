@@ -685,8 +685,11 @@ impl ServerSetup<'_> {
                     .context("failed to lookup local address")?
             );
 
-            self.server
-                .register(Tcp::new(tcp_listener).stream_timeout(self.stream_timeout()));
+            self.server.register(
+                Tcp::new(tcp_listener)
+                    .stream_timeout(self.stream_timeout())
+                    .response_timeout(self.response_timeout),
+            );
         }
 
         Ok(())
@@ -735,7 +738,8 @@ impl ServerSetup<'_> {
             self.server.register(
                 Tls::new(tls_listener, Arc::new(tls_config))
                     .handshake_timeout(self.handshake_timeout)
-                    .stream_timeout(self.stream_timeout()),
+                    .stream_timeout(self.stream_timeout())
+                    .response_timeout(self.response_timeout),
             );
         }
         Ok(())
