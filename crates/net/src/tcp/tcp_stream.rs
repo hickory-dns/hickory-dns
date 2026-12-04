@@ -11,16 +11,15 @@ use core::mem;
 use core::net::SocketAddr;
 use core::pin::Pin;
 use core::task::{Context, Poll};
-use core::time::Duration;
 use std::io;
 
 use futures_io::IoSlice;
 use futures_util::stream::Stream;
-use futures_util::{self, future::Future, ready};
+use futures_util::{self, ready};
 use tracing::{debug, trace};
 
 use crate::proto::op::SerialMessage;
-use crate::runtime::{DnsTcpStream, Time};
+use crate::runtime::DnsTcpStream;
 use crate::xfer::{BufDnsStreamHandle, StreamReceiver};
 
 /// Current state while writing to the remote of the TCP connection
@@ -109,27 +108,6 @@ impl<S: DnsTcpStream> TcpStream<S> {
         (stream, message_sender)
     }
 
-    /// Initializes a TcpStream with an established connection and explicit buffer size.
-    ///
-    /// Use this when you need a larger buffer to handle high message rates without
-    /// dropping messages due to backpressure.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - the established IO stream for communication
-    /// * `peer_addr` - address of the remote peer
-    /// * `buffer_size` - maximum number of messages that can be queued for sending
-    pub fn from_stream_with_buffer_size(
-        stream: S,
-        peer_addr: SocketAddr,
-        buffer_size: usize,
-    ) -> (Self, BufDnsStreamHandle) {
-        let (message_sender, outbound_messages) =
-            BufDnsStreamHandle::with_buffer_size(peer_addr, buffer_size);
-        let stream = Self::from_stream_with_receiver(stream, peer_addr, outbound_messages);
-        (stream, message_sender)
-    }
-
     /// Wraps a stream where a sender and receiver have already been established
     pub fn from_stream_with_receiver(
         socket: S,
@@ -146,47 +124,6 @@ impl<S: DnsTcpStream> TcpStream<S> {
             },
             peer_addr,
         }
-    }
-
-    /// Creates a new future of the eventually establish a IO stream connection or fail trying
-    ///
-    /// # Arguments
-    ///
-    /// * `future` - underlying stream future which this tcp stream relies on
-    /// * `name_server` - the IP and Port of the DNS server to connect to
-    /// * `timeout` - connection timeout
-    pub fn with_future<F: Future<Output = Result<S, io::Error>> + Send + 'static>(
-        future: F,
-        name_server: SocketAddr,
-        timeout: Duration,
-    ) -> (
-        impl Future<Output = Result<Self, io::Error>> + Send,
-        BufDnsStreamHandle,
-    ) {
-        let (message_sender, outbound_messages) = BufDnsStreamHandle::new(name_server);
-        let stream_fut = Self::connect_with_future(future, name_server, timeout, outbound_messages);
-
-        (stream_fut, message_sender)
-    }
-
-    async fn connect_with_future<F: Future<Output = Result<S, io::Error>> + Send + 'static>(
-        future: F,
-        name_server: SocketAddr,
-        timeout: Duration,
-        outbound_messages: StreamReceiver,
-    ) -> Result<Self, io::Error> {
-        let socket = S::Time::timeout(timeout, future).await??;
-        debug!("TCP connection established to: {}", name_server);
-        Ok(Self {
-            socket,
-            outbound_messages,
-            send_state: None,
-            read_state: ReadTcpState::LenBytes {
-                pos: 0,
-                bytes: [0u8; 2],
-            },
-            peer_addr: name_server,
-        })
     }
 }
 
