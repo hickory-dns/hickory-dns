@@ -117,6 +117,11 @@ fn test_parse_toml() {
 
     Config::from_toml("request_timeout = -1.0").unwrap_err();
 
+    Config::from_toml("request_timeout = inf").unwrap_err();
+    Config::from_toml("request_timeout = -inf").unwrap_err();
+    Config::from_toml("request_timeout = nan").unwrap_err();
+    Config::from_toml("request_timeout = 1e30").unwrap_err();
+
     let config = Config::from_toml("response_timeout = 0.1").unwrap();
     assert_eq!(config.response_timeout, Some(Duration::from_millis(100)));
 
