@@ -13,7 +13,7 @@ use core::pin::Pin;
 use core::task::{Context, Poll};
 use std::io;
 
-use futures_io::IoSlice;
+use bytes::{Buf, BufMut, BytesMut};
 use futures_util::stream::Stream;
 use futures_util::{self, ready};
 use tracing::{debug, trace};
@@ -21,28 +21,6 @@ use tracing::{debug, trace};
 use crate::proto::op::SerialMessage;
 use crate::runtime::DnsTcpStream;
 use crate::xfer::{BufDnsStreamHandle, StreamReceiver};
-
-/// Current state while writing to the remote of the TCP connection
-enum WriteTcpState {
-    /// Currently writing the length of bytes to of the buffer.
-    LenBytes {
-        /// Current position in the length buffer being written
-        pos: usize,
-        /// Length of the buffer
-        length: [u8; 2],
-        /// Buffer to write after the length
-        bytes: Vec<u8>,
-    },
-    /// Currently writing the buffer to the remote
-    Bytes {
-        /// Current position in the buffer written
-        pos: usize,
-        /// Buffer to write to the remote
-        bytes: Vec<u8>,
-    },
-    /// Currently flushing the bytes to the remote
-    Flushing,
-}
 
 /// Current state of a TCP stream as it's being read.
 pub(crate) enum ReadTcpState {
@@ -67,8 +45,9 @@ pub(crate) enum ReadTcpState {
 pub struct TcpStream<S: DnsTcpStream> {
     socket: S,
     outbound_messages: StreamReceiver,
-    send_state: Option<WriteTcpState>,
     read_state: ReadTcpState,
+    /// Messages not written to the socket yet, each with its length prefix.
+    tx: BytesMut,
     peer_addr: SocketAddr,
 }
 
@@ -101,11 +80,11 @@ impl<S: DnsTcpStream> TcpStream<S> {
         Self {
             socket,
             outbound_messages,
-            send_state: None,
             read_state: ReadTcpState::LenBytes {
                 pos: 0,
                 bytes: [0u8; 2],
             },
+            tx: BytesMut::new(),
             peer_addr,
         }
     }
@@ -114,110 +93,50 @@ impl<S: DnsTcpStream> TcpStream<S> {
 impl<S: DnsTcpStream> TcpStream<S> {
     /// Writes queued messages until all are written and flushed, or the socket is not ready.
     fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let mut socket = Pin::new(&mut self.socket);
         loop {
-            // in the case we are sending, send it all?
-            if self.send_state.is_some() {
-                // sending...
-                match &mut self.send_state {
-                    Some(WriteTcpState::LenBytes { pos, length, bytes }) => {
-                        let wrote = ready!(socket.as_mut().poll_write_vectored(
-                            cx,
-                            &[IoSlice::new(&length[*pos..]), IoSlice::new(bytes)],
-                        ))?;
-                        *pos += wrote;
-                    }
-                    Some(WriteTcpState::Bytes { pos, bytes }) => {
-                        let wrote = ready!(socket.as_mut().poll_write(cx, &bytes[*pos..]))?;
-                        *pos += wrote;
-                    }
-                    Some(WriteTcpState::Flushing) => {
-                        ready!(socket.as_mut().poll_flush(cx))?;
-                    }
-                    _ => (),
+            while !self.tx.is_empty() {
+                let socket = Pin::new(&mut self.socket);
+                let n = ready!(socket.poll_write(cx, &self.tx))?;
+                if n == 0 {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "failed to write message to the socket",
+                    )));
                 }
-
-                // get current state
-                let current_state = self.send_state.take();
-
-                // switch states
-                match current_state {
-                    Some(WriteTcpState::LenBytes { pos, length, bytes }) => {
-                        if pos < length.len() {
-                            self.send_state = Some(WriteTcpState::LenBytes { pos, length, bytes });
-                        } else if pos < length.len() + bytes.len() {
-                            self.send_state = Some(WriteTcpState::Bytes {
-                                pos: pos - length.len(),
-                                bytes,
-                            });
-                        } else {
-                            self.send_state = Some(WriteTcpState::Flushing);
-                        }
-                    }
-                    Some(WriteTcpState::Bytes { pos, bytes }) => {
-                        if pos < bytes.len() {
-                            self.send_state = Some(WriteTcpState::Bytes { pos, bytes });
-                        } else {
-                            // At this point we successfully delivered the entire message.
-                            //  flush
-                            self.send_state = Some(WriteTcpState::Flushing);
-                        }
-                    }
-                    Some(WriteTcpState::Flushing) => {
-                        // At this point we successfully delivered the entire message.
-                        self.send_state.take();
-                    }
-                    None => (),
-                };
-            } else {
-                // then see if there is more to send
-                match Pin::new(&mut self.outbound_messages).poll_next(cx)
-                    // .map_err(|()| io::Error::new(io::ErrorKind::Other, "unknown"))?
-                {
-                    // already handled above, here to make sure the poll() pops the next message
-                    Poll::Ready(Some(message)) => {
-                        // if there is no peer, this connection should die...
-                        let (buffer, dst) = message.into();
-
-                        // This is an error if the destination is not our peer (this is TCP after all)
-                        //  This will kill the connection...
-                        if self.peer_addr != dst {
-                            return Poll::Ready(Err(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                format!("mismatched peer: {} and dst: {dst}", self.peer_addr),
-                            )));
-                        }
-
-                        // will return if the socket will block
-                        // the length is 16 bits
-                        let Ok(len) = u16::try_from(buffer.len()) else {
-                            return Poll::Ready(Err(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                format!(
-                                    "message of {} bytes does not fit the 16-bit TCP length prefix",
-                                    buffer.len()
-                                ),
-                            )));
-                        };
-                        let len = len.to_be_bytes();
-
-                        debug!("sending message len: {} to: {}", buffer.len(), dst);
-                        self.send_state = Some(WriteTcpState::LenBytes {
-                            pos: 0,
-                            length: len,
-                            bytes: buffer,
-                        });
-                    }
-                    // now we get to drop through to the receives...
-                    // TODO: should we also return None if there are no more messages to send?
-                    Poll::Pending => return Poll::Ready(Ok(())),
-                    Poll::Ready(None) => {
-                        debug!("no messages to send");
-                        return Poll::Ready(Ok(()));
-                    }
-                }
+                self.tx.advance(n);
             }
+
+            let Poll::Ready(Some(message)) = Pin::new(&mut self.outbound_messages).poll_next(cx)
+            else {
+                break;
+            };
+
+            let (buffer, dst) = message.into();
+            // This is TCP, so a message for any other destination is an error.
+            if self.peer_addr != dst {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("mismatched peer: {} and dst: {dst}", self.peer_addr),
+                )));
+            }
+
+            let Ok(len) = u16::try_from(buffer.len()) else {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "message of {} bytes does not fit the 16-bit TCP length prefix",
+                        buffer.len()
+                    ),
+                )));
+            };
+
+            debug!("sending message len: {} to: {}", buffer.len(), dst);
+            self.tx.reserve(2 + buffer.len());
+            self.tx.put_u16(len);
+            self.tx.extend_from_slice(&buffer);
         }
+
+        Pin::new(&mut self.socket).poll_flush(cx)
     }
 }
 

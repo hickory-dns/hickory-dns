@@ -30,9 +30,9 @@ https-ring = ["tls-ring", "__https"]
 quic-ring = ["quinn/rustls-ring", "tls-ring", "__quic"]
 h3-ring = ["quic-ring", "__h3"]
 
-__tls = ["dep:bytes", "dep:rustls", "dep:tokio-rustls", "tokio"]
-__https = ["dep:bytes", "dep:form_urlencoded", "dep:h2", "dep:http"]
-__quic = ["dep:bytes", "dep:pin-project-lite", "dep:quinn"]
+__tls = ["dep:rustls", "dep:tokio-rustls", "tokio"]
+__https = ["dep:form_urlencoded", "dep:h2", "dep:http"]
+__quic = ["dep:pin-project-lite", "dep:quinn"]
 __h3 = ["dep:form_urlencoded", "dep:h3", "dep:h3-quinn", "dep:http"]
 
 rustls-platform-verifier = ["dep:rustls-platform-verifier"]
@@ -57,7 +57,7 @@ path = "src/lib.rs"
 async-trait.workspace = true
 aws-lc-rs = { workspace = true, optional = true }
 bitflags = { workspace = true, optional = true }
-bytes = { workspace = true, optional = true }
+bytes.workspace = true
 cfg-if.workspace = true
 data-encoding = { workspace = true, features = ["alloc"] }
 form_urlencoded = { workspace = true, optional = true }
