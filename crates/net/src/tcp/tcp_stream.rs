@@ -250,14 +250,13 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
             return Poll::Ready(Some(Err(error)));
         }
 
+        let src_addr = self.peer_addr;
         let (socket, _, _, read_state) = self.pollable_split();
         let mut socket = Pin::new(socket);
 
-        let mut ret_buf = None;
-
         // this will loop while there is data to read, or the data has been read, or an IO
         //  event would block
-        while ret_buf.is_none() {
+        loop {
             // Evaluates the next state. If None is the result, then no state change occurs,
             //  if Some(_) is returned, then that will be used as the next state.
             let new_state: Option<ReadTcpState> = match read_state {
@@ -330,20 +329,9 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
             if let Some(state) = new_state {
                 if let ReadTcpState::Bytes { pos, bytes } = mem::replace(read_state, state) {
                     assert_eq!(pos, bytes.len());
-                    ret_buf = Some(bytes);
+                    return Poll::Ready(Some(Ok(SerialMessage::new(bytes, src_addr))));
                 }
             }
-        }
-
-        // if the buffer is ready, return it, if not we're Pending
-        if let Some(buffer) = ret_buf {
-            let src_addr = self.peer_addr;
-            Poll::Ready(Some(Ok(SerialMessage::new(buffer, src_addr))))
-        } else {
-            debug!("bottomed out");
-            // at a minimum the outbound_messages should have been polled,
-            //  which will wake this future up later...
-            Poll::Pending
         }
     }
 }
