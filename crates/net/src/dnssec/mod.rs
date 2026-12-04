@@ -366,20 +366,15 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             })
             .collect::<Vec<_>>();
 
-        let nsecs = message
-            .authorities
-            .iter()
-            .filter_map(|rr| {
-                if rr.proof == Proof::Secure {
-                    match &rr.data {
-                        RData::DNSSEC(DNSSECRData::NSEC(nsec)) => Some((&rr.name, nsec)),
-                        _ => None,
-                    }
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
+        // Only a zone at or above the query name can deny that name, and `nsec_records` is keyed
+        // by the signer's zone name. `Nsec3RecordInfo` does the equivalent check for NSEC3.
+        let mut nsecs = Vec::new();
+        for (zone, records) in &nsec_records {
+            if !zone.zone_of(&query.name) {
+                continue;
+            }
+            nsecs.extend(records.iter().map(|nsec| (&*nsec.name, &nsec.rdata)));
+        }
 
         // Both NSEC and NSEC3 records cannot coexist during
         // transition periods, as per RFC 5515 10.4.3 and
