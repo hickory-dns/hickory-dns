@@ -289,7 +289,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             );
             return Err(NetError::from(DnsError::Nsec {
                 query: Box::new(query.clone()),
-                response: Box::new(message),
+                response: Box::new(message.into_message()),
                 proof: Proof::Bogus,
             }));
         }
@@ -302,7 +302,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             );
             return Err(NetError::from(DnsError::Nsec {
                 query: Box::new(query.clone()),
-                response: Box::new(message),
+                response: Box::new(message.into_message()),
                 proof: Proof::Insecure,
             }));
         }
@@ -320,7 +320,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         if !wildcards_valid {
             return Err(NetError::from(DnsError::Nsec {
                 query: Box::new(query.clone()),
-                response: Box::new(message),
+                response: Box::new(message.into_message()),
                 proof: Proof::Bogus,
             }));
         }
@@ -439,7 +439,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             // TODO change this to remove the NSECs, like we do for the others?
             return Err(NetError::from(DnsError::Nsec {
                 query: Box::new(query.clone()),
-                response: Box::new(message),
+                response: Box::new(message.into_message()),
                 proof: nsec_proof,
             }));
         }
