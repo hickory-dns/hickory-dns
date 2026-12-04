@@ -1,5 +1,6 @@
 use std::future::poll_fn;
 use std::io;
+use std::mem::discriminant;
 use std::net::{IpAddr, Ipv4Addr};
 use std::slice;
 use std::str::FromStr;
@@ -555,13 +556,24 @@ fn test_distrust_nx_responses() {
 
     let query = Query::new(Name::from_str("www.example.").unwrap(), RecordType::A);
 
-    const RETRYABLE_ERRORS: &[ResponseCode] = &[ResponseCode::NXDomain];
-    // Return an error response code, but have the client not trust that response.
+    let soa = soa_record(query.name.clone(), Name::from_str("example.").unwrap());
+    let ns = ns_record(query.name.clone(), Name::from_str("ns1.example.").unwrap());
+
+    let cases = [
+        (ResponseCode::NXDomain, vec![], true),
+        (ResponseCode::NXDomain, vec![ns.clone()], true),
+        (ResponseCode::NoError, vec![], true),
+        (ResponseCode::NoError, vec![soa, ns.clone()], true),
+        // Pure NS-only referral is not a negative response and must not retry.
+        (ResponseCode::NoError, vec![ns], false),
+    ];
+    // `MockClientHandle` pops responses LIFO, so reverse `cases` to match the loop order.
     let error_nameserver = mock_udp_nameserver_trust_nx(
-        RETRYABLE_ERRORS
+        cases
             .iter()
-            .map(|response_code| {
-                let mut error_message = message(query.clone(), vec![], vec![], vec![]);
+            .rev()
+            .map(|(response_code, authorities, _)| {
+                let mut error_message = message(query.clone(), vec![], authorities.clone(), vec![]);
                 error_message.metadata.response_code = *response_code;
                 Ok(DnsResponse::from_message(error_message).unwrap())
             })
@@ -574,7 +586,7 @@ fn test_distrust_nx_responses() {
     let v4_record = v4_record(query.name.clone(), Ipv4Addr::new(127, 0, 0, 2));
     let success_message = message(query.clone(), vec![v4_record.clone()], vec![], vec![]);
     let fallback_nameserver = mock_udp_nameserver_trust_nx(
-        vec![Ok(DnsResponse::from_message(success_message).unwrap()); RETRYABLE_ERRORS.len()],
+        vec![Ok(DnsResponse::from_message(success_message).unwrap()); cases.len()],
         ResolverOpts::default(),
         false,
     );
@@ -583,14 +595,29 @@ fn test_distrust_nx_responses() {
     opts.num_concurrent_reqs = 1;
     opts.server_ordering_strategy = ServerOrderingStrategy::UserProvidedOrder;
     let pool = mock_nameserver_pool(vec![error_nameserver, fallback_nameserver], None, opts);
-    for response_code in RETRYABLE_ERRORS.iter() {
-        let fut = pool.send(build_request(query.clone()));
-        let response = block_on(fut).expect("query did not eventually succeed");
-        assert_eq!(
-            response.answers,
-            slice::from_ref(&v4_record),
-            "did not see expected fallback behavior on response code `{response_code}`"
-        );
+    for (response_code, _, should_retry) in &cases {
+        let result = block_on(pool.send(build_request(query.clone())));
+        if *should_retry {
+            let response = result.expect("query did not eventually succeed");
+            assert_eq!(
+                response.answers,
+                slice::from_ref(&v4_record),
+                "did not see expected fallback behavior on response code `{response_code}`"
+            );
+        } else {
+            assert!(
+                matches!(
+                    result,
+                    Err(NetError::Dns(DnsError::NoRecordsFound(NoRecords {
+                        response_code: ResponseCode::NoError,
+                        soa: None,
+                        ns: Some(_),
+                        ..
+                    })))
+                ),
+                "pure referral should not retry, got {result:?}"
+            );
+        }
     }
 }
 
@@ -663,7 +690,7 @@ fn test_user_provided_server_order() {
 }
 
 #[test]
-fn test_return_first_terminal_error_after_servfail() {
+fn test_return_error_from_highest_priority_nameserver() {
     subscribe();
 
     let query = Query::new(Name::from_str("www.example.").unwrap(), RecordType::A);
@@ -682,11 +709,7 @@ fn test_return_first_terminal_error_after_servfail() {
             let response =
                 DnsError::from_response(DnsResponse::from_message(error_message).unwrap(), true)
                     .expect_err("error code should result in resolve error");
-            mock_nameserver(
-                vec![Err(response.into())],
-                ProtocolConfig::Udp,
-                ResolverOpts::default(),
-            )
+            mock_udp_nameserver_trust_nx(vec![Err(response.into())], ResolverOpts::default(), true)
         })
         .collect();
 
@@ -699,15 +722,37 @@ fn test_return_first_terminal_error_after_servfail() {
     let error = block_on(future).expect_err(
         "DNS query should result in a `ResolveError` since all name servers return error responses",
     );
-    let expected_response_code = ResponseCode::Refused;
+    let expected_response_code = ERROR_RESPONSE_CODES.first().unwrap();
     eprintln!("error is: {error}");
 
     match error {
         NetError::Dns(DnsError::ResponseCode(response_code))
-            if response_code == expected_response_code => {}
+            if response_code == *expected_response_code => {}
         error => {
             panic!("expected error with response code `{expected_response_code:?}`, got {error:#?}")
         }
+    }
+}
+
+#[test]
+fn test_spoofed_udp_mismatch_preserved_on_udp_only_pool() {
+    subscribe();
+
+    let query = Query::new(Name::from_str("www.example.").unwrap(), RecordType::A);
+    for expected in [NetError::QueryCaseMismatch, NetError::MessageIdMismatch] {
+        let server = mock_nameserver(
+            vec![Err(expected.clone())],
+            ProtocolConfig::Udp,
+            ResolverOpts::default(),
+        );
+        let pool = mock_nameserver_pool(vec![server], None, ResolverOpts::default());
+        let err = block_on(pool.send(build_request(query.clone())))
+            .expect_err("UDP-only pool should fail after spoofed response disables UDP");
+        assert_eq!(
+            discriminant(&err),
+            discriminant(&expected),
+            "expected {expected:?}, got {err:?}"
+        );
     }
 }
 
