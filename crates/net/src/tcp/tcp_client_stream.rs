@@ -10,8 +10,11 @@ use core::pin::Pin;
 use core::task::{Context, Poll, ready};
 use core::time::Duration;
 use std::future::Future;
+use std::io;
 
-use futures_util::{StreamExt, stream::Stream};
+use bytes::Bytes;
+use futures_util::{SinkExt, StreamExt, stream::Stream};
+use tracing::debug;
 
 use crate::error::NetError;
 use crate::proto::op::SerialMessage;
@@ -21,7 +24,7 @@ use crate::runtime::TokioTime;
 use crate::runtime::iocompat::AsyncIoTokioAsStd;
 use crate::runtime::{DnsTcpStream, RuntimeProvider, Spawn};
 use crate::tcp::TcpStream;
-use crate::xfer::{DnsClientStream, DnsExchange};
+use crate::xfer::{DnsClientStream, DnsExchange, StreamReceiver};
 use crate::{BufDnsStreamHandle, DnsMultiplexer};
 
 /// Tcp client stream
@@ -33,6 +36,7 @@ where
     S: DnsTcpStream,
 {
     tcp_stream: TcpStream<S>,
+    outbound_messages: StreamReceiver,
 }
 
 impl<S: DnsTcpStream> TcpClientStream<S> {
@@ -83,19 +87,46 @@ impl<S: DnsTcpStream> TcpClientStream<S> {
         (
             async move {
                 let tcp = provider.connect_tcp(peer_addr, bind_addr, timeout).await?;
-                Ok(Self::from_stream(TcpStream::from_stream_with_receiver(
-                    tcp,
-                    peer_addr,
+                Ok(Self::from_stream(
+                    TcpStream::new(tcp, peer_addr),
                     outbound_messages,
-                )))
+                ))
             },
             sender,
         )
     }
 
-    /// Wraps the TcpStream in TcpClientStream
-    pub fn from_stream(tcp_stream: TcpStream<S>) -> Self {
-        Self { tcp_stream }
+    /// Wraps the TcpStream in TcpClientStream, writing the messages from `outbound_messages`
+    pub fn from_stream(tcp_stream: TcpStream<S>, outbound_messages: StreamReceiver) -> Self {
+        Self {
+            tcp_stream,
+            outbound_messages,
+        }
+    }
+
+    /// Writes queued messages until all are written and flushed, or the socket is not ready.
+    fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        loop {
+            ready!(self.tcp_stream.poll_ready_unpin(cx))?;
+            let Poll::Ready(Some(message)) = self.outbound_messages.poll_next_unpin(cx) else {
+                break;
+            };
+
+            let (buffer, dst) = message.into_parts();
+            // This is TCP, so a message for any other destination is an error.
+            let peer = self.tcp_stream.peer_addr();
+            if peer != dst {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("mismatched peer: {peer} and dst: {dst}"),
+                )));
+            }
+
+            debug!("sending message len: {} to: {}", buffer.len(), dst);
+            self.tcp_stream.start_send_unpin(Bytes::from(buffer))?;
+        }
+
+        self.tcp_stream.poll_flush_unpin(cx)
     }
 }
 
@@ -111,6 +142,11 @@ impl<S: DnsTcpStream> Stream for TcpClientStream<S> {
     type Item = Result<SerialMessage, NetError>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        // Queued messages are written before anything is read.
+        if let Err(error) = ready!(self.poll_send(cx)) {
+            return Poll::Ready(Some(Err(NetError::from(error))));
+        }
+
         match ready!(self.tcp_stream.poll_next_unpin(cx)) {
             Some(Ok(message)) => Poll::Ready(Some(Ok(SerialMessage::new(
                 Vec::from(message),
