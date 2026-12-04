@@ -391,7 +391,7 @@ async fn test_exclude_nsec3(
     let zone = Name::parse("example.", None).unwrap();
     let nsec3_name = Name::parse(nsec3_owner_name, Some(&zone)).unwrap();
 
-    let mut modified_response = original_response.clone();
+    let mut modified_response = original_response.clone().into_message();
     modified_response
         .authorities
         .retain(|record| record.name != nsec3_name);
@@ -407,7 +407,7 @@ async fn test_exclude_nsec3(
     let mock = MockHandler::new(
         query_name.into(),
         query_type,
-        modified_response,
+        DnsResponse::from_message(modified_response).unwrap(),
         dnskey_response.clone(),
     );
     let (mut client, _mock_server) =
