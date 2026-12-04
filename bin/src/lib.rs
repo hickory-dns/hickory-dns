@@ -619,7 +619,6 @@ struct ServerSetup<'a> {
     /// Timeout for receiving a complete request over a connection.
     request_timeout: Option<Duration>,
     /// Timeout for sending a complete response over a connection.
-    #[cfg_attr(not(any(feature = "__https", feature = "__quic")), allow(dead_code))]
     response_timeout: Option<Duration>,
     /// Timeout before closing an idle connection.
     idle_timeout: Option<Duration>,
@@ -685,8 +684,11 @@ impl ServerSetup<'_> {
                     .context("failed to lookup local address")?
             );
 
-            self.server
-                .register(Tcp::new(tcp_listener).stream_timeout(self.stream_timeout()));
+            self.server.register(
+                Tcp::new(tcp_listener)
+                    .stream_timeout(self.stream_timeout())
+                    .response_timeout(self.response_timeout),
+            );
         }
 
         Ok(())
@@ -735,7 +737,8 @@ impl ServerSetup<'_> {
             self.server.register(
                 Tls::new(tls_listener, Arc::new(tls_config))
                     .handshake_timeout(self.handshake_timeout)
-                    .stream_timeout(self.stream_timeout()),
+                    .stream_timeout(self.stream_timeout())
+                    .response_timeout(self.response_timeout),
             );
         }
         Ok(())
