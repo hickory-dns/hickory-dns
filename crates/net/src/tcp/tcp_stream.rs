@@ -78,22 +78,6 @@ impl<S: DnsTcpStream> TcpStream<S> {
         self.peer_addr
     }
 
-    fn pollable_split(
-        &mut self,
-    ) -> (
-        &mut S,
-        &mut StreamReceiver,
-        &mut Option<WriteTcpState>,
-        &mut ReadTcpState,
-    ) {
-        (
-            &mut self.socket,
-            &mut self.outbound_messages,
-            &mut self.send_state,
-            &mut self.read_state,
-        )
-    }
-
     /// Initializes a TcpStream with an established connection.
     ///
     /// Uses the default buffer size (32) for the outbound message queue.
@@ -130,20 +114,16 @@ impl<S: DnsTcpStream> TcpStream<S> {
 impl<S: DnsTcpStream> TcpStream<S> {
     /// Writes queued messages until all are written and flushed, or the socket is not ready.
     fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let peer = self.peer_addr;
-        let (socket, outbound_messages, send_state, _) = self.pollable_split();
-        let mut socket = Pin::new(socket);
-        let mut outbound_messages = Pin::new(outbound_messages);
-
+        let mut socket = Pin::new(&mut self.socket);
         loop {
             // in the case we are sending, send it all?
-            if send_state.is_some() {
+            if self.send_state.is_some() {
                 // sending...
-                match send_state {
+                match &mut self.send_state {
                     Some(WriteTcpState::LenBytes { pos, length, bytes }) => {
                         let wrote = ready!(socket.as_mut().poll_write_vectored(
                             cx,
-                            &[IoSlice::new(&length[*pos..]), IoSlice::new(bytes)]
+                            &[IoSlice::new(&length[*pos..]), IoSlice::new(bytes)],
                         ))?;
                         *pos += wrote;
                     }
@@ -158,40 +138,40 @@ impl<S: DnsTcpStream> TcpStream<S> {
                 }
 
                 // get current state
-                let current_state = send_state.take();
+                let current_state = self.send_state.take();
 
                 // switch states
                 match current_state {
                     Some(WriteTcpState::LenBytes { pos, length, bytes }) => {
                         if pos < length.len() {
-                            *send_state = Some(WriteTcpState::LenBytes { pos, length, bytes });
+                            self.send_state = Some(WriteTcpState::LenBytes { pos, length, bytes });
                         } else if pos < length.len() + bytes.len() {
-                            *send_state = Some(WriteTcpState::Bytes {
+                            self.send_state = Some(WriteTcpState::Bytes {
                                 pos: pos - length.len(),
                                 bytes,
                             });
                         } else {
-                            *send_state = Some(WriteTcpState::Flushing);
+                            self.send_state = Some(WriteTcpState::Flushing);
                         }
                     }
                     Some(WriteTcpState::Bytes { pos, bytes }) => {
                         if pos < bytes.len() {
-                            *send_state = Some(WriteTcpState::Bytes { pos, bytes });
+                            self.send_state = Some(WriteTcpState::Bytes { pos, bytes });
                         } else {
                             // At this point we successfully delivered the entire message.
                             //  flush
-                            *send_state = Some(WriteTcpState::Flushing);
+                            self.send_state = Some(WriteTcpState::Flushing);
                         }
                     }
                     Some(WriteTcpState::Flushing) => {
                         // At this point we successfully delivered the entire message.
-                        send_state.take();
+                        self.send_state.take();
                     }
                     None => (),
                 };
             } else {
                 // then see if there is more to send
-                match outbound_messages.as_mut().poll_next(cx)
+                match Pin::new(&mut self.outbound_messages).poll_next(cx)
                     // .map_err(|()| io::Error::new(io::ErrorKind::Other, "unknown"))?
                 {
                     // already handled above, here to make sure the poll() pops the next message
@@ -201,10 +181,10 @@ impl<S: DnsTcpStream> TcpStream<S> {
 
                         // This is an error if the destination is not our peer (this is TCP after all)
                         //  This will kill the connection...
-                        if peer != dst {
+                        if self.peer_addr != dst {
                             return Poll::Ready(Err(io::Error::new(
                                 io::ErrorKind::InvalidData,
-                                format!("mismatched peer: {peer} and dst: {dst}"),
+                                format!("mismatched peer: {} and dst: {dst}", self.peer_addr),
                             )));
                         }
 
@@ -222,7 +202,7 @@ impl<S: DnsTcpStream> TcpStream<S> {
                         let len = len.to_be_bytes();
 
                         debug!("sending message len: {} to: {}", buffer.len(), dst);
-                        *send_state = Some(WriteTcpState::LenBytes {
+                        self.send_state = Some(WriteTcpState::LenBytes {
                             pos: 0,
                             length: len,
                             bytes: buffer,
@@ -245,21 +225,20 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
     type Item = io::Result<SerialMessage>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = &mut *self;
+
         // Queued messages are written before anything is read.
-        if let Err(error) = ready!(self.poll_send(cx)) {
+        if let Err(error) = ready!(this.poll_send(cx)) {
             return Poll::Ready(Some(Err(error)));
         }
 
-        let src_addr = self.peer_addr;
-        let (socket, _, _, read_state) = self.pollable_split();
-        let mut socket = Pin::new(socket);
-
+        let mut socket = Pin::new(&mut this.socket);
         // this will loop while there is data to read, or the data has been read, or an IO
         //  event would block
         loop {
             // Evaluates the next state. If None is the result, then no state change occurs,
             //  if Some(_) is returned, then that will be used as the next state.
-            let new_state: Option<ReadTcpState> = match read_state {
+            let new_state: Option<ReadTcpState> = match &mut this.read_state {
                 ReadTcpState::LenBytes { pos, bytes } => {
                     // debug!("reading length {}", bytes.len());
                     let read = ready!(socket.as_mut().poll_read(cx, &mut bytes[*pos..]))?;
@@ -327,9 +306,11 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
             // this will move to the next state,
             //  if it was a completed receipt of bytes, then it will move out the bytes
             if let Some(state) = new_state {
-                if let ReadTcpState::Bytes { pos, bytes } = mem::replace(read_state, state) {
+                if let ReadTcpState::Bytes { pos, bytes } =
+                    mem::replace(&mut this.read_state, state)
+                {
                     assert_eq!(pos, bytes.len());
-                    return Poll::Ready(Some(Ok(SerialMessage::new(bytes, src_addr))));
+                    return Poll::Ready(Some(Ok(SerialMessage::new(bytes, this.peer_addr))));
                 }
             }
         }
