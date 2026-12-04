@@ -8,7 +8,7 @@
 //! `DnsResponse` wraps a `Message` and any associated connection details
 
 use alloc::vec::Vec;
-use core::ops::{Deref, DerefMut};
+use core::ops::Deref;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -169,12 +169,6 @@ impl Deref for DnsResponse {
 
     fn deref(&self) -> &Self::Target {
         &self.message
-    }
-}
-
-impl DerefMut for DnsResponse {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.message
     }
 }
 
