@@ -813,16 +813,18 @@ pub(crate) enum ConfigError {
 
 /// Parse a timeout configuration value, in seconds.
 ///
-/// If the value is null or zero, the timeout is disabled.
+/// If the value is zero, the timeout is disabled.
 fn parse_timeout<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Duration>, D::Error> {
     let seconds = f64::deserialize(deserializer)?;
     if seconds == 0.0 {
         return Ok(None);
     }
-    if seconds.is_sign_negative() {
-        return Err(D::Error::custom("timeout duration was negative"));
+    match Duration::try_from_secs_f64(seconds) {
+        Ok(duration) => Ok(Some(duration)),
+        Err(e) => Err(D::Error::custom(format_args!(
+            "invalid timeout duration: {e}"
+        ))),
     }
-    Ok(Some(Duration::from_secs_f64(seconds)))
 }
 
 #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
