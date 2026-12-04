@@ -366,19 +366,15 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             })
             .collect::<Vec<_>>();
 
-        let nsecs = message
-            .authorities
+        // Only the zone that is authoritative for the query name can deny that name, so the
+        // proof is limited to NSEC records signed by a zone at or above it. `nsec_records` is
+        // keyed by the RRSIG signer's zone name. `Nsec3RecordInfo` applies the equivalent check
+        // to NSEC3 records.
+        let nsecs = nsec_records
             .iter()
-            .filter_map(|rr| {
-                if rr.proof == Proof::Secure {
-                    match &rr.data {
-                        RData::DNSSEC(DNSSECRData::NSEC(nsec)) => Some((&rr.name, nsec)),
-                        _ => None,
-                    }
-                } else {
-                    None
-                }
-            })
+            .filter(|(zone, _)| zone.zone_of(&query.name))
+            .flat_map(|(_, records)| records.iter())
+            .map(|pair| (&*pair.name, &pair.rdata))
             .collect::<Vec<_>>();
 
         // Both NSEC and NSEC3 records cannot coexist during
