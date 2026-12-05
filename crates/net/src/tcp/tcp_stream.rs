@@ -17,7 +17,6 @@ use futures_util::stream::Stream;
 use futures_util::{self, Sink, SinkExt, future::poll_fn, ready};
 use tracing::debug;
 
-use crate::proto::op::SerialMessage;
 use crate::runtime::DnsTcpStream;
 use crate::xfer::{BufDnsStreamHandle, StreamReceiver};
 
@@ -130,7 +129,7 @@ impl<S: DnsTcpStream> TcpStream<S> {
 }
 
 impl<S: DnsTcpStream> Stream for TcpStream<S> {
-    type Item = io::Result<SerialMessage>;
+    type Item = io::Result<Bytes>;
 
     /// Reads the next message, or returns `None` if the peer closed the connection between
     /// messages.
@@ -148,10 +147,7 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
                 let len = usize::from(u16::from_be_bytes([this.rx[0], this.rx[1]]));
                 if this.rx.len() >= 2 + len {
                     this.rx.advance(2);
-                    return Poll::Ready(Some(Ok(SerialMessage::new(
-                        this.rx.split_to(len).to_vec(),
-                        this.peer_addr,
-                    ))));
+                    return Poll::Ready(Some(Ok(this.rx.split_to(len).freeze())));
                 }
             }
 
@@ -287,8 +283,8 @@ mod tests {
 
         peer.write_all(&[0, 0, 0, 1, 7]).await.unwrap();
         let empty = stream.next().await.unwrap().unwrap();
-        assert!(empty.bytes().is_empty());
+        assert!(empty.is_empty());
         let message = stream.next().await.unwrap().unwrap();
-        assert_eq!(message.bytes(), [7]);
+        assert_eq!(message[..], [7]);
     }
 }
