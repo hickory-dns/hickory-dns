@@ -12,9 +12,9 @@ use core::pin::Pin;
 use core::task::{Context, Poll};
 use std::io;
 
-use bytes::{Buf, BufMut, BytesMut};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 use futures_util::stream::Stream;
-use futures_util::{self, ready};
+use futures_util::{self, Sink, SinkExt, ready};
 use tracing::debug;
 
 use crate::proto::op::SerialMessage;
@@ -73,18 +73,7 @@ impl<S: DnsTcpStream> TcpStream<S> {
     /// Writes queued messages until all are written and flushed, or the socket is not ready.
     fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         loop {
-            while !self.tx.is_empty() {
-                let socket = Pin::new(&mut self.socket);
-                let n = ready!(socket.poll_write(cx, &self.tx))?;
-                if n == 0 {
-                    return Poll::Ready(Err(io::Error::new(
-                        io::ErrorKind::WriteZero,
-                        "failed to write message to the socket",
-                    )));
-                }
-                self.tx.advance(n);
-            }
-
+            ready!(self.poll_flush_unpin(cx))?;
             let Poll::Ready(Some(message)) = Pin::new(&mut self.outbound_messages).poll_next(cx)
             else {
                 break;
@@ -99,23 +88,11 @@ impl<S: DnsTcpStream> TcpStream<S> {
                 )));
             }
 
-            let Ok(len) = u16::try_from(buffer.len()) else {
-                return Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "message of {} bytes does not fit the 16-bit TCP length prefix",
-                        buffer.len()
-                    ),
-                )));
-            };
-
             debug!("sending message len: {} to: {}", buffer.len(), dst);
-            self.tx.reserve(2 + buffer.len());
-            self.tx.put_u16(len);
-            self.tx.extend_from_slice(&buffer);
+            self.start_send_unpin(Bytes::from(buffer))?;
         }
 
-        Pin::new(&mut self.socket).poll_flush(cx)
+        self.poll_flush_unpin(cx)
     }
 
     /// Reads bytes from the socket into the read buffer, returning how many were read.
@@ -173,6 +150,52 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
     }
 }
 
+impl<S: DnsTcpStream> Sink<Bytes> for TcpStream<S> {
+    type Error = io::Error;
+
+    fn poll_ready(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn start_send(mut self: Pin<&mut Self>, message: Bytes) -> io::Result<()> {
+        let Ok(len) = u16::try_from(message.len()) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "message of {} bytes does not fit the 16-bit TCP length prefix",
+                    message.len()
+                ),
+            ));
+        };
+
+        self.tx.reserve(2 + message.len());
+        self.tx.put_u16(len);
+        self.tx.extend_from_slice(&message);
+        Ok(())
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = &mut *self;
+        while !this.tx.is_empty() {
+            let n = ready!(Pin::new(&mut this.socket).poll_write(cx, &this.tx))?;
+            if n == 0 {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "failed to write message to the socket",
+                )));
+            }
+            this.tx.advance(n);
+        }
+
+        Pin::new(&mut this.socket).poll_flush(cx)
+    }
+
+    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        ready!(self.as_mut().poll_flush(cx))?;
+        Pin::new(&mut self.socket).poll_close(cx)
+    }
+}
+
 /// The most bytes read from the socket at once, so the read buffer grows as bytes arrive.
 const READ_CHUNK: usize = 4096;
 
@@ -180,18 +203,16 @@ const READ_CHUNK: usize = 4096;
 #[cfg(feature = "tokio")]
 mod tests {
     use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-    use core::time::Duration;
     use std::io;
 
-    use futures_util::StreamExt;
+    use bytes::Bytes;
+    use futures_util::{SinkExt, StreamExt};
     use test_support::subscribe;
     use tokio::io::AsyncWriteExt;
 
     use super::TcpStream;
-    use crate::proto::op::SerialMessage;
     use crate::runtime::{RuntimeProvider, TokioRuntimeProvider};
     use crate::tcp::tests::tcp_stream_test;
-    use crate::xfer::dns_handle::DnsStreamHandle;
 
     #[tokio::test]
     async fn test_tcp_stream_ipv4() {
@@ -216,20 +237,11 @@ mod tests {
             .await
             .unwrap();
         let (_server, _) = listener.accept().unwrap();
-        let (mut stream, mut sender) = TcpStream::from_stream(tcp, server_addr);
+        let (mut stream, _) = TcpStream::from_stream(tcp, server_addr);
 
         // 65536 bytes would wrap to a length prefix of 0
-        let oversized = vec![0; usize::from(u16::MAX) + 1];
-        sender
-            .send(SerialMessage::new(oversized, server_addr))
-            .unwrap();
-
-        let result = tokio::time::timeout(Duration::from_secs(5), stream.next())
-            .await
-            .expect("oversized message was written instead of rejected");
-        let Some(Err(error)) = result else {
-            panic!("expected an error for the oversized message");
-        };
+        let oversized = Bytes::from(vec![0; usize::from(u16::MAX) + 1]);
+        let error = stream.send(oversized).await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
