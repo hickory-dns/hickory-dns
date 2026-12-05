@@ -17,7 +17,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures_util::{StreamExt, future::poll_fn};
+use futures_util::{SinkExt, StreamExt, future::poll_fn};
 use hickory_net::runtime::{Accepted, DnsTcpListener, DnsTcpStream, DnsUdpSocket};
 use hickory_proto::{
     op::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
@@ -42,14 +42,11 @@ use crate::net::{
 };
 use crate::{
     access::AccessControl,
-    net::{
-        BufDnsStreamHandle, DnsStreamHandle, NetError, runtime::TokioTime, tcp::TcpStream,
-        xfer::Protocol,
-    },
+    net::{NetError, runtime::TokioTime, tcp::TcpStream, xfer::Protocol},
     proto::{
         op::{
             Header, LowerQuery, MessageRequest, MessageType, Metadata, OpCode, Queries,
-            ResponseCode, SerialMessage,
+            ResponseCode,
         },
         serialize::binary::{BinDecodable, BinDecoder},
     },
@@ -497,7 +494,7 @@ async fn stream_handler(
     stream_timeout: Option<Duration>,
     cx: &ServerContext<impl RequestHandler>,
 ) {
-    let (mut stream, stream_handle) = TcpStream::from_stream(stream, src_addr);
+    let (mut stream, _) = TcpStream::from_stream(stream, src_addr);
 
     loop {
         let message = match optional_timeout(stream_timeout, stream.next()).await {
@@ -514,8 +511,24 @@ async fn stream_handler(
         };
 
         // we don't spawn here to limit clients from getting too many resources
-        cx.handle_raw_request(message, protocol, stream_handle.clone())
-            .await;
+        let Some((info, reporter)) = cx
+            .handle_request(Bytes::from(message.into_parts().0), src_addr, protocol)
+            .await
+        else {
+            continue;
+        };
+
+        match optional_timeout(stream_timeout, stream.send(Bytes::from(info.bytes))).await {
+            Ok(Ok(())) => reporter.report(&info.header),
+            Ok(Err(error)) => {
+                warn!(%src_addr, %error, "failed to send {protocol} response");
+                return;
+            }
+            Err(_) => {
+                debug!(%src_addr, "timeout sending {protocol} response");
+                return;
+            }
+        }
     }
 }
 
@@ -627,26 +640,6 @@ impl<T> ServerContext<T> {
 }
 
 impl<T: RequestHandler> ServerContext<T> {
-    async fn handle_raw_request(
-        &self,
-        message: SerialMessage,
-        protocol: Protocol,
-        mut stream_handle: BufDnsStreamHandle,
-    ) {
-        let (message, src_addr) = message.into_parts();
-        let Some((info, reporter)) = self
-            .handle_request(Bytes::from(message), src_addr, protocol)
-            .await
-        else {
-            return;
-        };
-
-        match stream_handle.send(SerialMessage::new(info.bytes, src_addr)) {
-            Ok(()) => reporter.report(&info.header),
-            Err(error) => warn!(%error, "failed to send response"),
-        }
-    }
-
     /// Decodes and handles a request
     async fn handle_request(
         &self,
