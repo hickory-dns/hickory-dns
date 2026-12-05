@@ -265,10 +265,10 @@ mod tests {
     use std::io;
 
     use test_support::subscribe;
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::time::timeout;
 
-    use super::TcpStream;
+    use super::{TRIM_THRESHOLD, TcpStream};
     use crate::runtime::{RuntimeProvider, TokioRuntimeProvider};
     use crate::tcp::tests::tcp_stream_test;
 
@@ -427,5 +427,42 @@ mod tests {
         // Only the prefix has been read, so the buffer has not grown to the announced length.
         assert_eq!(stream.rx.len(), 2);
         assert!(stream.rx.capacity() < 2 + usize::from(u16::MAX));
+    }
+
+    #[tokio::test]
+    async fn test_tcp_stream_drops_oversized_buffers() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp);
+
+        let large = vec![7; usize::from(u16::MAX)];
+        let peer_task = tokio::spawn(async move {
+            let mut buf = vec![0; 2 + usize::from(u16::MAX)];
+            peer.read_exact(&mut buf).await.unwrap();
+            peer.write_all(&buf).await.unwrap();
+            peer
+        });
+
+        stream.send(&large).await.unwrap();
+        assert_eq!(stream.tx.capacity(), 0);
+
+        let received = stream.recv().await.unwrap().unwrap();
+        assert_eq!(received, large);
+        assert!(stream.rx.capacity() > TRIM_THRESHOLD);
+
+        let mut peer = peer_task.await.unwrap();
+        peer.write_all(&[0, 1, 9]).await.unwrap();
+        let small = stream.recv().await.unwrap().unwrap();
+        assert_eq!(small, [9]);
+        assert!(stream.rx.capacity() <= TRIM_THRESHOLD);
     }
 }
