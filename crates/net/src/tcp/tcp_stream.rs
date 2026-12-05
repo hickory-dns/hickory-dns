@@ -14,7 +14,7 @@ use std::io;
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use futures_util::stream::Stream;
-use futures_util::{self, Sink, SinkExt, ready};
+use futures_util::{self, Sink, SinkExt, future::poll_fn, ready};
 use tracing::debug;
 
 use crate::proto::op::SerialMessage;
@@ -34,6 +34,23 @@ pub struct TcpStream<S: DnsTcpStream> {
 }
 
 impl<S: DnsTcpStream> TcpStream<S> {
+    /// Waits until the next message has started to arrive; see [`Self::poll_wait()`].
+    pub async fn wait(&mut self) -> io::Result<bool> {
+        poll_fn(|cx| self.poll_wait(cx)).await
+    }
+
+    /// Waits until the next message has started to arrive.
+    ///
+    /// Returns `false` if the peer closed the connection before it did. This tells how long the
+    /// connection has been idle apart from how long a message takes to arrive.
+    pub fn poll_wait(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<bool>> {
+        if self.rx.is_empty() {
+            ready!(self.poll_fill(cx))?;
+        }
+
+        Poll::Ready(Ok(!self.rx.is_empty()))
+    }
+
     /// Returns the address of the peer connection.
     pub fn peer_addr(&self) -> SocketAddr {
         self.peer_addr
