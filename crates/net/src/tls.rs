@@ -30,7 +30,7 @@ use crate::{
         iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
     },
     tcp::{TcpClientStream, TcpStream},
-    xfer::{BufDnsStreamHandle, CONNECT_TIMEOUT, DnsExchange, DnsMultiplexer, StreamReceiver},
+    xfer::{BufDnsStreamHandle, CONNECT_TIMEOUT, DnsExchange, DnsMultiplexer},
 };
 
 /// Type of TlsClientStream used with Rustls
@@ -127,17 +127,15 @@ pub fn tls_client_connect_with_bind_addr<P: RuntimeProvider>(
     //  sending and receiving tcp packets.
     let stream = async move {
         let tcp = provider.connect_tcp(name_server, bind_addr, None).await?;
-        connect_tls_stream(
-            tls_connector,
-            tcp,
-            name_server,
-            server_name,
-            outbound_messages,
-        )
-        .await
+        connect_tls_stream(tls_connector, tcp, name_server, server_name).await
     };
 
-    let new_future = Box::pin(async { Ok(TcpClientStream::from_stream(stream.await?)) });
+    let new_future = Box::pin(async {
+        Ok(TcpClientStream::from_stream(
+            stream.await?,
+            outbound_messages,
+        ))
+    });
 
     (new_future, message_sender)
 }
@@ -163,19 +161,16 @@ fn tls_client_connect_with_future<S: DnsTcpStream>(
 
     // This set of futures collapses the next tcp socket into a stream which can be used for
     //  sending and receiving tcp packets.
-    let stream = async move {
-        connect_tls_stream(
-            tls_connector,
-            stream,
-            socket_addr,
-            server_name,
-            outbound_messages,
-        )
-        .await
-    };
+    let stream =
+        async move { connect_tls_stream(tls_connector, stream, socket_addr, server_name).await };
 
     (
-        async move { Ok(TcpClientStream::from_stream(stream.await?)) },
+        async move {
+            Ok(TcpClientStream::from_stream(
+                stream.await?,
+                outbound_messages,
+            ))
+        },
         message_sender,
     )
 }
@@ -185,7 +180,6 @@ pub(super) async fn connect_tls_stream<S: DnsTcpStream>(
     stream: S,
     name_server: SocketAddr,
     server_name: ServerName<'static>,
-    outbound_messages: StreamReceiver,
 ) -> Result<TcpStream<AsyncIoTokioAsStd<TokioTlsClientStream<S>>>, NetError> {
     let stream = AsyncIoStdAsTokio(stream);
     let s = match timeout(CONNECT_TIMEOUT, tls_connector.connect(server_name, stream)).await {
@@ -197,23 +191,7 @@ pub(super) async fn connect_tls_stream<S: DnsTcpStream>(
         }
     };
 
-    Ok(TcpStream::from_stream_with_receiver(
-        AsyncIoTokioAsStd(s),
-        name_server,
-        outbound_messages,
-    ))
-}
-
-/// Initializes a TlsStream with an existing tokio_tls::TlsStream.
-///
-/// This is intended for use with a TlsListener and Incoming connections
-pub fn tls_from_stream<S: DnsTcpStream>(
-    stream: S,
-    peer_addr: SocketAddr,
-) -> (TlsStream<S>, BufDnsStreamHandle) {
-    let (message_sender, outbound_messages) = BufDnsStreamHandle::new(peer_addr);
-    let stream = TcpStream::from_stream_with_receiver(stream, peer_addr, outbound_messages);
-    (stream, message_sender)
+    Ok(TcpStream::new(AsyncIoTokioAsStd(s), name_server))
 }
 
 /// Make a new [`ClientConfig`] with the default settings
@@ -247,9 +225,6 @@ pub fn default_provider() -> CryptoProvider {
 pub fn default_provider() -> CryptoProvider {
     crypto::ring::default_provider()
 }
-
-/// Predefined type for abstracting the base I/O TlsStream with TokioTls
-pub type TlsStream<S> = TcpStream<S>;
 
 /// Predefined type for abstracting the TlsClientStream with TokioTls
 pub type TokioTlsClientStream<S> = tokio_rustls::client::TlsStream<AsyncIoStdAsTokio<S>>;
