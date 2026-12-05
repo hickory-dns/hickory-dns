@@ -263,4 +263,27 @@ mod tests {
         let message = stream.next().await.unwrap().unwrap();
         assert_eq!(message[..], [1, 2, 3, 4, 5]);
     }
+
+    #[tokio::test]
+    async fn test_tcp_stream_yields_messages_arriving_together() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp, server_addr);
+
+        // Two messages arrive in one write.
+        peer.write_all(&[0, 3, 1, 2, 3, 0, 2, 4, 5]).await.unwrap();
+        let first = stream.next().await.unwrap().unwrap();
+        assert_eq!(first[..], [1, 2, 3]);
+        let second = stream.next().await.unwrap().unwrap();
+        assert_eq!(second[..], [4, 5]);
+    }
 }
