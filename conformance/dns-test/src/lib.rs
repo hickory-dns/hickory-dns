@@ -140,7 +140,7 @@ fn parse_implementation(env_var: &str) -> Implementation {
                 panic!(
                     "the syntax of {env_var} is 'hickory $URL $CRYPTO_PROVIDER', e.g. \
                     'hickory /tmp/hickory aws-lc-rs' or \
-                    'hickory https://github.com/owner/repo ring'"
+                    'hickory https://github.com/owner/repo aws-lc-rs'"
                 )
             };
             Implementation::Hickory {

@@ -24,7 +24,6 @@ In order to use DNSSEC you must enable a cargo feature corresponding to your
 desired cryptography provider:
 
 * `dnssec-aws-lc-rs`
-* `dnssec-ring`
 
 ## Other crate features
 

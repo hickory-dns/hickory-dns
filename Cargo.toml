@@ -71,7 +71,6 @@ rustls-platform-verifier = "0.7"
 rustls-pki-types = "1.10"
 tokio-rustls = { version = "0.26", default-features = false }
 webpki-roots = "1"
-ring = "0.17"
 
 
 # net proto

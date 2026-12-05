@@ -19,7 +19,7 @@ futures = { version = "0.3.5", default-features = false }
 hex = "0.4.3"
 minijinja = "2"
 pretty_assertions = "1.4.0"
-rcgen = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde = { version = "1.0.196", features = ["derive"] }
 serde_json = "1.0.113"
 tempfile = "3.9.0"

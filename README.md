@@ -39,18 +39,15 @@ This repo consists of multiple crates:
 
 # Cryptography provider
 
-The `hickory-dns` application and lower-level library crates support choosing between two 
+The `hickory-dns` application and lower-level library crates support the following
 cryptography providers for protocols that require cryptography (DNSSEC, DNS-over-TLS, etc):
 
 1. [aws-lc-rs]
-2. [ring]
 
-Feature flags that require cryptography are suffixed by the choice of provider. For example, 
-for DNS-over-TLS the feature is offered as `tls-aws-lc-rs` or `tls-ring` depending on whether
-you wish to use `aws-lc-rs` or `ring`.
+Feature flags that require cryptography are suffixed by the choice of provider. For example,
+for DNS-over-TLS the feature is offered as `tls-aws-lc-rs` to use `aws-lc-rs`.
 
 [aws-lc-rs]: https://crates.io/crates/aws-lc-rs
-[ring]: https://crates.io/crates/ring
 
 # Status
 
@@ -60,7 +57,7 @@ The current root key is bundled into the system, and used by default. This gives
 validation of DNSKEY and DS records back to the root. NSEC and NSEC3 are
 implemented.
 
-Zones will be automatically resigned on any record updates via dynamic DNS. To enable DNSSEC, enable the `dnssec-ring` feature.
+Zones will be automatically resigned on any record updates via dynamic DNS. To enable DNSSEC, enable the `dnssec-aws-lc-rs` feature.
 
 Offline signing of records/zones is not presently supported.
 
@@ -100,9 +97,9 @@ Offline signing of records/zones is not presently supported.
 - [RFC 6844](https://tools.ietf.org/html/rfc6844): DNS Certification Authority Authorization Resource Record
 - [RFC 6944](https://tools.ietf.org/html/rfc6944): DNSKEY Algorithm Implementation Status
 - [RFC 6975](https://tools.ietf.org/html/rfc6975): Signaling Cryptographic Algorithm Understanding
-- [RFC 7858](https://tools.ietf.org/html/rfc7858): DNS over TLS (feature: `tls-aws-lc-rs`/`tls-ring`)
+- [RFC 7858](https://tools.ietf.org/html/rfc7858): DNS over TLS (feature: `tls-aws-lc-rs`)
 - [RFC 8162](https://tools.ietf.org/html/rfc8162): Using Secure DNS to Associate Certificates with Domain Names for S/MIME
-- [RFC 8484](https://tools.ietf.org/html/rfc8484): DNS over HTTPS, DoH (feature: `https-aws-lc-rs`/`https-ring`)
+- [RFC 8484](https://tools.ietf.org/html/rfc8484): DNS over HTTPS, DoH (feature: `https-aws-lc-rs`)
 
 ## RFCs in progress or not yet implemented
 

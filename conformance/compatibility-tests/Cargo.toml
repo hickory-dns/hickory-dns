@@ -8,8 +8,8 @@ version = "0.1.0"
 [dev-dependencies]
 dns-test.workspace = true
 futures.workspace = true
-hickory-net = { workspace = true, features = ["dnssec-ring"] }
-hickory-proto = { workspace = true, features = ["dnssec-ring"] }
+hickory-net = { workspace = true, features = ["dnssec-aws-lc-rs"] }
+hickory-proto = { workspace = true, features = ["dnssec-aws-lc-rs"] }
 test-support.workspace = true
 time.workspace = true
 tokio.workspace = true

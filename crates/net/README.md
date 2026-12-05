@@ -28,10 +28,10 @@ The following DNS protocols are optionally supported:
 In order to use these optional protocols you must enable a cargo feature
 corresponding to your desired cryptography provider:
 
-* DoT: `tls-aws-lc-rs` or `tls-ring`.
-* DoH: `https-aws-lc-rs` or `https-ring`
-* DoQ: `quic-aws-lc-rs` or `quic-ring`
-* DoH3: `h3-aws-lc-rs` or `h3-ring`
+* DoT: `tls-aws-lc-rs`.
+* DoH: `https-aws-lc-rs`
+* DoQ: `quic-aws-lc-rs`
+* DoH3: `h3-aws-lc-rs`
 
 ## DNSSEC
 
@@ -39,7 +39,6 @@ In order to use DNSSEC you must enable a cargo feature corresponding to your
 desired cryptography provider:
 
 * `dnssec-aws-lc-rs`
-* `dnssec-ring`
 
 ## Other crate features
 
