@@ -272,10 +272,10 @@ impl TcpServer {
                 while let Some(Ok(msg)) = stream.next().await {
                     println!(
                         "client request from tcp/{peer}: {:?}",
-                        Message::from_vec(msg.bytes())
+                        Message::from_vec(&msg)
                     );
 
-                    let resp = match handler.handle(msg.bytes(), Transport::Tcp).await {
+                    let resp = match handler.handle(&msg, Transport::Tcp).await {
                         Ok(Some(resp)) => resp,
                         Ok(None) => {
                             println!("no response returned from handler for request from {peer}");

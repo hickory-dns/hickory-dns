@@ -595,10 +595,7 @@ async fn stream_handler(
         };
 
         // we don't spawn here to limit clients from getting too many resources
-        let Some((info, reporter)) = cx
-            .handle_request(Bytes::from(message.into_parts().0), src_addr, protocol)
-            .await
-        else {
+        let Some((info, reporter)) = cx.handle_request(message, src_addr, protocol).await else {
             continue;
         };
 

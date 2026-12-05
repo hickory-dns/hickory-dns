@@ -112,7 +112,7 @@ pub(super) async fn tcp_stream_test(server_addr: IpAddr, provider: impl RuntimeP
             .await
             .expect("no buffer received")
             .expect("error receiving buffer");
-        assert_eq!(message.bytes(), TEST_BYTES);
+        assert_eq!(message[..], TEST_BYTES[..]);
     }
 
     succeeded.store(true, core::sync::atomic::Ordering::Relaxed);
