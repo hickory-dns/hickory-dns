@@ -8,8 +8,8 @@ use futures_util::stream::StreamExt;
 
 use crate::proto::op::SerialMessage;
 use crate::runtime::RuntimeProvider;
-use crate::tcp::TcpStream;
-use crate::xfer::dns_handle::DnsStreamHandle;
+use crate::tcp::{TcpClientStream, TcpStream};
+use crate::xfer::{BufDnsStreamHandle, dns_handle::DnsStreamHandle};
 
 const TEST_BYTES: &[u8; 8] = b"DEADBEEF";
 const TEST_BYTES_LEN: usize = 8;
@@ -128,7 +128,12 @@ pub(super) async fn tcp_client_stream_test(server_addr: IpAddr, provider: impl R
         .connect_tcp(server_addr, None, None)
         .await
         .expect("connect failed");
-    let (mut stream, mut sender) = TcpStream::from_stream(tcp, server_addr);
+    let (mut sender, outbound_messages) = BufDnsStreamHandle::new(server_addr);
+    let mut stream = TcpClientStream::from_stream(TcpStream::from_stream_with_receiver(
+        tcp,
+        server_addr,
+        outbound_messages,
+    ));
 
     for _ in 0..SEND_RECV_TIMES {
         // test once
