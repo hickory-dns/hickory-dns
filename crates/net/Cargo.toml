@@ -63,7 +63,7 @@ data-encoding = { workspace = true, features = ["alloc"] }
 form_urlencoded = { workspace = true, optional = true }
 futures-channel = { workspace = true, default-features = false, features = ["alloc", "std"] }
 futures-io = { workspace = true, default-features = false, features = ["std"] }
-futures-util = { workspace = true, default-features = false, features = ["alloc", "async-await-macro", "std"] }
+futures-util = { workspace = true, default-features = false, features = ["alloc", "async-await-macro", "sink", "std"] }
 h2 = { workspace = true, features = ["stream"], optional = true }
 h3 = { workspace = true, optional = true }
 h3-quinn = { workspace = true, optional = true }

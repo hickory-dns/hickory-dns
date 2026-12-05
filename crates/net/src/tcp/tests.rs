@@ -4,7 +4,8 @@ use std::io::{Read, Write};
 use std::println;
 use std::sync::Arc;
 
-use futures_util::stream::StreamExt;
+use bytes::Bytes;
+use futures_util::{SinkExt, stream::StreamExt};
 
 use crate::proto::op::SerialMessage;
 use crate::runtime::RuntimeProvider;
@@ -97,17 +98,18 @@ pub(super) async fn tcp_stream_test(server_addr: IpAddr, provider: impl RuntimeP
         .connect_tcp(server_addr, None, None)
         .await
         .expect("connect failed");
-    let (mut stream, mut sender) = TcpStream::from_stream(tcp, server_addr);
+    let (mut stream, _) = TcpStream::from_stream(tcp, server_addr);
 
     for _ in 0..SEND_RECV_TIMES {
         // test once
-        sender
-            .send(SerialMessage::new(TEST_BYTES.to_vec(), server_addr))
+        stream
+            .send(Bytes::from_static(TEST_BYTES))
+            .await
             .expect("send failed");
 
-        let (buffer, stream_tmp) = stream.into_future().await;
-        stream = stream_tmp;
-        let message = buffer
+        let message = stream
+            .next()
+            .await
             .expect("no buffer received")
             .expect("error receiving buffer");
         assert_eq!(message.bytes(), TEST_BYTES);
