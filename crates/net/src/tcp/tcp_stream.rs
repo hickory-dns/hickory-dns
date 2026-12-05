@@ -73,7 +73,7 @@ impl<S: DnsTcpStream> TcpStream<S> {
     /// Writes queued messages until all are written and flushed, or the socket is not ready.
     fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         loop {
-            ready!(self.poll_flush_unpin(cx))?;
+            ready!(self.poll_ready_unpin(cx))?;
             let Poll::Ready(Some(message)) = Pin::new(&mut self.outbound_messages).poll_next(cx)
             else {
                 break;
@@ -153,7 +153,11 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
 impl<S: DnsTcpStream> Sink<Bytes> for TcpStream<S> {
     type Error = io::Error;
 
-    fn poll_ready(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_ready(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if self.tx.len() >= FLUSH_THRESHOLD {
+            return self.poll_flush(cx);
+        }
+
         Poll::Ready(Ok(()))
     }
 
@@ -198,6 +202,10 @@ impl<S: DnsTcpStream> Sink<Bytes> for TcpStream<S> {
 
 /// The most bytes read from the socket at once, so the read buffer grows as bytes arrive.
 const READ_CHUNK: usize = 4096;
+
+/// Once this many bytes are waiting to be written, `poll_ready()` flushes them out before it
+/// accepts another message, as tokio-util's `Framed` does by default.
+const FLUSH_THRESHOLD: usize = 8 * 1024;
 
 #[cfg(test)]
 #[cfg(feature = "tokio")]
