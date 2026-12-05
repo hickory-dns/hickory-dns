@@ -25,13 +25,11 @@ std = [
     "ipnet/std",
     "rand/std",
     "rand/thread_rng",
-    "ring?/std",
     "thiserror/std",
     "tracing/std",
 ]
 
 dnssec-aws-lc-rs = ["dep:aws-lc-rs", "aws-lc-rs/aws-lc-sys", "aws-lc-rs/ring-io", "__dnssec"]
-dnssec-ring = ["dep:ring", "__dnssec"]
 __dnssec = ["dep:bitflags", "dep:rustls-pki-types", "dep:time", "std"]
 testing = ["std"]
 
@@ -60,7 +58,6 @@ ipnet.workspace = true
 js-sys = { workspace = true, optional = true }
 prefix-trie = {  workspace = true, optional = true }
 rand = { workspace = true, features = ["std_rng"] }
-ring = { workspace = true, optional = true, features = ["std"] }
 rustls-pki-types = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"], optional = true }
 thiserror.workspace = true

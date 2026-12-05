@@ -1161,12 +1161,7 @@ fn name_server_config(
     opportunistic_encryption: &OpportunisticEncryption,
 ) -> NameServerConfig {
     match opportunistic_encryption {
-        #[cfg(any(
-            feature = "tls-aws-lc-rs",
-            feature = "tls-ring",
-            feature = "quic-aws-lc-rs",
-            feature = "quic-ring"
-        ))]
+        #[cfg(any(feature = "tls-aws-lc-rs", feature = "quic-aws-lc-rs"))]
         OpportunisticEncryption::Enabled { .. } => NameServerConfig::opportunistic_encryption(ip),
         _ => NameServerConfig::udp_and_tcp(ip),
     }

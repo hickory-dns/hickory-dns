@@ -524,6 +524,7 @@ name = "hickory-net"
 version = "0.27.0-alpha.1"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "bitflags",
  "bytes",
  "cfg-if",
@@ -536,7 +537,6 @@ dependencies = [
  "lru-cache",
  "parking_lot",
  "rand 0.10.4",
- "ring",
  "rustls",
  "rustls-pki-types",
  "thiserror",
@@ -551,13 +551,13 @@ dependencies = [
 name = "hickory-proto"
 version = "0.27.0-alpha.1"
 dependencies = [
+ "aws-lc-rs",
  "bitflags",
  "data-encoding",
  "data-encoding-macro",
  "idna",
  "ipnet",
  "rand 0.10.4",
- "ring",
  "rustls-pki-types",
  "thiserror",
  "time",
@@ -1119,7 +1119,6 @@ checksum = "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8"
 dependencies = [
  "aws-lc-rs",
  "pem",
- "ring",
  "rustls-pki-types",
  "time",
  "x509-parser",
@@ -1726,7 +1725,6 @@ dependencies = [
  "lazy_static",
  "nom",
  "oid-registry",
- "ring",
  "rusticata-macros",
  "thiserror",
  "time",

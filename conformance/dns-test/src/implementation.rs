@@ -235,16 +235,12 @@ impl Implementation {
                     )
                 }
 
-                Self::Hickory {
-                    crypto_provider, ..
-                } => {
-                    let use_pkcs8 = matches!(crypto_provider, HickoryCryptoProvider::Ring);
+                Self::Hickory { .. } => {
                     minijinja::render!(
                         include_str!("templates/hickory.name-server.toml.jinja"),
                         fqdn => origin.as_str(),
                         use_dnssec => use_dnssec,
                         additional_zones => additional_zones.keys().map(|x| x.as_str()).collect::<Vec<&str>>(),
-                        use_pkcs8 => use_pkcs8,
                         dot => dot,
                     )
                 }
@@ -391,18 +387,16 @@ impl Implementation {
 
 /// A cryptography provider used to enable HickoryDNS Cargo features that depend on cryptography.
 ///
-/// For example, one of `dnssec-aws-lc-rs` or `dnssec-ring`.
+/// For example, `dnssec-aws-lc-rs`.
 #[derive(Debug, Clone, Copy)]
 pub enum HickoryCryptoProvider {
     AwsLcRs,
-    Ring,
 }
 
 impl fmt::Display for HickoryCryptoProvider {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::AwsLcRs => "aws-lc-rs",
-            Self::Ring => "ring",
         })
     }
 }
@@ -413,10 +407,7 @@ impl FromStr for HickoryCryptoProvider {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "aws-lc-rs" => Ok(Self::AwsLcRs),
-            "ring" => Ok(Self::Ring),
-            _ => Err(
-                format!("invalid value for DNSSEC_FEATURE: {s}, expected aws-lc-rs or ring").into(),
-            ),
+            _ => Err(format!("invalid value for DNSSEC_FEATURE: {s}, expected aws-lc-rs").into()),
         }
     }
 }

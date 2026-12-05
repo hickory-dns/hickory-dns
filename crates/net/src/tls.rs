@@ -237,15 +237,9 @@ pub fn client_config() -> Result<ClientConfig, rustls::Error> {
 }
 
 /// Instantiate a new [`CryptoProvider`] for use with rustls
-#[cfg(all(feature = "tls-aws-lc-rs", not(feature = "tls-ring")))]
+#[cfg(feature = "tls-aws-lc-rs")]
 pub fn default_provider() -> CryptoProvider {
     crypto::aws_lc_rs::default_provider()
-}
-
-/// Instantiate a new [`CryptoProvider`] for use with rustls
-#[cfg(feature = "tls-ring")]
-pub fn default_provider() -> CryptoProvider {
-    crypto::ring::default_provider()
 }
 
 /// Predefined type for abstracting the base I/O TlsStream with TokioTls

@@ -468,7 +468,7 @@ async fn tls(
     _opts: Opts,
     _provider: impl RuntimeProvider,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    panic!("`tls-aws-lc-rs` or `tls-ring` feature is required during compilation");
+    panic!("`tls-aws-lc-rs` feature is required during compilation");
 }
 
 #[cfg(feature = "__tls")]
@@ -509,7 +509,7 @@ async fn https(
     _opts: Opts,
     _provider: impl RuntimeProvider,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    panic!("`https-aws-lc-rs` or `https-ring` feature is required during compilation");
+    panic!("`https-aws-lc-rs` feature is required during compilation");
 }
 
 #[cfg(feature = "__https")]
@@ -551,7 +551,7 @@ async fn https<P: RuntimeProvider>(
 
 #[cfg(not(feature = "__quic"))]
 async fn quic(_opts: Opts) -> Result<(), Box<dyn std::error::Error>> {
-    panic!("`quic-aws-lc-rs` or `quic-ring` feature is required during compilation");
+    panic!("`quic-aws-lc-rs` feature is required during compilation");
 }
 
 #[cfg(feature = "__quic")]
@@ -587,7 +587,7 @@ async fn quic(opts: Opts) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(not(feature = "__h3"))]
 async fn h3(_opts: Opts) -> Result<(), Box<dyn std::error::Error>> {
-    panic!("`h3-aws-lc-rs` or `h3-ring` feature is required during compilation");
+    panic!("`h3-aws-lc-rs` feature is required during compilation");
 }
 
 #[cfg(feature = "__h3")]
