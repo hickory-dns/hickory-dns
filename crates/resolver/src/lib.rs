@@ -193,6 +193,7 @@ pub use hosts::Hosts;
 pub mod lookup;
 pub mod lookup_ip;
 mod name_server;
+pub use name_server::ConnectionPolicy;
 pub use name_server::NameServer;
 mod name_server_pool;
 pub use name_server_pool::{NameServerPool, NameServerTransportState, PoolContext};
