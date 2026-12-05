@@ -20,7 +20,7 @@ impl AccessControl {
     /// Insert a new network that is denied access to the server
     pub(crate) fn insert_deny(&mut self, networks: impl IntoIterator<Item = IpNet>) {
         for network in networks {
-            match network {
+            match canonical_network(network) {
                 IpNet::V4(v4) => {
                     self.ipv4.deny.insert(v4);
                 }
@@ -34,7 +34,7 @@ impl AccessControl {
     /// Insert a new network that is allowed access to the server
     pub(crate) fn insert_allow(&mut self, networks: impl IntoIterator<Item = IpNet>) {
         for network in networks {
-            match network {
+            match canonical_network(network) {
                 IpNet::V4(v4) => {
                     self.ipv4.allow.insert(v4);
                 }
@@ -110,6 +110,25 @@ impl<I: Prefix> InnerAccessControl<I> {
             },
         }
     }
+}
+
+/// Rewrites an IPv4-mapped IPv6 network as the equivalent IPv4 network.
+///
+/// [`AccessControl::allow()`] canonicalizes the source address before matching it, so a mapped
+/// network held in the IPv6 sets could never match. Only prefixes of 96 bits or longer lie
+/// wholly within `::ffff:0:0/96` and have an exact IPv4 equivalent.
+fn canonical_network(network: IpNet) -> IpNet {
+    let IpAddr::V6(addr) = network.addr() else {
+        return network;
+    };
+    let Some(prefix_len) = network.prefix_len().checked_sub(96) else {
+        return network;
+    };
+    let Some(addr) = addr.to_ipv4_mapped() else {
+        return network;
+    };
+    // An IPv6 prefix length is at most 128, so `prefix_len` is at most 32.
+    IpNet::V4(Ipv4Net::new(addr, prefix_len).expect("prefix length is in range"))
 }
 
 #[cfg(test)]
@@ -214,5 +233,33 @@ mod tests {
 
         assert!(!access.allow("::ffff:10.2.3.4".parse().unwrap()));
         assert!(access.allow("::ffff:10.1.2.3".parse().unwrap()));
+    }
+
+    // A network written in the `::ffff:a.b.c.d` form covers the same nodes as its IPv4 spelling,
+    // so it belongs in the IPv4 sets that `allow()` consults.
+    #[test]
+    fn test_v4_mapped_v6_networks_match_v4_addresses() {
+        let mut access = AccessControl::default();
+        access.insert_deny(["::ffff:10.0.0.0/104".parse().unwrap()]);
+        access.insert_allow(["::ffff:10.1.2.3/128".parse().unwrap()]);
+
+        assert!(!access.allow("10.2.3.4".parse().unwrap()));
+        assert!(!access.allow("::ffff:10.2.3.4".parse().unwrap()));
+
+        assert!(access.allow("10.1.2.3".parse().unwrap()));
+        assert!(access.allow("::ffff:10.1.2.3".parse().unwrap()));
+
+        assert!(access.allow("8.8.8.8".parse().unwrap()));
+    }
+
+    // A prefix shorter than 96 bits also covers addresses outside `::ffff:0:0/96`, and stays in
+    // the IPv6 sets rather than widening into IPv4 space.
+    #[test]
+    fn test_partially_mapped_v6_networks_stay_v6() {
+        let mut access = AccessControl::default();
+        access.insert_deny(["::/64".parse().unwrap()]);
+
+        assert!(!access.allow("::1".parse().unwrap()));
+        assert!(access.allow("10.0.0.1".parse().unwrap()));
     }
 }
