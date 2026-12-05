@@ -134,7 +134,9 @@ impl<'a, P: RuntimeProvider> TcpClientStreamBuilder<'a, P> {
 
 /// Tcp client stream
 ///
-/// Use with `hickory_client::client::DnsMultiplexer` impls
+/// Use with `hickory_client::client::DnsMultiplexer` impls. Messages queued through the
+/// [`BufDnsStreamHandle`] are written while responses are read, so neither direction waits for
+/// the other.
 #[must_use = "futures do nothing unless polled"]
 pub struct TcpClientStream<S>
 where
@@ -143,6 +145,8 @@ where
     tcp_stream: TcpStream<S>,
     peer_addr: SocketAddr,
     outbound_messages: StreamReceiver,
+    /// Whether the peer closed the connection while messages were still being written.
+    eof: bool,
 }
 
 impl<S: DnsTcpStream> TcpClientStream<S> {
@@ -156,6 +160,7 @@ impl<S: DnsTcpStream> TcpClientStream<S> {
             tcp_stream,
             peer_addr,
             outbound_messages,
+            eof: false,
         }
     }
 
@@ -197,17 +202,31 @@ impl<S: DnsTcpStream> Stream for TcpClientStream<S> {
     type Item = Result<SerialMessage, NetError>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        // Queued messages are written before anything is read.
-        if let Err(error) = ready!(self.poll_send(cx)) {
+        let this = &mut *self;
+
+        // Keep reading while a write is blocked, so that both peers filling their send buffers
+        // at the same time cannot stall the connection.
+        let write = this.poll_send(cx);
+        if let Poll::Ready(Err(error)) = write {
             return Poll::Ready(Some(Err(NetError::from(error))));
         }
 
-        match ready!(self.tcp_stream.poll_recv(cx)) {
+        // The peer closed the connection; finish writing before ending the stream.
+        if this.eof {
+            return write.map(|_| None);
+        }
+
+        match ready!(this.tcp_stream.poll_recv(cx)) {
             Ok(Some(message)) => Poll::Ready(Some(Ok(SerialMessage::new(
                 message.to_vec(),
-                self.peer_addr,
+                this.peer_addr,
             )))),
             Err(error) => Poll::Ready(Some(Err(NetError::from(error)))),
+            Ok(None) if write.is_pending() => {
+                // `poll_send` returned `Pending`, so the socket will wake us up.
+                this.eof = true;
+                Poll::Pending
+            }
             Ok(None) => Poll::Ready(None),
         }
     }
@@ -225,15 +244,16 @@ where
 #[cfg(feature = "tokio")]
 mod tests {
     use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+    use core::time::Duration;
 
-    use futures_util::StreamExt;
+    use futures_util::{FutureExt, StreamExt};
     use test_support::subscribe;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
     use super::TcpClientStream;
     use crate::proto::op::SerialMessage;
-    use crate::runtime::TokioRuntimeProvider;
     use crate::runtime::iocompat::AsyncIoTokioAsStd;
+    use crate::runtime::{RuntimeProvider, TokioRuntimeProvider};
     use crate::tcp::TcpStream;
     use crate::tcp::tests::tcp_client_stream_test;
     use crate::xfer::{BufDnsStreamHandle, DnsStreamHandle};
@@ -279,5 +299,76 @@ mod tests {
         let mut request = [0; 5];
         peer.read_exact(&mut request).await.unwrap();
         assert_eq!(request, [0, 3, 1, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn test_tcp_client_stream_reads_while_write_is_blocked() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let (mut sender, outbound_messages) =
+            BufDnsStreamHandle::with_buffer_size(server_addr, 512);
+        let mut stream =
+            TcpClientStream::from_stream(TcpStream::new(tcp), server_addr, outbound_messages);
+
+        // The peer never reads, so these fill the socket buffers and block the write.
+        for _ in 0..512 {
+            sender
+                .send(SerialMessage::new(vec![0; 60_000], server_addr))
+                .unwrap();
+        }
+        peer.write_all(&[0, 3, 1, 2, 3]).await.unwrap();
+
+        let message = tokio::time::timeout(Duration::from_secs(5), stream.next())
+            .await
+            .expect("reading stalled behind a blocked write")
+            .unwrap()
+            .unwrap();
+        assert_eq!(message.bytes(), [1, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn test_tcp_client_stream_finishes_writing_after_peer_closes() {
+        subscribe();
+        let server_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, 53));
+        let (socket, mut peer) = duplex(64);
+        let (mut sender, outbound_messages) = BufDnsStreamHandle::new(server_addr);
+        let mut stream = TcpClientStream::from_stream(
+            TcpStream::new(AsyncIoTokioAsStd(socket)),
+            server_addr,
+            outbound_messages,
+        );
+
+        peer.shutdown().await.unwrap();
+        let message = vec![7; 1_000];
+        sender
+            .send(SerialMessage::new(message.clone(), server_addr))
+            .unwrap();
+        // The message does not fit the pipe, so the write is still blocked when the close is read.
+        assert!(stream.next().now_or_never().is_none());
+
+        let reader = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            peer.read_to_end(&mut buf).await.unwrap();
+            buf
+        });
+
+        let end = tokio::time::timeout(Duration::from_secs(5), stream.next())
+            .await
+            .expect("stream did not end");
+        assert!(end.is_none());
+        drop(stream);
+
+        let received = reader.await.unwrap();
+        assert_eq!(received[..2], (message.len() as u16).to_be_bytes());
+        assert_eq!(received[2..], message[..]);
     }
 }
