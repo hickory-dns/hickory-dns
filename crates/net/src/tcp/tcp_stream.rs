@@ -256,10 +256,12 @@ const TRIM_THRESHOLD: usize = 8 * 1024;
 #[cfg(feature = "tokio")]
 mod tests {
     use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    use core::time::Duration;
     use std::io;
 
     use test_support::subscribe;
     use tokio::io::AsyncWriteExt;
+    use tokio::time::timeout;
 
     use super::TcpStream;
     use crate::runtime::{RuntimeProvider, TokioRuntimeProvider};
@@ -316,5 +318,33 @@ mod tests {
         assert!(empty.is_empty());
         let message = stream.recv().await.unwrap().unwrap();
         assert_eq!(message, [7]);
+    }
+
+    #[tokio::test]
+    async fn test_tcp_stream_reassembles_fragmented_message() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp);
+
+        // The length prefix and the start of the message arrive first.
+        peer.write_all(&[0, 5, 1, 2]).await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(100), stream.recv())
+                .await
+                .is_err()
+        );
+
+        peer.write_all(&[3, 4, 5]).await.unwrap();
+        let message = stream.recv().await.unwrap().unwrap();
+        assert_eq!(message, [1, 2, 3, 4, 5]);
     }
 }
