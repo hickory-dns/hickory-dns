@@ -570,7 +570,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -641,7 +641,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -988,7 +988,7 @@ dependencies = [
  "hyper-util",
  "ipnet",
  "libc",
- "metrics",
+ "metrics 0.25.1",
  "metrics-exporter-prometheus",
  "metrics-process",
  "prometheus-parse",
@@ -1118,7 +1118,7 @@ dependencies = [
  "ipnet",
  "jni",
  "lru-cache",
- "metrics",
+ "metrics 0.25.1",
  "metrics-util",
  "moka",
  "ndk-context",
@@ -1160,7 +1160,7 @@ dependencies = [
  "hickory-resolver",
  "http",
  "ipnet",
- "metrics",
+ "metrics 0.25.1",
  "prefix-trie",
  "rusqlite",
  "rustls",
@@ -1704,6 +1704,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrics"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb1b882a87a42420c952fbb7173ff4fa5d380b51eb26c95bf77435811201db7a"
+dependencies = [
+ "portable-atomic",
+ "rapidhash",
+]
+
+[[package]]
 name = "metrics-exporter-prometheus"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1716,7 +1726,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "ipnet",
- "metrics",
+ "metrics 0.24.6",
  "metrics-util",
  "quanta",
  "thiserror",
@@ -1733,7 +1743,7 @@ dependencies = [
  "libc",
  "libproc",
  "mach2",
- "metrics",
+ "metrics 0.24.6",
  "once_cell",
  "procfs",
  "rlimit",
@@ -1750,7 +1760,7 @@ dependencies = [
  "crossbeam-utils",
  "hashbrown 0.16.1",
  "indexmap",
- "metrics",
+ "metrics 0.24.6",
  "ordered-float",
  "quanta",
  "rand 0.9.5",
@@ -2164,7 +2174,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2459,7 +2469,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2517,7 +2527,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2877,7 +2887,7 @@ dependencies = [
  "futures-util",
  "hickory-net",
  "hickory-proto",
- "metrics",
+ "metrics 0.25.1",
  "metrics-util",
  "rcgen",
  "rustls",
@@ -3449,7 +3459,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
