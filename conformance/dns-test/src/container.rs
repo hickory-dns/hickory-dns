@@ -189,10 +189,6 @@ impl Container {
                             crypto_provider: HickoryCryptoProvider::AwsLcRs,
                             ..
                         } => "hickory-aws-lc-rs",
-                        Image::Hickory {
-                            crypto_provider: HickoryCryptoProvider::Ring,
-                            ..
-                        } => "hickory-ring",
                         Image::Pdns => "pdns",
                         Image::Unbound => "unbound",
                         Image::EdeDotCom => "ede-dot-com",

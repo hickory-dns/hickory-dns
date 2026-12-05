@@ -30,7 +30,7 @@ file = "default/0.zone"
 zone = "."
 
 ## remember the port, defaults: 53 for Udp & Tcp, 853 for Tls and 443 for Https.
-##   Tls and/or Https require features tls-aws-lc-rs, tls-ring, https-aws-lc-rs and/or https-ring.
+##   Tls and/or Https require features tls-aws-lc-rs and/or https-aws-lc-rs.
 [zones.stores]
 type = "forward"
 

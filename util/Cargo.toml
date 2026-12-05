@@ -41,28 +41,6 @@ h3-aws-lc-rs = [
     "__h3",
 ]
 
-tls-ring = [
-    "hickory-net/tls-ring",
-    "hickory-resolver/tls-ring",
-    "__tls",
-]
-https-ring = [
-    "hickory-net/https-ring",
-    "hickory-resolver/https-ring",
-    "tls-ring",
-    "__https",
-]
-quic-ring = [
-    "hickory-resolver/quic-ring",
-    "tls-ring",
-    "__quic",
-]
-h3-ring = [
-    "hickory-resolver/h3-ring",
-    "quic-ring",
-    "__h3",
-]
-
 __tls = ["dep:rustls"]
 __https = []
 __quic = []
@@ -78,7 +56,6 @@ rustls-platform-verifier = [
 ]
 
 dnssec-aws-lc-rs = ["hickory-proto/dnssec-aws-lc-rs", "hickory-resolver/dnssec-aws-lc-rs", "__dnssec"]
-dnssec-ring = ["hickory-proto/dnssec-ring", "hickory-resolver/dnssec-ring", "__dnssec"]
 __dnssec = []
 
 [dependencies]

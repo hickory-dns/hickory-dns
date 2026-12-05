@@ -114,12 +114,7 @@ jobs:
             https-aws-lc-rs,
             quic-aws-lc-rs,
             h3-aws-lc-rs,
-            tls-ring,
-            https-ring,
-            quic-ring,
-            h3-ring,
             dnssec-aws-lc-rs,
-            dnssec-ring,
             doc,
           ]
     env:

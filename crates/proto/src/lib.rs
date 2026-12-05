@@ -27,7 +27,7 @@ extern crate alloc;
 #[cfg(feature = "access-control")]
 pub mod access_control;
 
-#[cfg(any(feature = "dnssec-aws-lc-rs", feature = "dnssec-ring"))]
+#[cfg(feature = "dnssec-aws-lc-rs")]
 pub mod dnssec;
 
 mod error;

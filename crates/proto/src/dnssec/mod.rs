@@ -336,13 +336,13 @@ pub enum DnsSecError {
     #[error("proto error: {0}")]
     Proto(#[from] ProtoError),
 
-    /// A ring error
-    #[error("ring error: {0}")]
-    RingKeyRejected(#[from] ring_like::KeyRejected),
+    /// The cryptography provider rejected a key
+    #[error("key rejected: {0}")]
+    KeyRejected(#[from] ring_like::KeyRejected),
 
-    /// A ring error
-    #[error("ring error: {0}")]
-    RingUnspecified(#[from] ring_like::Unspecified),
+    /// An unspecified error from the cryptography provider
+    #[error("cryptography provider error: {0}")]
+    Unspecified(#[from] ring_like::Unspecified),
 
     /// Tsig unsupported mac algorithm
     /// Supported algorithm documented in `TsigAlgorithm::supported` function.
@@ -374,8 +374,8 @@ impl Clone for DnsSecError {
             Message(msg) => Message(msg.clone()),
             // foreign
             Proto(proto) => Proto(proto.clone()),
-            RingKeyRejected(r) => Self::from(format!("Ring rejected key: {r}")),
-            RingUnspecified(_r) => RingUnspecified(ring_like::Unspecified),
+            KeyRejected(r) => Self::from(format!("key rejected: {r}")),
+            Unspecified(_r) => Unspecified(ring_like::Unspecified),
             TsigUnsupportedMacAlgorithm(alg) => TsigUnsupportedMacAlgorithm(alg.clone()),
             TsigWrongKey => TsigWrongKey,
         }
@@ -450,31 +450,12 @@ impl PartialOrd for DnssecSummary {
     }
 }
 
-#[cfg(all(feature = "dnssec-aws-lc-rs", not(feature = "dnssec-ring")))]
+#[cfg(feature = "dnssec-aws-lc-rs")]
 pub(crate) use aws_lc_rs_impl as ring_like;
-#[cfg(feature = "dnssec-ring")]
-pub(crate) use ring_impl as ring_like;
 
 #[cfg(feature = "dnssec-aws-lc-rs")]
-#[cfg_attr(feature = "dnssec-ring", allow(unused_imports))]
 pub(crate) mod aws_lc_rs_impl {
     pub(crate) use aws_lc_rs::{
-        digest,
-        error::{KeyRejected, Unspecified},
-        hmac,
-        rand::SystemRandom,
-        rsa::PublicKeyComponents,
-        signature::{
-            self, ECDSA_P256_SHA256_FIXED_SIGNING, ECDSA_P384_SHA384_FIXED_SIGNING,
-            ED25519_PUBLIC_KEY_LEN, EcdsaKeyPair, Ed25519KeyPair, KeyPair, RSA_PKCS1_SHA256,
-            RSA_PKCS1_SHA512, RsaKeyPair,
-        },
-    };
-}
-
-#[cfg(feature = "dnssec-ring")]
-pub(crate) mod ring_impl {
-    pub(crate) use ring::{
         digest,
         error::{KeyRejected, Unspecified},
         hmac,

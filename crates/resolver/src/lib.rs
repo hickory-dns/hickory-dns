@@ -135,10 +135,10 @@
 //!
 //! [project README]: https://github.com/hickory-dns/hickory-dns#cryptography-provider
 //!
-//! - Enable `tls-aws-lc-rs` or `tls-ring` for DNS over TLS (DoT)
-//! - Enable `https-aws-lc-rs` or `https-ring` for DNS over HTTP/2 (DoH)
-//! - Enable `quic-aws-lc-rs` or `quic-ring` for DNS over QUIC (DoQ)
-//! - Enable `h3-aws-lc-rs` or `h3-ring` for DNS over HTTP/3 (DoH3)
+//! - Enable `tls-aws-lc-rs` for DNS over TLS (DoT)
+//! - Enable `https-aws-lc-rs` for DNS over HTTP/2 (DoH)
+//! - Enable `quic-aws-lc-rs` for DNS over QUIC (DoQ)
+//! - Enable `h3-aws-lc-rs` for DNS over HTTP/3 (DoH3)
 //!
 //! ### Example
 //!

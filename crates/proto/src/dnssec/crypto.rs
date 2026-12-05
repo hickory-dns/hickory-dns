@@ -29,7 +29,7 @@ pub fn signing_key_from_der(
             Ok(Box::new(EcdsaSigningKey::from_key_der(key_der, algorithm)?))
         }
         Algorithm::ED25519 => Ok(Box::new(Ed25519SigningKey::from_key_der(key_der)?)),
-        e => Err(format!("unsupported SigningKey algorithm for ring: {e:?}").into()),
+        e => Err(format!("unsupported SigningKey algorithm: {e:?}").into()),
     }
 }
 
@@ -54,7 +54,7 @@ pub(super) fn decode_public_key<'a>(
     }
 }
 
-/// An ECDSA signing key pair (backed by ring).
+/// An ECDSA signing key pair (backed by the configured cryptography provider).
 pub struct EcdsaSigningKey {
     inner: EcdsaKeyPair,
     algorithm: Algorithm,
@@ -89,17 +89,13 @@ impl EcdsaSigningKey {
             return Err(DnsSecError::from("unsupported algorithm"));
         };
 
-        #[cfg(all(feature = "dnssec-aws-lc-rs", not(feature = "dnssec-ring")))]
+        #[cfg(feature = "dnssec-aws-lc-rs")]
         let inner = EcdsaKeyPair::from_pkcs8(ring_algorithm, key.secret_pkcs8_der())?;
-
-        #[cfg(feature = "dnssec-ring")]
-        let inner =
-            EcdsaKeyPair::from_pkcs8(ring_algorithm, key.secret_pkcs8_der(), &SystemRandom::new())?;
 
         Ok(Self { inner, algorithm })
     }
 
-    /// Creates an ECDSA key pair with ring.
+    /// Creates an ECDSA signing key from an existing key pair.
     pub fn from_ecdsa(inner: EcdsaKeyPair, algorithm: Algorithm) -> Self {
         Self { inner, algorithm }
     }
@@ -142,7 +138,7 @@ impl SigningKey for EcdsaSigningKey {
     }
 }
 
-/// An Ed25519 signing key pair (backed by ring).
+/// An Ed25519 signing key pair (backed by the configured cryptography provider).
 pub struct Ed25519SigningKey {
     inner: Ed25519KeyPair,
 }
@@ -320,7 +316,7 @@ impl PublicKey for Rsa<'_> {
     }
 }
 
-/// An RSA signing key pair (backed by ring).
+/// An RSA signing key pair (backed by the configured cryptography provider).
 pub struct RsaSigningKey {
     inner: RsaKeyPair,
     algorithm: Algorithm,

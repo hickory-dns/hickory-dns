@@ -43,23 +43,8 @@ quic-aws-lc-rs: (default "--features=quic-aws-lc-rs" "--ignore=\\{hickory-proto,
 # Check, build, and test all crates with h3-aws-lc-rs enabled
 h3-aws-lc-rs: (default "--features=h3-aws-lc-rs" "--ignore=\\{hickory-proto,test-support,test-server\\}")
 
-# Check, build, and test all crates with tls-ring enabled
-tls-ring: (default "--features=tls-ring" "--ignore=\\{hickory-proto,test-support,test-server\\}")
-
-# Check, build, and test all crates with https-ring enabled
-https-ring: (default "--features=https-ring" "--ignore=\\{hickory-proto,test-support,test-server\\}")
-
-# Check, build, and test all crates with quic-ring enabled
-quic-ring: (default "--features=quic-ring" "--ignore=\\{hickory-proto,test-support,test-server\\}")
-
-# Check, build, and test all crates with h3-ring enabled
-h3-ring: (default "--features=h3-ring" "--ignore=\\{hickory-proto,test-support,test-server\\}")
-
 # Check, build, and test all crates with dnssec-aws-lc-rs enabled
 dnssec-aws-lc-rs: (default "--features=dnssec-aws-lc-rs" "--ignore=\\{test-support,test-server\\}")
-
-# Check, build, and test all crates with dnssec-ring enabled
-dnssec-ring: (default "--features=dnssec-ring" "--ignore=\\{test-support,test-server\\}")
 
 # Run check on all projects in the workspace
 check feature='' ignore='':
@@ -190,10 +175,6 @@ conformance-hickory-aws-lc-rs filter='':
     DNS_TEST_VERBOSE_DOCKER_BUILD=1 DNS_TEST_PEER=unbound DNS_TEST_SUBJECT="hickory {{justfile_directory()}} aws-lc-rs" cargo t --manifest-path conformance/Cargo.toml -p conformance-tests -- {{filter}}
     @ bash -c '[[ -n "$(git status -s)" ]] && echo "WARNING: uncommitted changes were NOT tested" || true'
 
-conformance-hickory-ring filter='':
-    @ bash -c '[[ -n "$(git status -s)" ]] && echo "WARNING: uncommitted changes will NOT be tested" || true'
-    DNS_TEST_VERBOSE_DOCKER_BUILD=1 DNS_TEST_PEER=unbound DNS_TEST_SUBJECT="hickory {{justfile_directory()}} ring" cargo t --manifest-path conformance/Cargo.toml -p conformance-tests -- {{filter}}
-    @ bash -c '[[ -n "$(git status -s)" ]] && echo "WARNING: uncommitted changes were NOT tested" || true'
 
 # checks that all conformance tests that pass with hickory-dns have been un-#[ignore]-d
 conformance-ignored:

@@ -27,11 +27,6 @@ https-aws-lc-rs = ["hickory-net/https-aws-lc-rs", "__https"]
 quic-aws-lc-rs = ["hickory-net/quic-aws-lc-rs", "__quic", "quinn/rustls-aws-lc-rs"]
 h3-aws-lc-rs = ["hickory-net/h3-aws-lc-rs", "__h3"]
 
-tls-ring = ["hickory-net/tls-ring", "__tls"]
-https-ring = ["hickory-net/https-ring", "__https"]
-quic-ring = ["hickory-net/quic-ring", "__quic", "quinn/rustls-ring"]
-h3-ring = ["hickory-net/h3-ring", "__h3"]
-
 __tls = ["dep:rustls", "dep:tokio-rustls", "tokio"]
 __https = ["__tls"]
 __quic = ["dep:quinn", "__tls"]
@@ -41,7 +36,6 @@ webpki-roots = ["hickory-net/webpki-roots"]
 rustls-platform-verifier = ["hickory-net/rustls-platform-verifier"]
 
 dnssec-aws-lc-rs = ["hickory-proto/dnssec-aws-lc-rs", "hickory-net/dnssec-aws-lc-rs", "__dnssec"]
-dnssec-ring = ["hickory-proto/dnssec-ring", "hickory-net/dnssec-ring", "__dnssec"]
 __dnssec = []
 
 recursor = ["dep:lru-cache"]
