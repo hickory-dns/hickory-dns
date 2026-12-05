@@ -33,6 +33,22 @@ pub struct TcpStream<S: DnsTcpStream> {
 }
 
 impl<S: DnsTcpStream> TcpStream<S> {
+    /// Waits until the next message has started to arrive.
+    ///
+    /// Returns `false` if the peer closed the connection before it did. This tells how long the
+    /// connection has been idle apart from how long a message takes to arrive.
+    pub async fn wait(&mut self) -> io::Result<bool> {
+        poll_fn(|cx| {
+            if self.rx.is_empty() {
+                self.rx.trim(TRIM_THRESHOLD);
+                ready!(self.rx.poll_fill(cx, &mut self.socket, READ_CHUNK))?;
+            }
+
+            Poll::Ready(Ok(!self.rx.is_empty()))
+        })
+        .await
+    }
+
     /// Writes a message to the connection and flushes it.
     pub async fn send(&mut self, message: &[u8]) -> io::Result<()> {
         poll_fn(|cx| self.poll_write(cx, message)).await?;
