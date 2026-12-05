@@ -286,4 +286,29 @@ mod tests {
         let second = stream.next().await.unwrap().unwrap();
         assert_eq!(second[..], [4, 5]);
     }
+
+    #[tokio::test]
+    async fn test_tcp_stream_accepts_maximum_message() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp, server_addr);
+
+        // 65535 bytes is the largest message the length prefix can announce.
+        let message = vec![7; usize::from(u16::MAX)];
+        let mut frame = u16::MAX.to_be_bytes().to_vec();
+        frame.extend_from_slice(&message);
+        peer.write_all(&frame).await.unwrap();
+
+        let received = stream.next().await.unwrap().unwrap();
+        assert_eq!(received[..], message[..]);
+    }
 }
