@@ -311,4 +311,32 @@ mod tests {
         let received = stream.next().await.unwrap().unwrap();
         assert_eq!(received[..], message[..]);
     }
+
+    #[tokio::test]
+    async fn test_tcp_stream_does_not_preallocate_message() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp, server_addr);
+
+        // Announce the largest message, but send none of it.
+        peer.write_all(&u16::MAX.to_be_bytes()).await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(100), stream.next())
+                .await
+                .is_err()
+        );
+
+        // Only the prefix has been read, so the buffer has not grown to the announced length.
+        assert_eq!(stream.rx.len(), 2);
+        assert!(stream.rx.capacity() < 2 + usize::from(u16::MAX));
+    }
 }
