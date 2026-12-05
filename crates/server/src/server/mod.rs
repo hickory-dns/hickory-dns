@@ -598,7 +598,7 @@ async fn stream_handler(
 
         // we don't spawn here to limit clients from getting too many resources
         let Some((info, reporter)) = cx
-            .handle_request(Bytes::from(message.into_parts().0), src_addr, protocol)
+            .handle_request(Bytes::from(message), src_addr, protocol)
             .await
         else {
             // Let other tasks run. There is no response to write, and the next request may already

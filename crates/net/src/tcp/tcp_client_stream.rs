@@ -11,7 +11,6 @@ use core::task::{Context, Poll, ready};
 use core::time::Duration;
 
 use futures_util::{StreamExt, stream::Stream};
-use tracing::warn;
 
 use super::{REQUEST_TIMEOUT, TcpStream};
 use crate::error::NetError;
@@ -162,20 +161,14 @@ impl<S: DnsTcpStream> Stream for TcpClientStream<S> {
     type Item = Result<SerialMessage, NetError>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let message = match ready!(self.tcp_stream.poll_next_unpin(cx)) {
-            Some(Ok(t)) => t,
-            Some(Err(e)) => return Poll::Ready(Some(Err(NetError::from(e)))),
-            None => return Poll::Ready(None),
-        };
-
-        // this is busted if the tcp connection doesn't have a peer
-        let peer = self.tcp_stream.peer_addr();
-        if message.addr() != peer {
-            // TODO: this should be an error, right?
-            warn!("{} does not match name_server: {}", message.addr(), peer)
+        match ready!(self.tcp_stream.poll_next_unpin(cx)) {
+            Some(Ok(message)) => Poll::Ready(Some(Ok(SerialMessage::new(
+                message,
+                self.tcp_stream.peer_addr(),
+            )))),
+            Some(Err(error)) => Poll::Ready(Some(Err(NetError::from(error)))),
+            None => Poll::Ready(None),
         }
-
-        Poll::Ready(Some(Ok(message)))
     }
 }
 
