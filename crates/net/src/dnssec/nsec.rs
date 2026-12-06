@@ -253,6 +253,11 @@ impl ZoneNsecRecords {
         }
         self.records.iter().find(|nsec| nsec.covers(name))
     }
+
+    /// Returns the NSEC records of this zone.
+    pub(super) fn iter(&self) -> impl Iterator<Item = &NsecPair> {
+        self.records.iter()
+    }
 }
 
 /// The name and RDATA of an NSEC record.
