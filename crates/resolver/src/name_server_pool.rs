@@ -6,6 +6,7 @@
 // copied, modified, or distributed except according to those terms.
 
 use std::collections::{HashMap, VecDeque};
+use std::io;
 use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::AtomicU8;
@@ -14,7 +15,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering as AtomicOrdering},
 };
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant, SystemTime};
+#[cfg(not(feature = "tokio"))]
+use std::time::Instant;
+use std::time::{Duration, SystemTime};
 
 use futures_util::lock::{Mutex as AsyncMutex, MutexGuard};
 use futures_util::stream::{FuturesUnordered, StreamExt};
@@ -26,6 +29,8 @@ use parking_lot::Mutex;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
+#[cfg(feature = "tokio")]
+use tokio::time::Instant;
 #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
 use tracing::info;
 use tracing::{debug, error};
@@ -59,7 +64,7 @@ use crate::{
 pub struct NameServerPool<P: ConnectionProvider> {
     state: Arc<PoolState<P>>,
     active_requests: Arc<Mutex<HashMap<Arc<CacheKey>, SharedLookup>>>,
-    ttl: Option<TtlInstant>,
+    ttl: Option<Instant>,
     zone: Option<Name>,
 }
 
@@ -102,7 +107,7 @@ impl<P: ConnectionProvider> NameServerPool<P> {
 
     /// Set a TTL on the NameServerPool
     pub fn with_ttl(mut self, ttl: Duration) -> Self {
-        self.ttl = Some(TtlInstant::now() + ttl);
+        self.ttl = Some(Instant::now() + ttl);
         self
     }
 
@@ -115,7 +120,7 @@ impl<P: ConnectionProvider> NameServerPool<P> {
     /// Check if the TTL on the NameServerPool (if set) has expired
     pub fn ttl_expired(&self) -> bool {
         match self.ttl {
-            Some(ttl) => TtlInstant::now() > ttl,
+            Some(ttl) => Instant::now() > ttl,
             None => false,
         }
     }
@@ -130,12 +135,6 @@ impl<P: ConnectionProvider> NameServerPool<P> {
         self.zone.as_ref()
     }
 }
-
-// Type alias for TTL unit tests to use tokio's time pause/advance
-#[cfg(not(feature = "tokio"))]
-type TtlInstant = Instant;
-#[cfg(feature = "tokio")]
-type TtlInstant = tokio::time::Instant;
 
 impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
     type Runtime = P::RuntimeProvider;
@@ -334,11 +333,6 @@ impl<P: ConnectionProvider> PoolState<P> {
         let mut policy = ConnectionPolicy::default();
 
         loop {
-            // Check the deadline before starting a new round of server attempts.
-            if Instant::now() >= deadline {
-                return Err(NetError::Timeout);
-            }
-
             // construct the parallel requests, 2 is the default
             let mut par_servers = SmallVec::<[_; 2]>::new();
             while !servers.is_empty()
@@ -352,6 +346,7 @@ impl<P: ConnectionProvider> PoolState<P> {
             }
 
             if par_servers.is_empty() {
+                busy.retain(|ns| policy.allows_server(ns));
                 if !busy.is_empty() && backoff < Duration::from_millis(300) {
                     // Cap the backoff sleep so we don't sleep past the deadline.
                     let remaining = deadline.saturating_duration_since(Instant::now());
@@ -361,11 +356,16 @@ impl<P: ConnectionProvider> PoolState<P> {
                     <<P as ConnectionProvider>::RuntimeProvider as RuntimeProvider>::Timer::delay_for(
                         backoff.min(remaining),
                     ).await;
-                    servers.extend(busy.drain(..).filter(|ns| policy.allows_server(ns)));
+                    servers.extend(busy.drain(..));
                     backoff *= 2;
                     continue;
                 }
                 return Err(err.unwrap_or(NetError::NoConnections));
+            }
+
+            // Check the deadline before starting a new round of server attempts.
+            if Instant::now() >= deadline {
+                return Err(NetError::Timeout);
             }
 
             // Track all servers in the parallel batch so we can penalize any
@@ -396,17 +396,7 @@ impl<P: ConnectionProvider> PoolState<P> {
             while let Some((server, result)) = requests.next().await {
                 completed.push(server.ip());
                 let e = match result {
-                    Ok(response) if response.truncation && policy.disable_udp => {
-                        debug!("truncated response received and UDP already disabled, giving up");
-                        NetError::Truncated
-                    }
-                    Ok(response) if response.truncation => {
-                        debug!("truncated response received, retrying over TCP");
-                        policy.disable_udp = true;
-                        err = Some(NetError::Truncated);
-                        servers.push_front(server);
-                        continue;
-                    }
+                    Ok(response) if response.truncation => NetError::Truncated,
                     Ok(response) => {
                         // Penalize servers still in-flight (see `record_cancelled`).
                         let winner_rtt = batch_start.elapsed();
@@ -427,64 +417,85 @@ impl<P: ConnectionProvider> PoolState<P> {
                     NetError::MessageIdMismatch | NetError::QueryCaseMismatch => {
                         servers.push_front(server);
                         policy.disable_udp = true;
-                        continue;
+                    }
+                    NetError::Truncated if !policy.disable_udp => {
+                        debug!("truncated response received, retrying over TCP");
+                        policy.disable_udp = true;
+                        servers.push_front(server);
+                    }
+                    NetError::Truncated => {
+                        debug!("truncated response received and UDP already disabled, giving up");
+                        return Err(match err {
+                            Some(previous) if ErrorRank::from(&previous) >= ErrorRank::from(&e) => {
+                                previous
+                            }
+                            _ => e,
+                        });
                     }
                     // If the server is busy, try it again later if necessary.
                     NetError::Busy => busy.push(server),
                     // If the connection failed or timed out, try another one.
                     error if error.is_transport_error() => {}
-                    NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail)) => {}
-                    // If we got an `NXDomain` response from a server whose negative responses we
-                    // don't trust, we should try another server.
-                    NetError::Dns(DnsError::NoRecordsFound(NoRecords {
-                        response_code: ResponseCode::NXDomain,
-                        ..
-                    })) if !server.trust_negative_responses() => {}
+                    // Retry remaining servers on error response codes regardless of
+                    // `trust_negative_responses`.
+                    NetError::Dns(DnsError::ResponseCode(_)) => {}
+                    // If we got a negative response (`NXDomain`, or `NODATA` -- empty `NoError`
+                    // excluding pure NS-only referrals) from a server whose negative responses
+                    // we don't trust, try another server.
+                    NetError::Dns(DnsError::NoRecordsFound(
+                        NoRecords {
+                            response_code: ResponseCode::NXDomain,
+                            ..
+                        }
+                        | NoRecords {
+                            response_code: ResponseCode::NoError,
+                            soa: Some(_),
+                            ..
+                        }
+                        | NoRecords {
+                            response_code: ResponseCode::NoError,
+                            ns: None,
+                            ..
+                        },
+                    )) if !server.trust_negative_responses() => {}
                     _ => return Err(e),
                 }
 
                 err = Some(match err {
-                    Some(previous) => most_specific(previous, e),
-                    None => e,
-                })
+                    Some(previous) if ErrorRank::from(&previous) >= ErrorRank::from(&e) => previous,
+                    _ => e,
+                });
             }
         }
     }
 }
 
-/// Compare two errors to see if one contains a server response.
-fn most_specific(previous: NetError, current: NetError) -> NetError {
-    match (&previous, &current) {
-        (NetError::NoConnections, NetError::ConnectionClosed) => return current,
-        (NetError::ConnectionClosed, NetError::NoConnections) => return previous,
-        _ => (),
-    }
+/// Specificity ranking for errors returned by [`PoolState::try_send()`], ordered from
+/// least to most specific.
+#[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum ErrorRank {
+    NoConnections,
+    Busy,
+    Other,
+    Timeout,
+    Transport,
+    ResponseCode,
+    NoRecordsFound,
+}
 
-    match (&previous, &current) {
-        (
-            NetError::Dns(DnsError::NoRecordsFound { .. }),
-            NetError::Dns(DnsError::NoRecordsFound { .. }),
-        ) => return previous,
-        (NetError::Dns(DnsError::NoRecordsFound { .. }), _) => return previous,
-        (_, NetError::Dns(DnsError::NoRecordsFound { .. })) => return current,
-        _ => (),
+impl From<&NetError> for ErrorRank {
+    fn from(err: &NetError) -> Self {
+        match err {
+            NetError::NoConnections => Self::NoConnections,
+            NetError::Busy => Self::Busy,
+            NetError::Timeout => Self::Timeout,
+            NetError::Io(io) if io.kind() == io::ErrorKind::TimedOut => Self::Timeout,
+            err if err.is_transport_error() => Self::Transport,
+            NetError::Dns(DnsError::ResponseCode(_)) => Self::ResponseCode,
+            NetError::Dns(DnsError::NoRecordsFound(_)) => Self::NoRecordsFound,
+            _ => Self::Other,
+        }
     }
-
-    match (&previous, &current) {
-        (NetError::Io { .. }, NetError::Io { .. }) => return previous,
-        (NetError::Io { .. }, _) => return current,
-        (_, NetError::Io { .. }) => return previous,
-        _ => (),
-    }
-
-    match (&previous, &current) {
-        (NetError::Timeout, NetError::Timeout) => return previous,
-        (NetError::Timeout, _) => return previous,
-        (_, NetError::Timeout) => return current,
-        _ => (),
-    }
-
-    previous
 }
 
 /// Sorts servers by their decayed SRTT for query-statistics-based ordering.
@@ -1116,7 +1127,6 @@ impl Future for SharedLookup {
 mod tests {
     use std::collections::HashSet;
     use std::future::Future;
-    use std::io;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
     use std::pin::Pin;
     use std::str::FromStr;
@@ -1600,7 +1610,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_pool_retries_on_servfail() {
+    async fn test_pool_retries_on_error_response_code() {
         subscribe();
 
         let failed_ip = IpAddr::from([10, 0, 0, 1]);
@@ -1608,7 +1618,12 @@ mod tests {
         let answer_ip = [93, 188, 44, 50].into();
         let query_name = Name::from_str("example.com.").unwrap();
 
-        for num_concurrent_reqs in [1, 2] {
+        for (response_code, num_concurrent_reqs) in [
+            (ResponseCode::ServFail, 1),
+            (ResponseCode::ServFail, 2),
+            (ResponseCode::Refused, 1),
+            (ResponseCode::Refused, 2),
+        ] {
             let handler = MockNetworkHandler::new(
                 [failed_ip, good_ip]
                     .map(|ip| {
@@ -1618,7 +1633,7 @@ mod tests {
             )
             .with_mutation(Box::new(move |ip, _, message| {
                 if ip == failed_ip {
-                    message.metadata.response_code = ResponseCode::ServFail;
+                    message.metadata.response_code = response_code;
                     message.answers.clear();
                 }
             }));
@@ -1655,7 +1670,9 @@ mod tests {
                     DnsRequestOptions::default(),
                 )
                 .await
-                .expect("pool should try another server after SERVFAIL");
+                .unwrap_or_else(|e| {
+                    panic!("pool should try another server after {response_code}: {e}")
+                });
 
             assert_eq!(response.answers.len(), 1);
             assert_eq!(
@@ -1839,13 +1856,11 @@ mod tests {
 
     #[test]
     fn connection_closed_is_more_specific_than_no_connections() {
-        for error in [
-            most_specific(NetError::NoConnections, NetError::ConnectionClosed),
-            most_specific(NetError::ConnectionClosed, NetError::NoConnections),
-        ] {
-            assert!(matches!(&error, NetError::ConnectionClosed));
-            assert!(error.is_connection_closed());
-        }
+        assert!(
+            ErrorRank::from(&NetError::ConnectionClosed)
+                > ErrorRank::from(&NetError::NoConnections)
+        );
+        assert!(NetError::ConnectionClosed.is_connection_closed());
     }
 
     #[derive(Clone)]
@@ -2689,5 +2704,202 @@ mod tests {
             total_queries <= 3,
             "total queries across all servers should be bounded, got {total_queries}"
         );
+    }
+
+    #[tokio::test]
+    async fn test_truncated_preserves_prior_higher_ranked_error() {
+        subscribe();
+
+        let servfail_ip = IpAddr::from([10, 0, 0, 1]);
+        let trunc_ip = IpAddr::from([10, 0, 0, 2]);
+        let query_name = Name::from_str("example.com.").unwrap();
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            ..ResolverOpts::default()
+        };
+
+        for with_tcp in [false, true] {
+            let handler = MockNetworkHandler::new(vec![
+                MockResponse::new(servfail_ip, &query_name, RecordType::A)
+                    .with_response_code(ResponseCode::ServFail),
+                MockResponse::new(trunc_ip, &query_name, RecordType::A)
+                    .a(&query_name, Ipv4Addr::new(10, 0, 0, 2))
+                    .with_tc(true),
+            ]);
+            let provider = MockProvider::new(handler);
+            let trunc_cfg = if with_tcp {
+                NameServerConfig::udp_and_tcp(trunc_ip)
+            } else {
+                NameServerConfig::udp(trunc_ip)
+            };
+            let pool = NameServerPool::from_config(
+                [NameServerConfig::udp(servfail_ip), trunc_cfg],
+                Arc::new(PoolContext::new(opts.clone(), TlsConfig::new().unwrap())),
+                provider.clone(),
+            );
+
+            let err = pool
+                .lookup(
+                    Query::new(query_name.clone(), RecordType::A),
+                    DnsRequestOptions::default(),
+                )
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail))
+                ),
+                "with_tcp={with_tcp}: got {err:?}"
+            );
+            assert_eq!(
+                provider.queries(&trunc_ip).len(),
+                if with_tcp { 2 } else { 1 }
+            );
+        }
+    }
+
+    #[test]
+    fn test_error_rank() {
+        let query = Query::new(Name::from_str("example.com.").unwrap(), RecordType::A);
+        let io_refused = NetError::from(io::Error::from(io::ErrorKind::ConnectionRefused));
+        let raw_io_timeout = NetError::Io(Arc::new(io::Error::from(io::ErrorKind::TimedOut)));
+
+        let ordered = [
+            NetError::NoConnections,
+            NetError::Busy,
+            NetError::Truncated,
+            NetError::Timeout,
+            io_refused.clone(),
+            NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail)),
+            NetError::from(NoRecords::new(query, ResponseCode::NXDomain)),
+        ];
+        for pair in ordered.windows(2) {
+            assert!(
+                ErrorRank::from(&pair[0]) < ErrorRank::from(&pair[1]),
+                "expected {:?} < {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+
+        assert_eq!(
+            ErrorRank::from(&NetError::from("generic error")),
+            ErrorRank::Other
+        );
+        assert_eq!(
+            ErrorRank::from(&NetError::MessageIdMismatch),
+            ErrorRank::Other
+        );
+        assert_eq!(
+            ErrorRank::from(&NetError::QueryCaseMismatch),
+            ErrorRank::Other
+        );
+        assert_eq!(ErrorRank::from(&raw_io_timeout), ErrorRank::Timeout);
+        assert_eq!(
+            ErrorRank::from(&NetError::ConnectionClosed),
+            ErrorRank::from(&io_refused)
+        );
+        assert_eq!(
+            ErrorRank::from(&NetError::Dns(DnsError::ResponseCode(
+                ResponseCode::ServFail
+            ))),
+            ErrorRank::from(&NetError::Dns(DnsError::ResponseCode(
+                ResponseCode::Refused
+            )))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_pool_deadline_checks_exhaustion_first() {
+        subscribe();
+
+        let ips = [
+            IpAddr::from([10, 0, 0, 1]),
+            IpAddr::from([10, 0, 0, 2]),
+            IpAddr::from([10, 0, 0, 3]),
+        ];
+        let query_name = Name::from_str("example.com.").unwrap();
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            timeout: Duration::from_millis(100),
+            ..ResolverOpts::default()
+        };
+
+        // Two 60ms servers each finish under the 100ms timeout, but exceed the pool
+        // deadline combined: return ServFail if exhausted, Timeout if a 3rd remains.
+        for count in [2, 3] {
+            let responses = ips
+                .iter()
+                .map(|&ip| {
+                    MockResponse::new(ip, &query_name, RecordType::A)
+                        .with_response_code(ResponseCode::ServFail)
+                })
+                .collect();
+            let provider = MockProvider::new(MockNetworkHandler::new(responses));
+            let pool = NameServerPool::from_config(
+                ips[..count].iter().copied().map(NameServerConfig::udp),
+                Arc::new(PoolContext::new(opts.clone(), TlsConfig::new().unwrap())),
+                DelayedBindProvider::new(provider.clone(), Duration::from_millis(60)),
+            );
+
+            let err = pool
+                .lookup(
+                    Query::new(query_name.clone(), RecordType::A),
+                    DnsRequestOptions::default(),
+                )
+                .await
+                .unwrap_err();
+            if count == 3 {
+                assert!(matches!(err, NetError::Timeout), "got {err:?}");
+                assert!(provider.queries(&ips[2]).is_empty());
+            } else {
+                assert!(
+                    matches!(
+                        err,
+                        NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail))
+                    ),
+                    "got {err:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_busy_udp_only_filtered_after_disable_udp() {
+        subscribe();
+
+        let provider = crate::name_server::mock_provider::MockProvider::default();
+        provider
+            .send_outcomes
+            .lock()
+            .extend([Some(NetError::Busy), Some(NetError::Truncated)]);
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            ..ResolverOpts::default()
+        };
+        let pool = NameServerPool::from_config(
+            [
+                NameServerConfig::udp([10, 0, 0, 1].into()),
+                NameServerConfig::udp([10, 0, 0, 2].into()),
+            ],
+            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            provider.clone(),
+        );
+
+        let start = Instant::now();
+        let err = pool
+            .lookup(
+                Query::new(Name::from_str("example.com.").unwrap(), RecordType::A),
+                DnsRequestOptions::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, NetError::Truncated), "got {err:?}");
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert_eq!(provider.new_connection_calls().len(), 2);
     }
 }
