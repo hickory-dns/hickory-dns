@@ -975,11 +975,27 @@ mod opportunistic_encryption_persistence {
             };
 
             {
-                let mut temp_file = OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .truncate(true)
-                    .open(&temp_path)?;
+                // Unlink a leftover temporary file rather than reopening it: `remove_file` does
+                // not follow symbolic links, and `create_new` below fails on a path that already
+                // exists, so the state is never written through a symbolic link left at the
+                // temporary path. The explicit mode keeps the file, and the state path it is
+                // renamed onto, unreadable by other local users.
+                match fs::remove_file(&temp_path) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+
+                let mut options = OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+
+                    options.mode(0o600);
+                }
+
+                let mut temp_file = options.open(&temp_path)?;
 
                 temp_file.write_all(toml_content.as_bytes())?;
                 temp_file.sync_all()?;
