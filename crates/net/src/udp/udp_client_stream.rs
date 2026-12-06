@@ -301,7 +301,7 @@ impl<P: RuntimeProvider> Request for UdpRequest<P> {
             // receives unsolicited responses or RR data other than that
             // requested, it should discard it without caching it.
             let request_queries = &final_message.queries;
-            let response_queries = &mut response.queries;
+            let response_queries = &response.queries;
 
             let question_matches = request_queries.len() == response_queries.len()
                 && response_queries
@@ -330,11 +330,13 @@ impl<P: RuntimeProvider> Request for UdpRequest<P> {
             // overwrite the query with the original query if case randomization may have been used
             if self.case_randomization {
                 if let Some(original_query) = original_query {
-                    for response_query in response_queries.iter_mut() {
+                    let mut response_message = response.into_message();
+                    for response_query in response_message.queries.iter_mut() {
                         if response_query == original_query {
                             *response_query = original_query.clone();
                         }
                     }
+                    response = DnsResponse::from_message(response_message)?;
                 }
             }
 

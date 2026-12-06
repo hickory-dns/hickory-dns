@@ -162,8 +162,8 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         result: Result<DnsResponse, NetError>,
         query: Query,
         options: DnsRequestOptions,
-    ) -> Result<DnsResponse, NetError> {
-        let mut message = match result {
+    ) -> Result<Message, NetError> {
+        let message = match result {
             Ok(response) => response,
             // Translate NoRecordsFound errors into a DnsResponse message so the rest of the
             // DNSSEC handler chain can validate negative responses.
@@ -243,12 +243,13 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
 
         // Group the record sets by name and type.
         // Each rrset type needs to validated independently.
+        let mut message = message.into_message();
         let Message {
             answers,
             authorities,
             additionals,
             ..
-        } = &mut *message;
+        } = &mut message;
         let answers = RrsetMap::new(answers);
         let authorities = RrsetMap::new(authorities);
         let additionals = RrsetMap::new(additionals);
@@ -747,7 +748,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         options: DnsRequestOptions,
     ) -> Result<Vec<Record<DS>>, ProofError> {
         let query = Query::new(zone.clone(), RecordType::DS);
-        let mut response = match Box::pin(self.lookup(query, options)).await {
+        let response = match Box::pin(self.lookup(query, options)).await {
             Ok(response) => response,
             Err(net) => {
                 return Err(ProofError::new(
@@ -759,6 +760,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
                 ));
             }
         };
+        let mut response = response.into_message();
 
         if response
             .answers
@@ -1169,9 +1171,11 @@ impl<H: DnsHandle> DnsHandle for DnssecDnsHandle<H> {
         let options = *request.options();
 
         let result = self.handle.send(request).await;
-        self.clone_with_context()
+        let message = self
+            .clone_with_context()
             .verify_response(result, query, options)
-            .await
+            .await?;
+        Ok(DnsResponse::from_message(message)?)
     }
 }
 
@@ -1180,7 +1184,7 @@ impl<H: DnsHandle> DnsHandle for DnssecDnsHandle<H> {
 /// Note that a SOA record may not be present in all responses that must be NSEC/NSEC3 validated.
 /// See RFC 4035 B.4 - Referral to Signed Zone, B.5 Referral to Unsigned Zone, B.6 - Wildcard
 /// Expansion, RFC 5155 B.3 - Referral to an Opt-Out Unsigned Zone, and B.4 - Wildcard Expansion.
-fn find_soa_name(verified_message: &DnsResponse) -> Option<&Name> {
+fn find_soa_name(verified_message: &Message) -> Option<&Name> {
     for record in &verified_message.authorities {
         if record.record_type() == RecordType::SOA && record.proof == Proof::Secure {
             return Some(&record.name);

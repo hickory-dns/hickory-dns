@@ -28,7 +28,10 @@ use crate::rr::{TSigVerifier, TSigner};
 use crate::{
     error::{ProtoError, ProtoResult},
     op::{Edns, Header, HeaderCounts, MessageType, Metadata, OpCode, Query, ResponseCode},
-    rr::{RData, Record, RecordData, RecordType, rdata::TSIG},
+    rr::{
+        RData, Record, RecordData, RecordRef, RecordType,
+        rdata::{SOA, TSIG},
+    },
     serialize::binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError},
 };
 
@@ -527,6 +530,13 @@ impl Message {
         self.set_signature(signature);
 
         Ok(verifier)
+    }
+
+    /// Retrieves the SOA from the response. This will only exist if it was an authoritative response.
+    pub fn soa(&self) -> Option<RecordRef<'_, SOA>> {
+        self.authorities
+            .iter()
+            .find_map(|record| RecordRef::try_from(record).ok())
     }
 }
 

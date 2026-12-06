@@ -12,9 +12,7 @@ use hickory_proto::{
         crypto::EcdsaSigningKey,
         rdata::{DNSKEY, DNSSECRData, NSEC, NSEC3, NSEC3PARAM, RRSIG},
     },
-    op::{
-        DnsRequest, DnsRequestOptions, DnsResponse, Edns, Message, MessageType, Query, ResponseCode,
-    },
+    op::{DnsRequest, DnsRequestOptions, Edns, Message, MessageType, Query, ResponseCode},
     rr::{
         DNSClass, RData, Record, RecordSet, RecordType,
         domain::Name,
@@ -24,7 +22,7 @@ use hickory_proto::{
 use std::{
     env,
     net::IpAddr,
-    ops::{Deref, DerefMut},
+    ops::Deref,
     path::Path,
     sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
     time::Duration,
@@ -838,7 +836,7 @@ impl Handler for DropRrsetHandler {
             authorities,
             additionals,
             ..
-        } = response.deref_mut();
+        } = &mut response;
         for section in [answers, authorities, additionals] {
             section.retain(|record| {
                 if record.name != self.name {
@@ -905,7 +903,8 @@ impl Handler for BogusNoDataInsteadOfCname {
             let mut response = client
                 .send(request)
                 .await
-                .context("error sending proxied query")?;
+                .context("error sending proxied query")?
+                .into_message();
 
             // Confirm that the expected NSEC/NSEC3 records are present.
             let nsec_name = Name::parse("alias.hickory-dns.testing.", None).unwrap();
@@ -948,6 +947,7 @@ impl Handler for BogusNoDataInsteadOfCname {
                 .send(query_request)
                 .await
                 .context("error sending proxied query")?
+                .into_message()
         };
 
         response.metadata.id = id;
@@ -1031,7 +1031,7 @@ impl Handler for ServfailRrsetHandler {
 }
 
 /// Forwards a query over TCP and returns the response with the original id restored.
-async fn proxy_query(ip_address: IpAddr, query_message: Message) -> Result<DnsResponse> {
+async fn proxy_query(ip_address: IpAddr, query_message: Message) -> Result<Message> {
     let (future, sender) = TcpClientStream::new(
         (ip_address, 53).into(),
         None,
@@ -1047,7 +1047,8 @@ async fn proxy_query(ip_address: IpAddr, query_message: Message) -> Result<DnsRe
     let mut response = client
         .send(query_request)
         .await
-        .context("error sending proxied query")?;
+        .context("error sending proxied query")?
+        .into_message();
 
     response.metadata.id = id;
     Ok(response)
@@ -1588,7 +1589,7 @@ impl Handler for Nsec3WrongZoneHandler {
         let origin_name = Name::from_ascii("victim.testing.")?;
 
         if !(query_type == RecordType::A && query_name == origin_name) {
-            let msg = proxy_query(self.ip_address, query_message).await?.into();
+            let msg = proxy_query(self.ip_address, query_message).await?;
             return Ok(Some(encode_response(&msg, max_message_size)?));
         }
 
@@ -1710,7 +1711,7 @@ impl Handler for BogusWildcardExpansionQnameExistsHandler {
                 RecordType::A,
             ));
             let wildcard_response = proxy_query(self.ip_address, wildcard_query).await?;
-            let mut wildcard_records = Message::from(wildcard_response).answers;
+            let mut wildcard_records = wildcard_response.answers;
             for record in wildcard_records.iter_mut() {
                 // Replace the name in the wildcard-expanded record.
                 record.name = query.name.clone();
@@ -1721,12 +1722,12 @@ impl Handler for BogusWildcardExpansionQnameExistsHandler {
             nodata_query.add_query(Query::new(self.query_name.clone(), RecordType::A));
             let nodata_response = proxy_query(self.ip_address, nodata_query).await?;
 
-            let mut response: Message = nodata_response.into();
+            let mut response = nodata_response;
             response.id = query_message.id;
             response.add_answers(wildcard_records);
             response
         } else {
-            proxy_query(self.ip_address, query_message).await?.into()
+            proxy_query(self.ip_address, query_message).await?
         };
 
         Ok(Some(encode_response(&response, max_message_size)?))

@@ -83,7 +83,7 @@ async fn only_unverifiable_rrsigs() {
 
     let (response, dnskey_response, genuine_rrsig) = honest_response().await;
 
-    let mut modified_response = response.clone();
+    let mut modified_response = response.clone().into_message();
     modified_response
         .answers
         .retain(|record| record.record_type() != RecordType::RRSIG);
@@ -95,7 +95,11 @@ async fn only_unverifiable_rrsigs() {
         .answers
         .push(derive_bad_rrsig(&genuine_rrsig, BadRrsig::CorruptSignature));
 
-    let response = query_mock(modified_response, dnskey_response).await;
+    let response = query_mock(
+        DnsResponse::from_message(modified_response).unwrap(),
+        dnskey_response,
+    )
+    .await;
     assert_proof(&response, Proof::Bogus);
 }
 
@@ -104,7 +108,7 @@ async fn test_extra_rrsig(bad_rrsig: BadRrsig, position: Position) {
 
     let (response, dnskey_response, genuine_rrsig) = honest_response().await;
 
-    let mut modified_response = response.clone();
+    let mut modified_response = response.clone().into_message();
     let bad_rrsig = derive_bad_rrsig(&genuine_rrsig, bad_rrsig);
     let genuine_index = modified_response
         .answers
@@ -118,7 +122,11 @@ async fn test_extra_rrsig(bad_rrsig: BadRrsig, position: Position) {
             .insert(genuine_index + 1, bad_rrsig),
     }
 
-    let response = query_mock(modified_response, dnskey_response).await;
+    let response = query_mock(
+        DnsResponse::from_message(modified_response).unwrap(),
+        dnskey_response,
+    )
+    .await;
     assert_proof(&response, Proof::Secure);
 }
 
