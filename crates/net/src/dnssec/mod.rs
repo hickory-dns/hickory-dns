@@ -1164,7 +1164,10 @@ impl<H: DnsHandle> DnsHandle for DnssecDnsHandle<H> {
 
         request.edns.get_or_insert_with(Edns::new).enable_dnssec();
 
-        request.metadata.authentic_data = true;
+        // Setting the AD bit in a query signals that the requester is interested in the value of
+        // the AD bit in the response (RFC 6840 section 5.7). This handle validates every response
+        // itself and never reads the response's AD bit, so the bit must be clear.
+        request.metadata.authentic_data = false;
         request.metadata.checking_disabled = false;
         let options = *request.options();
 
