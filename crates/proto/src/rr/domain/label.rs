@@ -246,8 +246,22 @@ impl Display for Label {
             let (label, e) =
                 Uts46::new().to_unicode(label.as_bytes(), AsciiDenyList::EMPTY, Hyphens::Allow);
 
-            if e.is_ok() {
-                return f.write_str(&label);
+            // only use the unicode form if it maps back to this very label, otherwise the output
+            // would not survive a `Name::parse` round trip (e.g. a decoded label that itself
+            // begins with `xn--`).
+            if e.is_ok()
+                && Self::from_utf8(&label)
+                    .is_ok_and(|l| l.as_bytes().eq_ignore_ascii_case(self.as_bytes()))
+            {
+                // `.` and `\` are data inside a label here, so they must be escaped to survive a
+                // `Name::parse` round trip, as `write_ascii` does for the non-IDNA case.
+                for c in label.chars() {
+                    if matches!(c, '.' | '\\') {
+                        f.write_char('\\')?;
+                    }
+                    f.write_char(c)?;
+                }
+                return Ok(());
             } else {
                 debug!(
                     "xn-- prefixed string did not translate via IDNA properly: {:?}",
@@ -380,6 +394,13 @@ mod tests {
     use std::{eprintln, println};
 
     use super::*;
+
+    #[test]
+    fn test_display_nested_xn_prefix_roundtrips() {
+        let l = Label::from_utf8("XN--XN--FFDaaaaaaaPPPO-P2P").unwrap();
+        let t = l.to_string();
+        assert_eq!(Label::from_utf8(&t).unwrap(), l, "{t}");
+    }
 
     #[test]
     fn test_encoding() {
@@ -573,6 +594,16 @@ mod tests {
         assert!(Label::from_ascii("*").unwrap().is_wildcard());
         assert!(Label::from_utf8("*").unwrap().is_wildcard());
         assert!(!Label::from_raw_bytes(b"abc").unwrap().is_wildcard());
+    }
+
+    #[test]
+    fn test_idna_label_escapes_dot_and_backslash() {
+        // a unicode label containing a literal `.` must not turn into two labels when displayed
+        let name = crate::rr::Name::parse("\u{e9}\\.", None).unwrap();
+        assert_eq!(name.num_labels(), 1);
+        let again = crate::rr::Name::parse(&name.to_string(), None).unwrap();
+        assert_eq!(name, again);
+        assert_eq!(again.num_labels(), 1);
     }
 
     #[test]
