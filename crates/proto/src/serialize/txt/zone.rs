@@ -310,6 +310,15 @@ impl<'a> Parser<'a> {
                                 record_parts.push(part);
                                 State::Record(record_parts)
                             }
+                            // @ in RDATA is a placeholder for the current origin (RFC 1035 section 5.1)
+                            Token::At => match &cx.origin {
+                                Some(origin) => {
+                                    let mut record_parts = record_parts;
+                                    record_parts.push(alloc::string::ToString::to_string(origin));
+                                    State::Record(record_parts)
+                                }
+                                None => return Err(ParseError::UnexpectedToken(t)),
+                            },
                             // TODO: we should not tokenize the list...
                             Token::List(list) => {
                                 let mut record_parts = record_parts;
@@ -462,6 +471,33 @@ mod tests {
     use alloc::string::ToString;
 
     use super::*;
+
+    #[test]
+    fn test_at_in_rdata_is_origin() {
+        use crate::rr::{RData, RecordType};
+
+        let origin = Name::from_str("example.com.").unwrap();
+        let zone_data =
+            "$TTL 60\n@ IN SOA ns1 host 1 2 3 4 5\nwww IN CNAME @\n_sip._tcp IN SRV 1 2 5060 @\n";
+        let (_, records) = Parser::new(zone_data, None, Some(origin.clone()))
+            .parse()
+            .unwrap();
+
+        let key = RrKey::new(
+            Name::from_str("www.example.com.").unwrap().into(),
+            RecordType::CNAME,
+        );
+        let rr = records
+            .get(&key)
+            .unwrap()
+            .records_without_rrsigs()
+            .next()
+            .unwrap();
+        match rr.data {
+            RData::CNAME(ref c) => assert_eq!(c.0, origin),
+            ref other => panic!("unexpected {other:?}"),
+        }
+    }
 
     #[test]
     fn test_zone_parse() {
