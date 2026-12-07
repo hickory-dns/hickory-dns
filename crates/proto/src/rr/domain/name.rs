@@ -954,6 +954,29 @@ impl Name {
             is_fqdn: self.is_fqdn,
         }
     }
+
+    /// Computes the lowest common ancestor of two names.
+    ///
+    /// This finds the longest name that is an ancestor of (or equal to) both inputs.
+    pub fn lowest_common_ancestor(&self, other: &Self) -> Self {
+        let mut self_labels = self.iter().rev();
+        let mut other_labels = other.iter().rev();
+        let mut labels = 0;
+        loop {
+            match (self_labels.next(), other_labels.next()) {
+                // One of the arguments is an ancestor of the other.
+                (None, _) | (_, None) => break,
+                (Some(self_label), Some(other_label)) => {
+                    if self_label.eq_ignore_ascii_case(other_label) {
+                        labels += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        self.trim_to(labels)
+    }
 }
 
 impl fmt::Debug for Name {
@@ -2671,5 +2694,25 @@ mod tests {
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted);
+    }
+
+    #[test]
+    fn test_lca() {
+        let test_cases = [
+            ("example.", "testing.", "."),
+            ("example.", "EXAMPLE.", "example."),
+            ("a.b.c.d.e.", "x.y.D.e.", "d.e."),
+            ("x.y.D.e.", "a.b.c.d.e.", "d.e."),
+            ("example.com.", "www.example.com.", "example.com."),
+            ("www.example.com.", "example.com.", "example.com."),
+            ("example.com.", "example.net.", "."),
+            ("www.example.com.", "other.com.", "com."),
+        ];
+        for (a, b, result) in test_cases {
+            let a = Name::from_ascii(a).unwrap();
+            let b = Name::from_ascii(b).unwrap();
+            let expected = Name::from_ascii(result).unwrap();
+            assert_eq!(a.lowest_common_ancestor(&b), expected, "LCA of {a} and {b}");
+        }
     }
 }
