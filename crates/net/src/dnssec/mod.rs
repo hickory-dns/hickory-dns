@@ -343,6 +343,26 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             }
         }
 
+        // Find the effective QNAME by following CNAME records.
+        let mut effective_qname = LowerName::from(&query.name);
+        for _ in 0..answers.len() {
+            let Some(cname_rrset) =
+                answers.get(&RrKey::new(effective_qname.clone(), RecordType::CNAME))
+            else {
+                break;
+            };
+            let Some(record) = cname_rrset.records.first() else {
+                break;
+            };
+            let RData::CNAME(cname) = &record.data else {
+                break;
+            };
+            effective_qname = LowerName::from(&cname.0);
+        }
+        if answers.contains_key(&RrKey::new(effective_qname.clone(), RecordType::CNAME)) {
+            return Err(NetError::from("CNAME loop detected"));
+        }
+
         // Return Ok if this is a valid positive response.
         if message
             .answers
