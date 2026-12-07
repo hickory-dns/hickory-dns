@@ -24,7 +24,7 @@ use crate::{
         op::{DnsRequest, DnsRequestOptions, DnsResponse, Message, Query, ResponseCode},
         rr::{
             DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType,
-            rdata::{A, NS, SOA},
+            rdata::{A, CNAME, NS, SOA},
         },
     },
     runtime::TokioRuntimeProvider,
@@ -196,6 +196,32 @@ async fn bogus_nodata_unrelated_insecure_record() {
             ..
         })
     );
+}
+
+#[tokio::test]
+async fn cname_loop_error() {
+    subscribe();
+
+    let mut builder = MockHandleBuilder::new(Parent::Insecure);
+
+    let www_name = Name::from_ascii("www.child.example.com.").unwrap();
+    let a_name = Name::from_ascii("a.child.example.com.").unwrap();
+    let b_name = Name::from_ascii("b.child.example.com.").unwrap();
+    builder.respond(
+        &www_name,
+        RecordType::A,
+        [
+            Record::from_rdata(www_name.clone(), TTL, RData::CNAME(CNAME(a_name.clone()))),
+            Record::from_rdata(a_name.clone(), TTL, RData::CNAME(CNAME(b_name.clone()))),
+            Record::from_rdata(b_name.clone(), TTL, RData::CNAME(CNAME(a_name.clone()))),
+        ],
+        [],
+    );
+    let (handle, _) = builder.build();
+
+    let result = lookup_child_a(&handle).await;
+    let error = result.unwrap_err();
+    assert!(error.to_string().contains("loop"), "{error}");
 }
 
 async fn lookup_child_a(handle: &DnssecDnsHandle<MockHandle>) -> Result<DnsResponse, NetError> {
