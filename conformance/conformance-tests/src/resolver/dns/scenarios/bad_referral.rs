@@ -3,7 +3,7 @@
 
 use std::net::Ipv4Addr;
 
-use dns_test::client::{Client, DigOutput, DigSettings};
+use dns_test::client::{Client, DigOutput, DigSettings, DigStatus};
 use dns_test::name_server::NameServer;
 use dns_test::record::{Record, RecordType};
 use dns_test::{Error, FQDN, Network, Resolver};
@@ -18,7 +18,7 @@ fn v4_this_host() -> Result<(), Error> {
     let (output, logs) = fixture("v4-this-host", Ipv4Addr::UNSPECIFIED)?;
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_hickory()
         && !logs.lines().any(|line| {
@@ -36,7 +36,7 @@ fn v4_loopback() -> Result<(), Error> {
     let (output, logs) = fixture("v4-loopback", Ipv4Addr::LOCALHOST)?;
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_hickory()
         && !logs.lines().any(|line| {
@@ -54,7 +54,7 @@ fn v4_broadcast() -> Result<(), Error> {
     let (output, logs) = fixture("v4-broadcast", Ipv4Addr::BROADCAST)?;
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_hickory()
         && !logs.lines().any(|line| {

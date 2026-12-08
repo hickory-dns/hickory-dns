@@ -79,11 +79,7 @@ fn unresolvable_ns_returns_servfail() -> Result<(), Error> {
     )?;
 
     assert_eq!(res.answer.len(), 0);
-    assert!(
-        res.status.is_servfail(),
-        "expected SERVFAIL, got {:?};",
-        res.status
-    );
+    assert_eq!(res.status, DigStatus::SERVFAIL);
 
     Ok(())
 }

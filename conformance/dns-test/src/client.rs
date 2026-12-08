@@ -756,13 +756,6 @@ pub enum DigStatus {
     SERVFAIL,
 }
 
-impl DigStatus {
-    #[must_use]
-    pub fn is_servfail(&self) -> bool {
-        matches!(self, Self::SERVFAIL)
-    }
-}
-
 impl FromStr for DigStatus {
     type Err = Error;
 

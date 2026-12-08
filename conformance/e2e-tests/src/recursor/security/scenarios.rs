@@ -51,7 +51,7 @@ fn tx_id_validation_test() -> Result<(), Error> {
 
     match res {
         Ok(res) => {
-            assert!(res.status.is_servfail());
+            assert_eq!(res.status, DigStatus::SERVFAIL);
             assert_eq!(res.answer.len(), 0);
         }
         Err(e) => panic!("error {e:?} resolver logs: {}", resolver.logs().unwrap()),
@@ -518,7 +518,7 @@ fn qr_validation_test_impl(handler: &'static str, proto: &'static str) -> Result
 
     match res {
         Ok(res) => {
-            assert!(res.status.is_servfail());
+            assert_eq!(res.status, DigStatus::SERVFAIL);
             assert_eq!(res.answer.len(), 0);
         }
         Err(e) => panic!("unexpected error {e:?} resolver logs: {resolver_logs}"),
@@ -564,7 +564,7 @@ fn foreign_class_record_rejected() -> Result<(), Error> {
 
     match res {
         Ok(res) => {
-            assert!(res.status.is_servfail());
+            assert_eq!(res.status, DigStatus::SERVFAIL);
             assert_eq!(res.answer.len(), 0);
         }
         Err(e) => panic!("error {e:?} resolver logs: {}", resolver.logs()?),
@@ -689,11 +689,7 @@ fn nxns_glueless_referral_width_is_capped() -> Result<(), Error> {
         .count();
 
     match res {
-        Ok(res) => assert!(
-            res.status.is_servfail(),
-            "expected SERVFAIL, got {:?}",
-            res.status
-        ),
+        Ok(res) => assert_eq!(res.status, DigStatus::SERVFAIL),
         Err(e) => panic!("dig error {e:?} resolver logs: {}", resolver.logs()?),
     }
 
@@ -847,11 +843,7 @@ fn nxns_nested_referrals_exceed_per_request_budget() -> Result<(), Error> {
         .count();
 
     match res {
-        Ok(res) => assert!(
-            res.status.is_servfail(),
-            "expected SERVFAIL, got {:?}",
-            res.status
-        ),
+        Ok(res) => assert_eq!(res.status, DigStatus::SERVFAIL),
         Err(e) => panic!("dig error {e:?} resolver logs: {}", resolver.logs()?),
     }
 
@@ -941,11 +933,7 @@ fn cyclic_glueless_referral_short_circuited() -> Result<(), Error> {
     );
 
     match res {
-        Ok(res) => assert!(
-            res.status.is_servfail(),
-            "expected SERVFAIL, got {:?}",
-            res.status
-        ),
+        Ok(res) => assert_eq!(res.status, DigStatus::SERVFAIL),
         Err(e) => panic!("dig error {e:?} resolver logs: {}", resolver.logs()?),
     }
 

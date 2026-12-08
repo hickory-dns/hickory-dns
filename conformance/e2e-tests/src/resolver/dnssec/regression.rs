@@ -2,7 +2,7 @@ use std::{net::Ipv4Addr, time::Duration};
 
 use dns_test::{
     Error, FQDN, Implementation, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Sign},
     record::{Record, RecordType},
     tshark::{Capture, Direction},
@@ -95,7 +95,7 @@ fn infinite_recursion_with_unsigned_ds_record() -> Result<(), Error> {
         &FQDN::TEST_DOMAIN,
     )?;
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     // Wait for the TLD nameserver to send its response to the DS query.
     tshark.wait_until(

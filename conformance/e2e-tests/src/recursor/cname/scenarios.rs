@@ -121,7 +121,7 @@ fn multi_level_cname_tests() -> Result<(), Error> {
     let res = test.dig(RecordType::A, &FQDN("www.example.testing.")?);
 
     if let Ok(res) = res {
-        assert!(res.status.is_servfail());
+        assert_eq!(res.status, DigStatus::SERVFAIL);
         assert_eq!(res.answer.len(), 0);
 
         let logs = test.logs().unwrap();

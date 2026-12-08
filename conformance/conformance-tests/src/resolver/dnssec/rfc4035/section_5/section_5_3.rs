@@ -42,7 +42,7 @@ fn rrsig_rr_inception_time_is_set_in_the_future() -> Result<(), Error> {
     let dig = client.dig(settings, resolver.ipv4_addr(), RecordType::SOA, &FQDN::ROOT)?;
 
     // validation should fail
-    assert!(dig.status.is_servfail());
+    assert_eq!(dig.status, DigStatus::SERVFAIL);
 
     Ok(())
 }
@@ -74,7 +74,7 @@ fn rrsig_rr_expiration_time_is_before_current_time() -> Result<(), Error> {
     let dig = client.dig(settings, resolver.ipv4_addr(), RecordType::SOA, &FQDN::ROOT)?;
 
     // validation should fail
-    assert!(dig.status.is_servfail());
+    assert_eq!(dig.status, DigStatus::SERVFAIL);
 
     Ok(())
 }
@@ -212,7 +212,7 @@ fn rrsig_rr_expiration_time_is_1_to_the_power_of_32_beyond_unix_epoch() -> Resul
     let dig = client.dig(settings, resolver_addr, RecordType::SOA, &FQDN::ROOT)?;
 
     // Validation should fail
-    assert!(dig.status.is_servfail());
+    assert_eq!(dig.status, DigStatus::SERVFAIL);
 
     Ok(())
 }

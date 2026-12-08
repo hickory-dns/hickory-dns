@@ -60,7 +60,7 @@ fn ds_bad_tag() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_unbound() {
         assert!(output.ede.iter().eq([&ExtendedDnsError::DnssecBogus]));
@@ -79,7 +79,7 @@ fn ds_bad_key_algo() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_unbound() {
         assert!(output.ede.iter().eq([&ExtendedDnsError::DnssecBogus]));
@@ -174,7 +174,7 @@ fn no_rrsig_ksk() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if supports_ede {
         assert!(output.ede.iter().eq([&ExtendedDnsError::DnssecBogus]));
@@ -316,7 +316,7 @@ fn bogus_zone_plus_trust_anchor_dnskey() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_unbound() {
         assert!(output.ede.iter().eq(&[ExtendedDnsError::DnssecBogus]));
@@ -469,7 +469,7 @@ fn bogus_zone_plus_ds_covered_dnskey() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_unbound() {
         assert!(output.ede.iter().eq(&[ExtendedDnsError::DnssecBogus]));
@@ -587,7 +587,7 @@ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_unbound() {
         assert!(output.ede.iter().eq(&[ExtendedDnsError::DnssecBogus]));
