@@ -975,11 +975,10 @@ mod opportunistic_encryption_persistence {
             };
 
             {
-                // Unlink a leftover temporary file rather than reopening it: `remove_file` does
-                // not follow symbolic links, and `create_new` below fails on a path that already
-                // exists, so the state is never written through a symbolic link left at the
-                // temporary path. The explicit mode keeps the file, and the state path it is
-                // renamed onto, unreadable by other local users.
+                // Unlink rather than reopen: `remove_file` does not follow symlinks and
+                // `create_new` fails on an existing path, so the state can't be written
+                // through a symlink planted at the temporary path, and the mode keeps the
+                // file private once it is renamed into place.
                 match fs::remove_file(&temp_path) {
                     Ok(()) => {}
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
