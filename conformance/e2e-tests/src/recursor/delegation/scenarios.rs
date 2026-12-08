@@ -163,7 +163,7 @@ fn recursive_delegation() -> Result<(), Error> {
     );
 
     if let Ok(res) = &res {
-        assert!(res.status.is_servfail());
+        assert_eq!(res.status, DigStatus::SERVFAIL);
         assert_eq!(res.answer.len(), 0);
     } else {
         panic!("error");
@@ -297,7 +297,7 @@ fn multi_domain_delegation() -> Result<(), Error> {
     );
 
     if let Ok(res) = &res {
-        assert!(res.status.is_servfail());
+        assert_eq!(res.status, DigStatus::SERVFAIL);
         assert_eq!(res.answer.len(), 0);
     } else {
         panic!("error");

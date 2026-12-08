@@ -64,7 +64,7 @@ fn query_dnskey_record() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_unbound() {
         // check that this failed for the right reason
@@ -139,7 +139,7 @@ fn query_other_record() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if dns_test::SUBJECT.is_unbound() {
         // check that this failed for the right reason

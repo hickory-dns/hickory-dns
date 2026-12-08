@@ -5,7 +5,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     record::RecordType,
 };
 
@@ -26,7 +26,7 @@ fn empty_answer_section_on_failed_dnssec_validation_and_cd_flag_unset() -> Resul
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::A, &leaf_fqdn)?;
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
     assert!(!output.flags.authenticated_data);
     // the records that failed DNSSEC validation should not be returned so that the client does not
     // use them by mistake, e.g. they forget to check the status (RCODE field) and the AD flag

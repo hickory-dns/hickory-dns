@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use dns_test::client::{Client, DigSettings, ExtendedDnsError};
+use dns_test::client::{Client, DigSettings, DigStatus, ExtendedDnsError};
 use dns_test::name_server::{Graph, NameServer, Sign};
 use dns_test::record::{Record, RecordType};
 use dns_test::zone_file::SignSettings;
@@ -168,7 +168,7 @@ fn fixture(
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::A, &needle_fqdn)?;
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     if supports_ede {
         assert!(

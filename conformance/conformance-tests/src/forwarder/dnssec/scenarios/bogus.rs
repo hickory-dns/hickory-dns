@@ -62,7 +62,7 @@ fn wrong_key() -> Result<(), Error> {
     let settings = *DigSettings::default().recurse().authentic_data();
 
     let output = client.dig(settings, forwarder.ipv4_addr(), RecordType::SOA, &leaf_zone)?;
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     Ok(())
 }

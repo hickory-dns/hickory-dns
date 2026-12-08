@@ -48,7 +48,7 @@ fn hard_nsec3_iteration_failure() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
     assert!(logs.contains("iteration count is over hard limit"));
     assert!(logs.contains("iterations=501 nsec3_hard_iteration_limit=500"));
 
@@ -91,7 +91,7 @@ fn nsec3_custom_iteration_count() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
     assert!(logs.contains("iteration count is over hard limit"));
     assert!(logs.contains("iterations=21 nsec3_hard_iteration_limit=20"));
 
@@ -160,7 +160,7 @@ fn hard_nsec3_iteration_invalid_rrsig() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
     assert!(!logs.contains("iteration count 501 is over 500"));
     assert!(logs.contains("invalid NXDOMAIN proof"));
 

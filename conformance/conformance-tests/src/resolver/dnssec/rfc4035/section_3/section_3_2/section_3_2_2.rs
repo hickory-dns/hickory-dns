@@ -69,7 +69,7 @@ fn if_cd_bit_is_clear_and_data_is_not_authentic_then_respond_with_servfail() -> 
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::A, &needle_fqdn)?;
 
-    assert!(output.status.is_servfail());
+    assert_eq!(output.status, DigStatus::SERVFAIL);
 
     Ok(())
 }
