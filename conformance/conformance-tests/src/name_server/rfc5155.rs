@@ -33,7 +33,7 @@ fn name_error_response() -> Result<(), Error> {
         RecordType::A,
     )?;
 
-    assert!(status.is_nxdomain());
+    assert_eq!(status, DigStatus::NXDOMAIN);
 
     // Closest Encloser Proof
     //
@@ -157,7 +157,7 @@ fn no_data_response_ds_no_match() -> Result<(), Error> {
         RecordType::DS,
     )?;
 
-    assert!(status.is_nxdomain());
+    assert_eq!(status, DigStatus::NXDOMAIN);
 
     // If no NSEC3 RR matches QNAME, the server MUST return a closest provable encloser proof for
     // QNAME.
@@ -305,7 +305,7 @@ fn nsec3_owner_name() -> Result<(), Error> {
         RecordType::A,
     )?;
 
-    assert!(status.is_nxdomain());
+    assert_eq!(status, DigStatus::NXDOMAIN);
 
     // This is the NSEC3 record that matches the query name. The authoritative server should still
     // send an NXDOMAIN response as if this NSEC3 record does not exist.

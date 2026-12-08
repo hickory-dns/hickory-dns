@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use dns_test::client::{Client, DigSettings};
+use dns_test::client::{Client, DigSettings, DigStatus};
 use dns_test::name_server::{Graph, NameServer, Sign};
 use dns_test::record::{Record, RecordType};
 use dns_test::tshark::{Capture, Direction};
@@ -67,7 +67,7 @@ fn nxdomain() -> Result<(), Error> {
     let settings = *DigSettings::default().recurse();
     let output = client.dig(settings, resolver_ip_addr, RecordType::A, &needle_fqdn)?;
 
-    assert!(dbg!(output).status.is_nxdomain());
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
 
     Ok(())
 }

@@ -11,7 +11,7 @@ use std::{net::Ipv4Addr, thread, time::Duration};
 
 use dns_test::{
     Error, FQDN, Implementation, Network, Resolver,
-    client::{Client, DigOutput, DigSettings},
+    client::{Client, DigOutput, DigSettings, DigStatus},
     name_server::{NameServer, Running},
     record::{Record, RecordType},
     zone_file::Root,
@@ -140,7 +140,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &FQDN("host5.example.testing.")?)?;
-    assert!(res.status.is_nxdomain());
+    assert_eq!(res.status, DigStatus::NXDOMAIN);
     assert_eq!(res.answer.len(), 0);
     assert_eq!(res.authority.len(), 1);
     if let Record::SOA(rec) = res.authority.first().unwrap() {
@@ -150,7 +150,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &FQDN("host6.ent.example.testing.")?)?;
-    assert!(res.status.is_nxdomain());
+    assert_eq!(res.status, DigStatus::NXDOMAIN);
     assert_eq!(res.answer.len(), 0);
     assert_eq!(res.authority.len(), 1);
     if let Record::SOA(rec) = res.authority.first().unwrap() {

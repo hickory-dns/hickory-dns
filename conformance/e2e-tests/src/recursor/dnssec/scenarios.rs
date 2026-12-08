@@ -2,7 +2,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN, Implementation, Network, Resolver, TrustAnchor,
-    client::{Client, DigOutput, DigSettings},
+    client::{Client, DigOutput, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Sign},
     record::{Record, RecordType},
     zone_file::{Nsec, SignSettings},
@@ -24,7 +24,7 @@ fn soft_nsec3_iteration_failure() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_nxdomain());
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
     assert!(!output.flags.authenticated_data);
     assert!(logs.contains("iteration count is over soft limit"));
     assert!(logs.contains("iterations=101 nsec3_soft_iteration_limit=100"));
@@ -72,7 +72,7 @@ fn nsec3_custom_iteration_count() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_nxdomain());
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
     assert!(!output.flags.authenticated_data);
     assert!(logs.contains("iteration count is over soft limit"));
     assert!(logs.contains("iterations=11 nsec3_soft_iteration_limit=10"));
