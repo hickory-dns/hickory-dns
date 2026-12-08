@@ -1,4 +1,4 @@
-use dns_test::client::{Client, DigSettings};
+use dns_test::client::{Client, DigSettings, DigStatus};
 use dns_test::name_server::NameServer;
 use dns_test::record::RecordType;
 use dns_test::{Error, FQDN, Network};
@@ -16,7 +16,7 @@ fn authoritative_answer() -> Result<(), Error> {
         &FQDN::ROOT,
     )?;
 
-    assert!(ans.status.is_noerror());
+    assert_eq!(ans.status, DigStatus::NOERROR);
     assert!(ans.flags.authoritative_answer);
 
     Ok(())

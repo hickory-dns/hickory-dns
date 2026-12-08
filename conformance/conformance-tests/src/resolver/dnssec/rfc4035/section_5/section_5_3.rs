@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use dns_test::{
     Error, FQDN, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::NameServer,
     record::{RRSIG, RecordType, SOA},
     zone_file::SignSettings,
@@ -100,7 +100,7 @@ fn rrsig_rr_ttl_is_not_greater_than_duration_between_current_time_and_signature_
     let settings = *DigSettings::default().recurse();
 
     let dig = client.dig(settings, resolver.ipv4_addr(), RecordType::SOA, &FQDN::ROOT)?;
-    assert!(dig.status.is_noerror());
+    assert_eq!(dig.status, DigStatus::NOERROR);
 
     let [answer] = dig.answer.try_into().unwrap();
     assert!(answer.is_soa());
@@ -136,7 +136,7 @@ fn rrsig_and_rr_return_the_same_adjusted_ttl() -> Result<(), Error> {
     let resolver_addr = resolver.ipv4_addr();
     let dig = client.dig(settings, resolver_addr, RecordType::SOA, &FQDN::ROOT)?;
 
-    assert!(dig.status.is_noerror());
+    assert_eq!(dig.status, DigStatus::NOERROR);
 
     let [soa, rrsig] = dig.answer.try_into().unwrap();
     let soa: SOA = soa.try_into_soa().unwrap();
@@ -173,7 +173,7 @@ fn rrsig_rr_expiration_time_is_1_to_the_power_of_31_beyond_unix_epoch() -> Resul
     let dig = client.dig(settings, resolver_addr, RecordType::SOA, &FQDN::ROOT)?;
 
     // Validation should succeed
-    assert!(dig.status.is_noerror());
+    assert_eq!(dig.status, DigStatus::NOERROR);
 
     let [soa, rrsig] = dig.answer.try_into().unwrap();
     let soa: SOA = soa.try_into_soa().unwrap();

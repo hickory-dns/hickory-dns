@@ -33,7 +33,7 @@ fn noerror() -> Result<(), Error> {
         &FQDN::EXAMPLE_SUBDOMAIN,
     )?;
 
-    assert!(output.status.is_noerror(), "{:?}", output.status);
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     let [answer] = output.answer.try_into().unwrap();
     let a = answer.try_into_a().unwrap();

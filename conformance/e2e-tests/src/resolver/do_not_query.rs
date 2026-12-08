@@ -4,7 +4,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN, Implementation, Network, Resolver,
-    client::{Client, DigOutput, DigSettings},
+    client::{Client, DigOutput, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Running, Sign},
     record::{Record, RecordType},
     tshark::{Capture, Direction},
@@ -138,7 +138,7 @@ fn do_not_query_filter_first_address() -> Result<(), Error> {
     allow_addrs.push(leaf_addr);
     let (ans, captures) = run_test(needle_fqdn, &allow_addrs, bogus_addr, network, root)?;
 
-    assert!(ans.status.is_noerror());
+    assert_eq!(ans.status, DigStatus::NOERROR);
     let [a] = ans.answer.try_into().unwrap();
     let a = a.try_into_a().unwrap();
     assert_eq!(a.ipv4_addr, expected_ipv4_addr);
@@ -188,7 +188,7 @@ fn do_not_query_filter_second_address() -> Result<(), Error> {
     allow_addrs.push(leaf_addr);
     let (ans, captures) = run_test(needle_fqdn, &allow_addrs, bogus_addr, network, root)?;
 
-    assert!(ans.status.is_noerror());
+    assert_eq!(ans.status, DigStatus::NOERROR);
     let [a] = ans.answer.try_into().unwrap();
     let a = a.try_into_a().unwrap();
     assert_eq!(a.ipv4_addr, expected_ipv4_addr);

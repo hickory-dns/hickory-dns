@@ -1,6 +1,6 @@
 use dns_test::{
     Error, FQDN, Network, PEER, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Sign},
     record::{CAA, Record, RecordType, UnknownRdata},
     zone_file::SignSettings,
@@ -42,7 +42,7 @@ fn unknown_type_transparency() -> Result<(), Error> {
     )?;
     dbg!(&output);
 
-    assert!(output.status.is_noerror(), "{:?}", output.status);
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     let [answer] = output.answer.try_into().unwrap();
     let Record::Unknown(record) = answer else {
@@ -96,7 +96,7 @@ fn caa_issue_empty_value_dnssec() -> Result<(), Error> {
     )?;
     dbg!(&output);
 
-    assert!(output.status.is_noerror(), "{:?}", output.status);
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     let caa = output

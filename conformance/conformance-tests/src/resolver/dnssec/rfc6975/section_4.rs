@@ -1,6 +1,6 @@
 use dns_test::{
     Error, FQDN, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Sign},
     record::RecordType,
     zone_file::SignSettings,
@@ -35,7 +35,7 @@ fn no_understood_options_in_response() -> Result<(), Error> {
     let settings = *DigSettings::default().recurse();
     let output = client.dig(settings, resolver_addr, RecordType::SOA, &FQDN::TEST_DOMAIN)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     // Disallow DAU, DHU, and N3U.
     assert!(
         output

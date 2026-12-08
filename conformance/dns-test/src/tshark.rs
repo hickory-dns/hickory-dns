@@ -577,7 +577,7 @@ impl<'de> Visitor<'de> for StreamingCaptureVisitor {
 
 #[cfg(test)]
 mod tests {
-    use crate::client::{Client, DigSettings};
+    use crate::client::{Client, DigSettings, DigStatus};
     use crate::name_server::{NameServer, Running};
     use crate::record::RecordType;
     use crate::{FQDN, Implementation, Network, Pki, Resolver};
@@ -635,7 +635,7 @@ mod tests {
         let client = Client::new(network)?;
         let resp = client.dig(dig_settings, ns.ipv4_addr(), RecordType::SOA, &FQDN::ROOT)?;
 
-        assert!(resp.status.is_noerror());
+        assert_eq!(resp.status, DigStatus::NOERROR);
 
         tshark.wait_until(
             |captures| {
@@ -693,7 +693,7 @@ mod tests {
             RecordType::SOA,
             &FQDN::ROOT,
         )?;
-        assert!(resp.status.is_noerror());
+        assert_eq!(resp.status, DigStatus::NOERROR);
 
         // And then make a DoT encrypted TCP query second.
         let resp = client.dig(
@@ -702,7 +702,7 @@ mod tests {
             RecordType::SOA,
             &FQDN::ROOT,
         )?;
-        assert!(resp.status.is_noerror());
+        assert_eq!(resp.status, DigStatus::NOERROR);
 
         // Wait until we've captured two incoming messages, or hit the timeout.
         tshark.wait_until(
@@ -758,7 +758,7 @@ mod tests {
         let settings = *DigSettings::default().recurse();
         let output = client.dig(settings, dbg!(resolver_addr), RecordType::A, root_ns.fqdn())?;
 
-        assert!(output.status.is_noerror());
+        assert_eq!(output.status, DigStatus::NOERROR);
 
         tshark.wait_for_outgoing_packet(client.ipv4_addr())?;
         let messages = tshark.terminate()?;

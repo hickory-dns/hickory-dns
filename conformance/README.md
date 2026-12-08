@@ -121,7 +121,7 @@ let logs = resolver.terminate()?;
 eprintln!("{logs}");
 
 // ... why this assertion is not working
-assert!(ans.status.is_noerror());
+assert_eq!(ans.status, DigStatus::NOERROR);
 ```
 
 ## `conformance-tests`

@@ -809,7 +809,7 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
-    use crate::client::{Client, DigSettings};
+    use crate::client::{Client, DigSettings, DigStatus};
     use crate::record::{A, NS, RecordType};
 
     use super::*;
@@ -829,7 +829,7 @@ mod tests {
             &FQDN::TEST_TLD,
         )?;
 
-        assert!(output.status.is_noerror());
+        assert_eq!(output.status, DigStatus::NOERROR);
 
         Ok(())
     }
@@ -858,7 +858,7 @@ mod tests {
             &FQDN::TEST_TLD,
         )?;
 
-        assert!(output.status.is_noerror());
+        assert_eq!(output.status, DigStatus::NOERROR);
 
         Ok(())
     }
@@ -881,7 +881,7 @@ mod tests {
         let settings = *DigSettings::default().dnssec();
         let output = client.dig(settings, ns_addr, RecordType::SOA, &FQDN::ROOT)?;
 
-        assert!(output.status.is_noerror());
+        assert_eq!(output.status, DigStatus::NOERROR);
 
         let [soa, rrsig] = output
             .answer
@@ -1008,7 +1008,7 @@ mod tests {
         );
 
         if let Ok(res) = &res {
-            assert!(res.status.is_noerror());
+            assert_eq!(res.status, DigStatus::NOERROR);
             assert_eq!(res.answer.len(), 1);
             if let Record::A(rec) = res.answer.first().unwrap() {
                 assert_eq!(rec.fqdn, FQDN("host.domain.testing.")?);
@@ -1061,7 +1061,7 @@ mod tests {
             &FQDN::TEST_TLD,
         )?;
 
-        assert!(output.status.is_noerror());
+        assert_eq!(output.status, DigStatus::NOERROR);
 
         Ok(())
     }

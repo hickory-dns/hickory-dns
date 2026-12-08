@@ -95,7 +95,7 @@ fn no_data_response_not_ds() -> Result<(), Error> {
         RecordType::MX,
     )?;
 
-    assert!(status.is_noerror());
+    assert_eq!(status, DigStatus::NOERROR);
 
     // The server MUST include the NSEC3 RR that matches QNAME.
 
@@ -126,7 +126,7 @@ fn no_data_response_ds_match() -> Result<(), Error> {
         RecordType::DS,
     )?;
 
-    assert!(status.is_noerror());
+    assert_eq!(status, DigStatus::NOERROR);
 
     // If there is an NSEC3 RR that matches QNAME, the server MUST return it in the response.
 
@@ -206,7 +206,7 @@ fn wildcard_no_data_response() -> Result<(), Error> {
         RecordType::MX,
     )?;
 
-    assert!(status.is_noerror());
+    assert_eq!(status, DigStatus::NOERROR);
 
     // If there is a wildcard match for QNAME, but QTYPE is not present at that name, the response MUST
     // include a closest encloser proof for QNAME and MUST include the NSEC3 RR that matches the
@@ -264,7 +264,7 @@ fn wildcard_answer_response() -> Result<(), Error> {
         RecordType::A,
     )?;
 
-    assert!(status.is_noerror());
+    assert_eq!(status, DigStatus::NOERROR);
 
     // If there is a wildcard match for QNAME and QTYPE, then, in addition to the expanded wildcard
     // RRSet returned in the answer section of the response, proof that the wildcard match was

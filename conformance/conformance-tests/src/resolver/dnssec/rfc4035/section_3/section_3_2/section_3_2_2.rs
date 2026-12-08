@@ -2,7 +2,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::NameServer,
     record::RecordType,
 };
@@ -42,7 +42,7 @@ fn if_cd_bit_is_set_then_respond_with_data_that_fails_authentication() -> Result
         .checking_disabled();
     let output = client.dig(settings, resolver_addr, RecordType::A, &needle_fqdn)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     let [record] = output.answer.try_into().unwrap();

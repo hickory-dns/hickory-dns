@@ -4,7 +4,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN, Implementation, Network, Resolver,
-    client::{Client, DigSettings, ExtendedDnsError},
+    client::{Client, DigSettings, DigStatus, ExtendedDnsError},
     name_server::{Graph, NameServer, Sign},
     record::{Record, RecordType},
     zone_file::SignSettings,
@@ -125,7 +125,7 @@ fn query_other_record() -> Result<(), Error> {
     // PRE-CONDITION the authoritative server must include the RRSIG records
     let settings = *DigSettings::default().dnssec();
     let output = client.dig(settings, leaf_ns_addr, RecordType::A, &leaf_zone)?;
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(
         output
             .answer

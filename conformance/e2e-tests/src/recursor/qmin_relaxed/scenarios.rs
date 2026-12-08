@@ -50,7 +50,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     let test = TestNetwork::new()?;
 
     let res = test.dig(RecordType::A, &sub1_fqdn)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 1);
     if let Record::A(rec) = res.answer.first().unwrap() {
         assert_eq!(rec.fqdn, sub1_fqdn);
@@ -60,7 +60,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &sub2_fqdn)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 1);
     if let Record::A(rec) = res.answer.first().unwrap() {
         assert_eq!(rec.fqdn, sub2_fqdn);
@@ -70,7 +70,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &host1_fqdn)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 1);
     if let Record::A(rec) = res.answer.first().unwrap() {
         assert_eq!(rec.fqdn, host1_fqdn);
@@ -80,7 +80,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &host2_fqdn)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 1);
     if let Record::A(rec) = res.answer.first().unwrap() {
         assert_eq!(rec.fqdn, host2_fqdn);
@@ -90,7 +90,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &host3_fqdn)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 1);
     if let Record::A(rec) = res.answer.first().unwrap() {
         assert_eq!(rec.fqdn, host3_fqdn);
@@ -100,7 +100,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &host4_fqdn)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 1);
     if let Record::A(rec) = res.answer.first().unwrap() {
         assert_eq!(rec.fqdn, host4_fqdn);
@@ -110,7 +110,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &FQDN("ent.example.testing.")?)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 0);
     assert_eq!(res.authority.len(), 1);
     if let Record::SOA(rec) = res.authority.first().unwrap() {
@@ -120,7 +120,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &FQDN("ent.sub.example.testing.")?)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 0);
     assert_eq!(res.authority.len(), 1);
     if let Record::SOA(rec) = res.authority.first().unwrap() {
@@ -130,7 +130,7 @@ fn qmin_relaxed_error_code_tests() -> Result<(), Error> {
     }
 
     let res = test.dig(RecordType::A, &FQDN("ent.ent.example.testing.")?)?;
-    assert!(res.status.is_noerror());
+    assert_eq!(res.status, DigStatus::NOERROR);
     assert_eq!(res.answer.len(), 0);
     assert_eq!(res.authority.len(), 1);
     if let Record::SOA(rec) = res.authority.first().unwrap() {

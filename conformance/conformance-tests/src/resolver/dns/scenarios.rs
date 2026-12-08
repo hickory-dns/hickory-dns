@@ -35,7 +35,7 @@ fn can_resolve() -> Result<(), Error> {
     let settings = *DigSettings::default().recurse();
     let output = client.dig(settings, resolver_ip_addr, RecordType::A, &needle_fqdn)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     let [answer] = output.answer.try_into().unwrap();
     let a = answer.try_into_a().unwrap();
@@ -96,7 +96,7 @@ fn recursion_desired_flag() -> Result<(), Error> {
     let settings = *DigSettings::default().recurse();
     let output = client.dig(settings, resolver_ip_addr, RecordType::A, &needle_fqdn)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     let [answer] = output.answer.try_into().unwrap();
     let a = answer.try_into_a().unwrap();

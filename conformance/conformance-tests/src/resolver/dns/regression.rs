@@ -1,6 +1,6 @@
 use dns_test::{
     Error, FQDN, Network, PEER, Resolver, SUBJECT,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Sign},
     record::{Record, RecordType},
 };
@@ -26,7 +26,7 @@ fn ns_query() -> Result<(), Error> {
         &FQDN::TEST_TLD,
     )?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert_eq!(output.answer.len(), 1, "{:?}", output.answer);
     assert!(
         matches!(output.answer[0], Record::NS(_)),

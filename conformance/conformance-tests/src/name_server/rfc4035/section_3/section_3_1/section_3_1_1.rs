@@ -1,4 +1,4 @@
-use dns_test::client::{Client, DigSettings};
+use dns_test::client::{Client, DigSettings, DigStatus};
 use dns_test::name_server::NameServer;
 use dns_test::record::{Record, RecordType};
 use dns_test::zone_file::SignSettings;
@@ -21,7 +21,7 @@ fn rrsig_in_answer_section() -> Result<(), Error> {
         ns_fqdn,
     )?;
 
-    assert!(ans.status.is_noerror());
+    assert_eq!(ans.status, DigStatus::NOERROR);
     let [a, rrsig] = ans.answer.try_into().unwrap();
 
     assert!(matches!(a, Record::A(..)));
@@ -48,7 +48,7 @@ fn rrsig_in_authority_section() -> Result<(), Error> {
         &FQDN::ROOT,
     )?;
 
-    assert!(ans.status.is_noerror());
+    assert_eq!(ans.status, DigStatus::NOERROR);
     let [ns, rrsig] = ans.authority.try_into().unwrap();
 
     assert!(matches!(ns, Record::NS(..)));
