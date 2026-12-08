@@ -94,9 +94,10 @@
  */
 
 use core::fmt::Display;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use data_encoding::BASE32_DNSSEC;
+use tracing::debug;
 
 use super::{Proof, proof_log_yield};
 use crate::proto::{
@@ -130,17 +131,11 @@ pub(super) fn verify_nsec3(
     };
 
     // Basic sanity checks are done.
-    // From here on 3 big situations are possible:
-    // 1. No such name, and no servicing wildcard
-    // 2. Name exists but there's no record of this type
-    // 3. Name is serviced by wildcard that doesn't have a record of this type
+    // From here on two big situations are possible:
+    // * Name exists but there's no record of this type
+    // * Name is serviced by wildcard that doesn't have a record of this type
 
     match response_code {
-        // Case 1:
-        ResponseCode::NXDomain => validate_nxdomain_response(&cx),
-
-        // RFC 5155: NoData
-        // Cases 2, 3, and 4:
         ResponseCode::NoError => validate_nodata_response(query.query_type, &cx),
         _ => cx.proof(
             Proof::Bogus,
@@ -203,56 +198,6 @@ fn convert_nsec3_records<'a>(
         .iter()
         .map(|(name, data)| Nsec3RecordInfo::new(name, data, query, soa))
         .collect()
-}
-
-/// There is no such `query_name` in the zone and there's no wildcard that
-/// can be expanded to service this `query_name`.
-///
-/// Expecting the following records:
-/// * closest encloser - *matching* NSEC3 record
-/// * next closer - *covering* NSEC3 record
-/// * wildcard of closest encloser - *covering* NSEC3 record
-fn validate_nxdomain_response(cx: &Context<'_>) -> Proof {
-    // The response is NXDomain but there's a record for query_name
-    let (_, base32_hashed_query_name) = cx.hash_and_label(&cx.query.name);
-    if find_matching_record(cx.nsec3s, &cx.query.name, &base32_hashed_query_name).is_some() {
-        return cx.proof(Proof::Bogus, "NXDomain response with record for query name");
-    }
-
-    // Note that the three fields may hold references to the same NSEC3
-    // record, because the interval of base32_hashed_name
-    // and next_hashed_owner_name happen to match / cover all three components
-    // of closest encloser proof.
-    let (
-        ClosestEncloserProofInfo {
-            closest_encloser,
-            next_closer,
-        },
-        closest_encloser_wildcard,
-    ) = cx.closest_encloser_proof_with_wildcard(false);
-
-    if closest_encloser.is_none() && next_closer.is_none() {
-        return cx.proof(Proof::Bogus, "returning early proof");
-    }
-
-    match (closest_encloser, next_closer, closest_encloser_wildcard) {
-        // Got all three components - we proved that there's no `query_name`
-        // in the zone
-        (Some(_), Some(_), Some(_)) => cx.proof(Proof::Secure, "direct proof"),
-        // `query_name`'s parent is the zone apex itself, so there's no need to send its NSEC3
-        // record. Still we have to show that both `query_name` doesn't exist and there's no
-        // wildcard to service it.
-        (None, Some((_, next_closer_nsec3)), Some((_, wildcard_nsec3)))
-            if cx.query.name.base_name() == next_closer_nsec3.zone_name
-                && next_closer_nsec3.zone_name == wildcard_nsec3.zone_name =>
-        {
-            cx.proof(
-                Proof::Secure,
-                "no direct or wildcard proof, but parent name of query is zone apex",
-            )
-        }
-        _ => cx.proof(Proof::Bogus, "no proof of non-existence"),
-    }
 }
 
 /// This function addresses three situations:
@@ -832,9 +777,74 @@ impl ZoneNsec3Records {
 
     /// Checks whether any NSEC3 record covers a hashed name.
     pub(super) fn covers(&self, hashed_name: &HashedName<'_>) -> bool {
-        self.zone.zone_of(hashed_name.name)
-            && self.records.iter().any(|nsec3| nsec3.covers(hashed_name))
+        self.find_covering_record(hashed_name).is_some()
     }
+
+    /// Find and return a closest encloser proof for the given name, using a specific set of NSEC3
+    /// parameters.
+    fn closest_encloser_proof<'a>(
+        &'a self,
+        name: &Name,
+        params: &NSEC3PARAM,
+    ) -> Option<ClosestEncloserProof<'a>> {
+        if !self.zone.zone_of(name) {
+            return None;
+        }
+        let closest_encloser_opt =
+            (self.zone.num_labels()..name.num_labels())
+                .rev()
+                .find_map(|labels| {
+                    let candidate = name.trim_to(labels.into());
+                    let hashed_candidate = HashedName::new(&candidate, params).ok()?;
+                    let closest_encloser_pair = self.find_matching_record(&hashed_candidate)?;
+                    if closest_encloser_pair.rdata.is_ancestor_delegation() {
+                        return None;
+                    }
+                    Some((candidate, closest_encloser_pair))
+                });
+        let (closest_encloser_name, closest_encloser_pair) = closest_encloser_opt?;
+
+        let next_closer_name = name.trim_to((closest_encloser_name.num_labels() + 1).into());
+        let hashed_next_closer = HashedName::new(&next_closer_name, params).ok()?;
+
+        let next_closer_pair = self.find_covering_record(&hashed_next_closer)?;
+
+        Some(ClosestEncloserProof {
+            closest_encloser_name,
+            closest_encloser_pair,
+            next_closer_pair,
+        })
+    }
+
+    /// Finds a covering NSEC3 record that proves the nonexistence of a hashed name.
+    fn find_covering_record(&self, hashed_name: &HashedName<'_>) -> Option<&Nsec3Pair> {
+        if !self.zone.zone_of(hashed_name.name) {
+            return None;
+        }
+        self.records.iter().find(|nsec3| nsec3.covers(hashed_name))
+    }
+
+    /// Finds a matching NSEC3 record for a given hashed name.
+    fn find_matching_record(&self, hashed_name: &HashedName<'_>) -> Option<&Nsec3Pair> {
+        if !self.zone.zone_of(hashed_name.name) {
+            return None;
+        }
+        self.records
+            .iter()
+            .find(|nsec3| nsec3.label == hashed_name.label)
+    }
+}
+
+/// Names and records from a closest encloser proof.
+struct ClosestEncloserProof<'a> {
+    /// Closest encloser name.
+    closest_encloser_name: Name,
+    /// NSEC3 record that matches the closest encloser name.
+    #[expect(unused)]
+    closest_encloser_pair: &'a Nsec3Pair,
+    /// Covering NSEC3 record that proves the nonexistence of the next closer name.
+    #[expect(unused)]
+    next_closer_pair: &'a Nsec3Pair,
 }
 
 /// The hashed name and RDATA of an NSEC3 record.
@@ -881,9 +891,13 @@ impl Nsec3Pair {
 
 /// Hashed representation of a name, as seen in NSEC3 records.
 pub(super) struct HashedName<'a> {
+    /// The unhashed name.
     name: &'a Name,
+    /// The NSEC3 parameters used to hash the name.
     params: &'a NSEC3PARAM,
+    /// The raw hashed name.
     digest: Digest,
+    /// The base32-encoded form of the hashed name.
     label: Label,
 }
 
@@ -904,6 +918,81 @@ impl<'a> HashedName<'a> {
             label: Label::from_ascii(&encoded).unwrap(),
         })
     }
+}
+
+/// Verify an NXDOMAIN proof of nonexistence.
+///
+/// This takes an effective query name and a set of NSEC3 records as arguments. It returns true if
+/// verification succeeded, or false if no such proof was found.
+pub(super) fn verify_nxdomain_nsec3(
+    effective_qname: &Name,
+    nsec3_records: &HashMap<Name, ZoneNsec3Records>,
+) -> bool {
+    for (zone_name, nsec3_records) in nsec3_records.iter() {
+        if !zone_name.zone_of(effective_qname) {
+            continue;
+        }
+
+        for params in nsec3_records.params.iter() {
+            // Find and verify a closest encloser proof. This proves the query name doesn't exist
+            // (possibly along with some of its ancestors), and verifiably tells us what the next
+            // closest existing name is.
+            let Some(ClosestEncloserProof {
+                closest_encloser_name,
+                ..
+            }) = nsec3_records.closest_encloser_proof(effective_qname, params)
+            else {
+                debug!(
+                    qname = %effective_qname,
+                    zone = %zone_name,
+                    "NSEC3 NXDOMAIN verification failed, no closest encloser proof"
+                );
+                continue;
+            };
+
+            let Ok(wildcard_name) = closest_encloser_name.prepend_label(b"*".as_slice()) else {
+                // This is likely unreachable. If the wildcard name is too long to exist, the query
+                // name would have been too long to exist as well.
+                debug!(
+                    qname = %effective_qname,
+                    zone = %zone_name,
+                    closest_encloser = %closest_encloser_name,
+                    "NSEC3 NXDOMAIN verification failed, could not construct wildcard name"
+                );
+                continue;
+            };
+            let Ok(hashed_wildcard_name) = HashedName::new(&wildcard_name, params) else {
+                debug!(
+                    qname = %effective_qname,
+                    zone = %zone_name,
+                    %wildcard_name,
+                    "NSEC3 NXDOMAIN verification failed, could not hash wildcard name"
+                );
+                continue;
+            };
+
+            // Confirm there is a covering record that proves the wildcard name doesn't exist.
+            if nsec3_records.covers(&hashed_wildcard_name) {
+                debug!(
+                    qname = %effective_qname,
+                    zone = %zone_name,
+                    %wildcard_name,
+                    "NSEC3 NXDOMAIN verification succeeded"
+                );
+                return true;
+            } else {
+                debug!(
+                    qname = %effective_qname,
+                    zone = %zone_name,
+                    %wildcard_name,
+                    "NSEC3 NXDOMAIN verification failed, no covering record for wildcard name"
+                );
+                continue;
+            }
+        }
+    }
+
+    false
 }
 
 #[cfg(test)]
@@ -1040,128 +1129,72 @@ mod tests {
         subscribe();
 
         // Based on RFC 5155 B.1 - Name Error
-        assert_eq!(
-            verify_nsec3(
-                &Query::new(Name::from_ascii("a.c.x.w.example.")?, A),
-                Some(&Name::from_ascii("example.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // Covers the next closer name (c.x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?.prepend_label(hash_with_base32("example"))?,
-                        hash("ns1.example."),
-                        [MX, DNSKEY, NS, SOA, NSEC3PARAM, RRSIG],
-                    )
-                    .as_ref(),
-                    // Matches the closest encloser (x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?
-                            .prepend_label(hash_with_base32("x.w.example"))?,
-                        hash("ai.example."),
-                        [MX, RRSIG],
-                    )
-                    .as_ref(),
-                    // Covers the wildcard at the closest encloser (*.x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?
-                            .prepend_label(hash_with_base32("a.example"))?,
-                        hash("x.w.example."),
-                        [DS, NS, RRSIG],
-                    )
-                    .as_ref(),
-                ],
-            ),
-            Proof::Secure,
+        test_verify_nxdomain_nsec3(
+            "a.c.x.w.example.",
+            "example.",
+            &[
+                // Covers the next closer name (c.x.w.example.)
+                Nsec3Pair::new(
+                    Name::from_ascii("example.")?.prepend_label(hash_with_base32("example"))?,
+                    hash("ns1.example."),
+                    [MX, DNSKEY, NS, SOA, NSEC3PARAM, RRSIG],
+                ),
+                // Matches the closest encloser (x.w.example.)
+                Nsec3Pair::new(
+                    Name::from_ascii("example.")?.prepend_label(hash_with_base32("x.w.example"))?,
+                    hash("ai.example."),
+                    [MX, RRSIG],
+                ),
+                // Covers the wildcard at the closest encloser (*.x.w.example.)
+                Nsec3Pair::new(
+                    Name::from_ascii("example.")?.prepend_label(hash_with_base32("a.example"))?,
+                    hash("x.w.example."),
+                    [DS, NS, RRSIG],
+                ),
+            ],
+            true,
         );
 
         // Missing wildcard at the closest encloser
-        assert_eq!(
-            verify_nsec3(
-                &Query::new(Name::from_ascii("a.c.x.w.example.")?, A),
-                Some(&Name::from_ascii("example.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // Covers the next closer name (c.x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?.prepend_label(hash_with_base32("example"))?,
-                        hash("ns1.example."),
-                        [MX, DNSKEY, NS, SOA, NSEC3PARAM, RRSIG],
-                    )
-                    .as_ref(),
-                    // Matches the closest encloser (x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?
-                            .prepend_label(hash_with_base32("x.w.example"))?,
-                        hash("ai.example."),
-                        [MX, RRSIG],
-                    )
-                    .as_ref(),
-                ],
-            ),
-            Proof::Bogus,
+        test_verify_nxdomain_nsec3(
+            "a.c.x.w.example.",
+            "example.",
+            &[
+                // Covers the next closer name (c.x.w.example.)
+                Nsec3Pair::new(
+                    Name::from_ascii("example.")?.prepend_label(hash_with_base32("example"))?,
+                    hash("ns1.example."),
+                    [MX, DNSKEY, NS, SOA, NSEC3PARAM, RRSIG],
+                ),
+                // Matches the closest encloser (x.w.example.)
+                Nsec3Pair::new(
+                    Name::from_ascii("example.")?.prepend_label(hash_with_base32("x.w.example"))?,
+                    hash("ai.example."),
+                    [MX, RRSIG],
+                ),
+            ],
+            false,
         );
 
         // No record matching the next closer name
-        assert_eq!(
-            verify_nsec3(
-                &Query::new(Name::from_ascii("a.c.x.w.example.")?, A),
-                Some(&Name::from_ascii("example.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // Matches the closest encloser (x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?
-                            .prepend_label(hash_with_base32("x.w.example"))?,
-                        hash("ai.example."),
-                        [MX, RRSIG],
-                    )
-                    .as_ref(),
-                    // Covers the wildcard at the closest encloser (*.x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?
-                            .prepend_label(hash_with_base32("a.example"))?,
-                        hash("x.w.example."),
-                        [DS, NS, RRSIG],
-                    )
-                    .as_ref(),
-                ],
-            ),
-            Proof::Bogus,
-        );
-
-        // Invalid SOA
-        assert_eq!(
-            verify_nsec3(
-                &Query::new(Name::from_ascii("a.c.x.w.example.")?, A),
-                Some(&Name::from_ascii("x.w.example.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // Covers the next closer name (c.x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?.prepend_label(hash_with_base32("example"))?,
-                        hash("ns1.example."),
-                        [MX, DNSKEY, NS, SOA, NSEC3PARAM, RRSIG],
-                    )
-                    .as_ref(),
-                    // Matches the closest encloser (x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?
-                            .prepend_label(hash_with_base32("x.w.example"))?,
-                        hash("ai.example."),
-                        [MX, RRSIG],
-                    )
-                    .as_ref(),
-                    // Covers the wildcard at the closest encloser (*.x.w.example.)
-                    Nsec3Pair::new(
-                        Name::from_ascii("example.")?
-                            .prepend_label(hash_with_base32("a.example"))?,
-                        hash("x.w.example."),
-                        [DS, NS, RRSIG],
-                    )
-                    .as_ref(),
-                ],
-            ),
-            Proof::Bogus,
+        test_verify_nxdomain_nsec3(
+            "a.c.x.w.example.",
+            "example.",
+            &[
+                // Matches the closest encloser (x.w.example.)
+                Nsec3Pair::new(
+                    Name::from_ascii("example.")?.prepend_label(hash_with_base32("x.w.example"))?,
+                    hash("ai.example."),
+                    [MX, RRSIG],
+                ),
+                // Covers the wildcard at the closest encloser (*.x.w.example.)
+                Nsec3Pair::new(
+                    Name::from_ascii("example.")?.prepend_label(hash_with_base32("a.example"))?,
+                    hash("x.w.example."),
+                    [DS, NS, RRSIG],
+                ),
+            ],
+            false,
         );
 
         Ok(())
@@ -1575,34 +1608,28 @@ mod tests {
     fn nsec3_invalid_ancestor_delegation_nxdomain() -> Result<(), ProtoError> {
         subscribe();
 
-        assert_eq!(
-            verify_nsec3(
-                &Query::new(Name::from_ascii("www.deleg.signed.")?, A),
-                Some(&Name::from_ascii("signed.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // Parent-side NSEC3 at the cut: matches H(deleg.signed.) and
-                    // also covers the next-closer H(www.deleg.signed.) since its
-                    // interval is [H(deleg.signed.), H(*.signed.)).
-                    Nsec3Pair::new(
-                        Name::from_ascii("signed.")?
-                            .prepend_label(hash_with_base32("deleg.signed"))?,
-                        hash("*.signed."),
-                        [NS, DS, RRSIG],
-                    )
-                    .as_ref(),
-                    // Apex NSEC3, owned by H(signed.), covers the wildcard
-                    // H(*.deleg.signed.) since its interval is
-                    // [H(signed.), H(ns1.signed.)).
-                    Nsec3Pair::new(
-                        Name::from_ascii("signed.")?.prepend_label(hash_with_base32("signed"))?,
-                        hash("ns1.signed."),
-                        [NS, SOA, RRSIG, NSEC3PARAM, DNSKEY],
-                    )
-                    .as_ref(),
-                ],
-            ),
-            Proof::Bogus,
+        test_verify_nxdomain_nsec3(
+            "www.deleg.signed.",
+            "signed.",
+            &[
+                // Parent-side NSEC3 at the cut: matches H(deleg.signed.) and
+                // also covers the next-closer H(www.deleg.signed.) since its
+                // interval is [H(deleg.signed.), H(*.signed.)).
+                Nsec3Pair::new(
+                    Name::from_ascii("signed.")?.prepend_label(hash_with_base32("deleg.signed"))?,
+                    hash("*.signed."),
+                    [NS, DS, RRSIG],
+                ),
+                // Apex NSEC3, owned by H(signed.), covers the wildcard
+                // H(*.deleg.signed.) since its interval is
+                // [H(signed.), H(ns1.signed.)).
+                Nsec3Pair::new(
+                    Name::from_ascii("signed.")?.prepend_label(hash_with_base32("signed"))?,
+                    hash("ns1.signed."),
+                    [NS, SOA, RRSIG, NSEC3PARAM, DNSKEY],
+                ),
+            ],
+            false,
         );
 
         // NODATA at the cut owner itself: the same parent-side NSEC3 must not
@@ -1644,28 +1671,22 @@ mod tests {
         // RFC 6840 §4.1 also covers the case of an NSEC3 whose bitmap asserts
         // a DNAME at the owner: such an NSEC3 is an ancestor delegation and
         // must not prove nonexistence of names below.
-        assert_eq!(
-            verify_nsec3(
-                &Query::new(Name::from_ascii("www.deleg.signed.")?, A),
-                Some(&Name::from_ascii("signed.")?),
-                ResponseCode::NXDomain,
-                &[
-                    Nsec3Pair::new(
-                        Name::from_ascii("signed.")?
-                            .prepend_label(hash_with_base32("deleg.signed"))?,
-                        hash("*.signed."),
-                        [DNAME, RRSIG],
-                    )
-                    .as_ref(),
-                    Nsec3Pair::new(
-                        Name::from_ascii("signed.")?.prepend_label(hash_with_base32("signed"))?,
-                        hash("ns1.signed."),
-                        [NS, SOA, RRSIG, NSEC3PARAM, DNSKEY],
-                    )
-                    .as_ref(),
-                ],
-            ),
-            Proof::Bogus,
+        test_verify_nxdomain_nsec3(
+            "www.deleg.signed.",
+            "signed.",
+            &[
+                Nsec3Pair::new(
+                    Name::from_ascii("signed.")?.prepend_label(hash_with_base32("deleg.signed"))?,
+                    hash("*.signed."),
+                    [DNAME, RRSIG],
+                ),
+                Nsec3Pair::new(
+                    Name::from_ascii("signed.")?.prepend_label(hash_with_base32("signed"))?,
+                    hash("ns1.signed."),
+                    [NS, SOA, RRSIG, NSEC3PARAM, DNSKEY],
+                ),
+            ],
+            false,
         );
 
         Ok(())
@@ -1967,6 +1988,31 @@ mod tests {
         use data_encoding::BASE32_DNSSEC;
 
         BASE32_DNSSEC.encode(&hash(name))
+    }
+
+    /// Convenience function to help test `verify_nxdomain_nsec3()`
+    #[track_caller]
+    fn test_verify_nxdomain_nsec3(
+        effective_qname: &str,
+        zone_name: &str,
+        nsec3_records: &[Nsec3Pair],
+        expected_result: bool,
+    ) {
+        let effective_qname = Name::from_ascii(effective_qname).unwrap();
+        let zone_name = Name::from_ascii(zone_name).unwrap();
+        let mut zone_nsec3_records = ZoneNsec3Records::new(zone_name.clone());
+        for pair in nsec3_records {
+            let label = Label::from_raw_bytes(pair.0.iter().next().unwrap()).unwrap();
+            zone_nsec3_records.push(label, pair.1.clone());
+        }
+        let result = verify_nxdomain_nsec3(
+            &effective_qname,
+            &HashMap::from([(zone_name.clone(), zone_nsec3_records)]),
+        );
+        assert_eq!(
+            result, expected_result,
+            "QNAME: {effective_qname}, records: {nsec3_records:?}"
+        );
     }
 
     const KNOWN_SALT: &[u8] = &[0xAAu8, 0xBBu8, 0xCCu8, 0xDDu8];
