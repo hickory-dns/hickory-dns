@@ -162,7 +162,7 @@ fn hard_nsec3_iteration_invalid_rrsig() -> Result<(), Error> {
 
     assert!(output.status.is_servfail());
     assert!(!logs.contains("iteration count 501 is over 500"));
-    assert!(logs.contains("response does not contain NSEC or NSEC3 records."));
+    assert!(logs.contains("invalid NXDOMAIN proof"));
 
     Ok(())
 }
