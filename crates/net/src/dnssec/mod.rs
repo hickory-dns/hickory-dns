@@ -29,7 +29,9 @@ use crate::{
             Proof, TrustAnchors, Verifier,
             rdata::{DNSKEY, DNSSECRData, DS, RRSIG},
         },
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, Edns, Message, OpCode, Query},
+        op::{
+            DnsRequest, DnsRequestOptions, DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
+        },
         rr::{LowerName, Name, RData, Record, RecordRef, RecordType, RrKey},
     },
     runtime::{RuntimeProvider, Time},
@@ -46,7 +48,7 @@ mod error;
 pub use error::{ProofError, ProofErrorKind};
 
 mod nsec;
-use nsec::verify_nsec;
+use nsec::{verify_nsec, verify_nxdomain_nsec};
 
 mod nsec3;
 use nsec3::{verify_nsec3, verify_nsec3_insecure_delegation};
@@ -245,6 +247,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         // Each rrset type needs to validated independently.
         let mut message = message.into_message();
         let Message {
+            metadata,
             answers,
             authorities,
             additionals,
@@ -361,6 +364,26 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         }
         if answers.contains_key(&RrKey::new(effective_qname.clone(), RecordType::CNAME)) {
             return Err(NetError::from("CNAME loop detected"));
+        }
+
+        if metadata.response_code == ResponseCode::NXDomain {
+            let nxdomain_nsec_result = verify_nxdomain_nsec(&effective_qname, &nsec_records);
+            match (nxdomain_nsec_result, nsec3_records.is_empty()) {
+                (true, _) => return Ok(message),
+                (false, true) => {
+                    debug!(
+                        qname = %query.name,
+                        "returning Nsec error due to invalid NXDOMAIN proof",
+                    );
+                    return Err(NetError::Dns(DnsError::Nsec {
+                        query: Box::new(query.clone()),
+                        response: Box::new(message),
+                        proof: Proof::Bogus,
+                    }));
+                }
+                // TODO: remove fallthrough once NSEC3 validation is rewritten as well.
+                (false, false) => {}
+            }
         }
 
         // Return Ok if this is a valid positive response.

@@ -87,7 +87,6 @@ async fn nsec_alias_nsec_target_nodata() {
 }
 
 #[tokio::test]
-#[ignore]
 async fn nsec_alias_nsec_target_nxdomain() {
     run_test(
         RecordType::A,
@@ -179,7 +178,6 @@ async fn nsec_wildcard_alias_nsec_target_nodata() {
 }
 
 #[tokio::test]
-#[ignore]
 async fn nsec_wildcard_alias_nsec_target_nxdomain() {
     run_test(
         RecordType::A,
@@ -281,7 +279,6 @@ async fn nsec_alias_nsec3_target_nodata() {
 }
 
 #[tokio::test]
-#[ignore]
 async fn nsec_alias_nsec3_target_nxdomain() {
     run_test(
         RecordType::A,
@@ -392,7 +389,6 @@ async fn nsec_wildcard_alias_nsec3_target_nodata() {
 }
 
 #[tokio::test]
-#[ignore]
 async fn nsec_wildcard_alias_nsec3_target_nxdomain() {
     run_test(
         RecordType::A,
@@ -507,7 +503,6 @@ async fn nsec3_alias_nsec_target_nodata() {
 }
 
 #[tokio::test]
-#[ignore]
 async fn nsec3_alias_nsec_target_nxdomain() {
     run_test(
         RecordType::A,
@@ -701,7 +696,6 @@ async fn nsec3_alias_nsec3_target_nodata() {
 }
 
 #[tokio::test]
-#[ignore]
 async fn nsec3_alias_nsec3_target_nxdomain() {
     run_test(
         RecordType::A,

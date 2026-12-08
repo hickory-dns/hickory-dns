@@ -1,4 +1,5 @@
 use core::clone::Clone;
+use std::{collections::HashMap, ops::Deref};
 
 use tracing::debug;
 
@@ -21,7 +22,7 @@ pub(super) fn verify_nsec(
     let nsec1_yield =
         |proof: Proof, msg: &str| -> Proof { proof_log_yield(proof, query, "nsec1", msg) };
 
-    if response_code != ResponseCode::NXDomain && response_code != ResponseCode::NoError {
+    if response_code != ResponseCode::NoError {
         return nsec1_yield(Proof::Bogus, "unsupported response code");
     }
 
@@ -56,13 +57,8 @@ pub(super) fn verify_nsec(
                 Proof::Bogus,
                 "direct match for DS query is an NSEC record from the child side of the zone cut",
             )
-        } else if response_code == ResponseCode::NoError {
-            nsec1_yield(Proof::Secure, "direct match")
         } else {
-            nsec1_yield(
-                Proof::Bogus,
-                "nxdomain response or answers present when direct match exists",
-            )
+            nsec1_yield(Proof::Secure, "direct match")
         };
     }
 
@@ -75,18 +71,12 @@ pub(super) fn verify_nsec(
         );
     };
 
-    // RFC 4035 §3.1.3.2 / §5.4 / RFC 8020 §3.1: a next-domain below the
-    // query name puts the query name on the path from owner to next, so
-    // it exists as an empty non-terminal. NODATA is correct, NXDOMAIN
-    // contradicts the proof. Skip the wrap-around NSEC (next is the
-    // apex).
+    // RFC 4035 §3.1.3.2 / §5.4 / RFC 8020 §3.1: a next-domain below the query name puts the query
+    // name on the path from owner to next, so it exists as an empty non-terminal. NODATA is
+    // correct. Skip the wrap-around NSEC (next is the apex).
     let covering_next = covering_nsec_data.next_domain_name();
     if Some(covering_next) != soa_name && query.name.zone_of(covering_next) {
-        return if response_code == ResponseCode::NXDomain {
-            nsec1_yield(Proof::Bogus, "NXDOMAIN at proven empty non-terminal")
-        } else {
-            nsec1_yield(Proof::Secure, "empty non-terminal NODATA")
-        };
+        return nsec1_yield(Proof::Secure, "empty non-terminal NODATA");
     }
 
     // Identify the names that exist (including names of empty non terminals) that are parents of
@@ -126,20 +116,14 @@ pub(super) fn verify_nsec(
         .map(|(name, _)| (*name).clone());
 
     match find_nsec_covering_record(&wildcard_name, nsecs) {
-        // For NXDomain responses, we've already proved the record does not exist. Now we just need to prove
-        // the wildcard name is covered.
-        Some((_, _)) if response_code == ResponseCode::NXDomain => {
-            nsec1_yield(Proof::Secure, "no direct match, no wildcard")
-        }
         // For wildcard no data responses, we need to prove a wildcard matching wildcard_name does not contain
         // the requested record type and that no closer match exists. (RFC 4035 3.1.3.4 and B.7/C.7)
-        None if response_code == ResponseCode::NoError
-            && nsecs.iter().any(|(name, nsec_data)| {
-                name == &&wildcard_name
-                    && !nsec_data.type_set().contains(query.query_type)
-                    && !nsec_data.type_set().contains(RecordType::CNAME)
-                    && no_closer_matches(&query.name, soa_name, nsecs, wildcard_base_name.as_ref())
-            }) =>
+        None if nsecs.iter().any(|(name, nsec_data)| {
+            name == &&wildcard_name
+                && !nsec_data.type_set().contains(query.query_type)
+                && !nsec_data.type_set().contains(RecordType::CNAME)
+                && no_closer_matches(&query.name, soa_name, nsecs, wildcard_base_name.as_ref())
+        }) =>
         {
             nsec1_yield(Proof::Secure, "no direct match, covering wildcard present")
         }
@@ -224,6 +208,85 @@ fn find_nsec_covering_record<'a>(
             && (test_name < next_domain_name
                 || next_domain_name <= nsec_name && next_domain_name.zone_of(test_name))
     })
+}
+
+/// Verify an NXDOMAIN proof of nonexistence.
+///
+/// This takes an effective query name and a set of NSEC records as arguments. It returns true if
+/// verification succeeded, or false if no such proof was found.
+pub(super) fn verify_nxdomain_nsec(
+    effective_qname: &LowerName,
+    nsec_records: &HashMap<Name, ZoneNsecRecords>,
+) -> bool {
+    for (zone_name, nsec_records) in nsec_records.iter() {
+        if !zone_name.zone_of(effective_qname) {
+            continue;
+        }
+
+        // Check for nonexistence of the query name.
+        let Some(qname_covering_record) = nsec_records.find_covering_record(effective_qname) else {
+            debug!(
+                qname = %effective_qname,
+                zone = %zone_name,
+                "NSEC NXDOMAIN verification failed, no covering record for QNAME"
+            );
+            continue;
+        };
+        // Check if the query name is at an empty non-terminal name covered by this NSEC record.
+        if effective_qname
+            .deref()
+            .zone_of(qname_covering_record.rdata.next_domain_name())
+        {
+            debug!(
+                qname = %effective_qname,
+                zone = %zone_name,
+                "NSEC NXDOMAIN verification failed, QNAME is an ENT"
+            );
+            continue;
+        }
+
+        // Compute the closest enclosing name.
+        //
+        // We know the query name is greater than the owner name of the covering NSEC record. If the
+        // query name is not a descendant of the NSEC owner name, then it's part of a subtree that's
+        // a sibling to the right of the NSEC record's owner name or one of its ancestors. The
+        // closest enclosing name is the parent above that sibling subtree, i.e. the lowest common
+        // ancestor between the NSEC owner name and the query name.
+        let closest_encloser = qname_covering_record
+            .name
+            .lowest_common_ancestor(effective_qname);
+
+        // Check for nonexistence of the relevant wildcard name.
+        let Ok(wildcard_name) = closest_encloser.prepend_label(b"*".as_slice()) else {
+            // This is likely unreachable. If the wildcard name is too long to exist, the query name
+            // would have been too long to exist as well.
+            debug!(
+                qname = %effective_qname,
+                zone = %zone_name,
+                %closest_encloser,
+                "NSEC NXDOMAIN verification failed, could not construct wildcard name"
+            );
+            continue;
+        };
+        let wildcard_name = LowerName::from(wildcard_name);
+        if nsec_records.find_covering_record(&wildcard_name).is_some() {
+            debug!(
+                qname = %effective_qname,
+                zone = %zone_name,
+                %wildcard_name,
+                "NSEC NXDOMAIN verification succeeded",
+            );
+            return true;
+        }
+        debug!(
+            qname = %effective_qname,
+            zone = %zone_name,
+            %wildcard_name,
+            "NSEC NXDOMAIN verification failed, no covering record for wildcard name"
+        );
+    }
+
+    false
 }
 
 /// All NSEC records in a response from one zone.
@@ -394,43 +457,29 @@ mod test {
         subscribe();
 
         // Based on RFC 4035 B.2 - Name Error
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("ml.example.")?, A),
-                Some(&Name::from_ascii("example.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // This NSEC encloses the query name and proves the record does not exist.
-                    (
-                        &Name::from_ascii("b.example.")?,
-                        &rdataNSEC::new(Name::from_ascii("ns1.example.")?, [NS, RRSIG, NSEC],),
-                    ),
-                    // This NSEC proves no covering wildcard record exists (i.e., it encloses
-                    // *.example. and thus proves that record does not exist.)
-                    (
-                        &Name::from_ascii("example.")?,
-                        &rdataNSEC::new(
-                            Name::from_ascii("a.example.")?,
-                            [DNSKEY, MX, NS, NSEC, RRSIG, SOA],
-                        ),
-                    )
-                ],
-            ),
-            Proof::Secure
+        test_verify_nxdomain_nsec(
+            "ml.example.",
+            "example.",
+            &[
+                // This NSEC record encloses the query name and proves the record does not exist.
+                ("b.example.", "ns1.example.", &[NS, RRSIG, NSEC]),
+                // This NSEC record proves no covering wildcard record exists (i.e., it encloses
+                // *.example. and thus proves that record does not exist.)
+                (
+                    "example.",
+                    "a.example.",
+                    &[DNSKEY, MX, NS, NSEC, RRSIG, SOA],
+                ),
+            ],
+            true,
         );
 
-        // Single NSEC that proves the record does not exist, and no covering wildcard exists.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("a.example.")?, A),
-                Some(&Name::from_ascii("example.")?),
-                ResponseCode::NXDomain,
-                &[(
-                    &Name::from_ascii("example.")?,
-                    &rdataNSEC::new(Name::from_ascii("c.example.")?, [SOA, NS, RRSIG, NSEC],),
-                ),],
-            ),
-            Proof::Secure
+        // Single NSEC record that proves the record does not exist, and no covering wildcard exists.
+        test_verify_nxdomain_nsec(
+            "a.example.",
+            "example.",
+            &[("example.", "c.example.", &[SOA, NS, RRSIG, NSEC])],
+            true,
         );
 
         Ok(())
@@ -440,73 +489,50 @@ mod test {
     #[test]
     fn nsec_invalid_name_error() -> Result<(), ProtoError> {
         subscribe();
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("ml.example.")?, A),
-                Some(&Name::from_ascii("example.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // This NSEC does not enclose the query name and so should cause this
-                    // verification to fail
-                    (
-                        &Name::from_ascii("ml.example.")?,
-                        &rdataNSEC::new(Name::from_ascii("ns1.example.")?, [NS, RRSIG, NSEC],),
-                    ),
-                    // This NSEC proves no covering wildcard record exists (i.e., it encloses
-                    // *.example. and thus proves that record does not exist.)
-                    (
-                        &Name::from_ascii("example.")?,
-                        &rdataNSEC::new(
-                            Name::from_ascii("a.example.")?,
-                            [DNSKEY, MX, NS, NSEC, RRSIG, SOA],
-                        ),
-                    )
-                ],
-            ),
-            Proof::Bogus
+
+        test_verify_nxdomain_nsec(
+            "ml.example.",
+            "example.",
+            &[
+                // This NSEC does not enclose the query name and so should cause this verification
+                // to fail
+                ("ml.example.", "ns1.example.", &[NS, RRSIG, NSEC]),
+                // This NSEC proves no covering wildcard record exists (i.e., it encloses *.example.
+                // and thus proves that record does not exist.)
+                (
+                    "example.",
+                    "a.example.",
+                    &[DNSKEY, MX, NS, NSEC, RRSIG, SOA],
+                ),
+            ],
+            false,
         );
 
         // Test without proving wildcard non-existence.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("ml.example.")?, A),
-                Some(&Name::from_ascii("example.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // This NSEC encloses the query name and proves the record does not exist.
-                    (
-                        &Name::from_ascii("ml.example.")?,
-                        &rdataNSEC::new(Name::from_ascii("ns1.example.")?, [NS, RRSIG, NSEC],),
-                    ),
-                ],
-            ),
-            Proof::Bogus
+        test_verify_nxdomain_nsec(
+            "ml.example.",
+            "example.",
+            // This NSEC encloses the query name and proves the record does not exist.
+            &[("ml.example.", "ns1.example", &[NS, RRSIG, NSEC])],
+            false,
         );
 
-        // Invalid SOA
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("ml.example.")?, A),
-                Some(&Name::from_ascii("example2.")?),
-                ResponseCode::NXDomain,
-                &[
-                    // This NSEC encloses the query name and proves the record does not exist.
-                    (
-                        &Name::from_ascii("b.example.")?,
-                        &rdataNSEC::new(Name::from_ascii("ns1.example.")?, [NS, RRSIG, NSEC],),
-                    ),
-                    // This NSEC proves no covering wildcard record exists (i.e., it encloses
-                    // *.example. and thus proves that record does not exist.)
-                    (
-                        &Name::from_ascii("example.")?,
-                        &rdataNSEC::new(
-                            Name::from_ascii("a.example.")?,
-                            [DNSKEY, MX, NS, NSEC, RRSIG, SOA],
-                        ),
-                    )
-                ],
-            ),
-            Proof::Bogus
+        // Wrong zone name (should be unreachable normally)
+        test_verify_nxdomain_nsec(
+            "ml.example.",
+            "example2.",
+            &[
+                // This NSEC encloses the query name and proves the record does not exist.
+                ("b.example.", "ns1.example", &[NS, RRSIG, NSEC]),
+                // This NSEC proves no covering wildcard record exists (i.e., it encloses
+                // *.example. and thus proves that record does not exist.)
+                (
+                    "example.",
+                    "a.example.",
+                    &[DNSKEY, MX, NS, NSEC, RRSIG, SOA],
+                ),
+            ],
+            false,
         );
 
         Ok(())
@@ -520,30 +546,18 @@ mod test {
     fn nsec_invalid_ancestor_delegation_nxdomain() -> Result<(), ProtoError> {
         subscribe();
 
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("www.deleg.")?, A),
-                Some(&Name::root()),
-                ResponseCode::NXDomain,
-                &[
-                    // Parent-side ancestor-delegation NSEC at the zone cut.
-                    (
-                        &Name::from_ascii("deleg.")?,
-                        &rdataNSEC::new(Name::from_ascii("honest.")?, [NS, DS, RRSIG, NSEC],),
-                    ),
-                    // Root NSEC covering `*.` (the slot where a wildcard at the
-                    // root would live), used here to attempt to prove that no
-                    // wildcard at the parent could synthesize the answer.
-                    (
-                        &Name::root(),
-                        &rdataNSEC::new(
-                            Name::from_ascii("deleg.")?,
-                            [NS, SOA, RRSIG, NSEC, DNSKEY],
-                        ),
-                    ),
-                ],
-            ),
-            Proof::Bogus
+        test_verify_nxdomain_nsec(
+            "www.deleg.",
+            ".",
+            &[
+                // Parent-side ancestor-delegation NSEC at the zone cut.
+                ("deleg.", "honest.", &[NS, DS, RRSIG, NSEC]),
+                // Root NSEC covering `*.` (the slot where a wildcard at the root would live), used
+                // here to attempt to prove that no wildcard at the parent could synthesize the
+                // answer.
+                (".", "deleg.", &[NS, SOA, RRSIG, NSEC, DNSKEY]),
+            ],
+            false,
         );
 
         // NODATA at the cut owner itself: the same parent-side NSEC must not
@@ -590,48 +604,27 @@ mod test {
         subscribe();
 
         // Single-label ENT covered by the apex NSEC.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("b.poc.")?, TXT),
-                Some(&Name::from_ascii("poc.")?),
-                ResponseCode::NXDomain,
-                &[(
-                    &Name::from_ascii("poc.")?,
-                    &rdataNSEC::new(
-                        Name::from_ascii("a.b.poc.")?,
-                        [NS, SOA, TXT, RRSIG, NSEC, DNSKEY],
-                    ),
-                )],
-            ),
-            Proof::Bogus
+        test_verify_nxdomain_nsec(
+            "b.poc.",
+            "poc.",
+            &[("poc.", "a.b.poc.", &[NS, SOA, TXT, RRSIG, NSEC, DNSKEY])],
+            false,
         );
 
         // Deeper ENT covered by a mid-zone NSEC.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("y.z.poc.")?, TXT),
-                Some(&Name::from_ascii("poc.")?),
-                ResponseCode::NXDomain,
-                &[(
-                    &Name::from_ascii("z.poc.")?,
-                    &rdataNSEC::new(Name::from_ascii("x.y.z.poc.")?, [TXT, RRSIG, NSEC],),
-                )],
-            ),
-            Proof::Bogus
+        test_verify_nxdomain_nsec(
+            "y.z.poc.",
+            "poc.",
+            &[("z.poc.", "x.y.z.poc.", &[TXT, RRSIG, NSEC])],
+            false,
         );
 
         // Single-label ENT covered by a non-apex NSEC.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("b.poc.")?, TXT),
-                Some(&Name::from_ascii("poc.")?),
-                ResponseCode::NXDomain,
-                &[(
-                    &Name::from_ascii("a.poc.")?,
-                    &rdataNSEC::new(Name::from_ascii("c.b.poc.")?, [TXT, RRSIG, NSEC],),
-                )],
-            ),
-            Proof::Bogus
+        test_verify_nxdomain_nsec(
+            "b.poc.",
+            "poc.",
+            &[("a.poc.", "c.b.poc.", &[TXT, RRSIG, NSEC])],
+            false,
         );
 
         // Same proof shape with rcode=NoError is the legitimate ENT NODATA
@@ -667,27 +660,15 @@ mod test {
         );
 
         // True NXDOMAIN with a sibling next-domain must remain Secure.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("b.poc.")?, TXT),
-                Some(&Name::from_ascii("poc.")?),
-                ResponseCode::NXDomain,
-                &[
-                    (
-                        &Name::from_ascii("a.poc.")?,
-                        &rdataNSEC::new(Name::from_ascii("c.poc.")?, [TXT, RRSIG, NSEC],),
-                    ),
-                    // Apex NSEC covering `*.poc.` to rule out a wildcard.
-                    (
-                        &Name::from_ascii("poc.")?,
-                        &rdataNSEC::new(
-                            Name::from_ascii("a.poc.")?,
-                            [NS, SOA, RRSIG, NSEC, DNSKEY],
-                        ),
-                    ),
-                ],
-            ),
-            Proof::Secure
+        test_verify_nxdomain_nsec(
+            "b.poc.",
+            "poc.",
+            &[
+                ("a.poc.", "c.poc.", &[TXT, RRSIG, NSEC]),
+                // Apex NSEC covering `*.poc.` to rule out a wildcard.
+                ("poc.", "a.poc.", &[NS, SOA, RRSIG, NSEC, DNSKEY]),
+            ],
+            true,
         );
 
         // Ancestor-delegation NSEC (NS set, SOA clear) at `a.poc.` marks an
@@ -712,17 +693,11 @@ mod test {
         // Same shape under NXDOMAIN: the rcode contradicts the proof that
         // `b.poc.` exists, so the validator must reject as Bogus regardless
         // of the covering NSEC's ancestor-delegation flag.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("b.poc.")?, TXT),
-                Some(&Name::from_ascii("poc.")?),
-                ResponseCode::NXDomain,
-                &[(
-                    &Name::from_ascii("a.poc.")?,
-                    &rdataNSEC::new(Name::from_ascii("c.b.poc.")?, [NS, RRSIG, NSEC],),
-                )],
-            ),
-            Proof::Bogus
+        test_verify_nxdomain_nsec(
+            "b.poc.",
+            "poc.",
+            &[("a.poc.", "c.b.poc.", &[NS, RRSIG, NSEC])],
+            false,
         );
 
         // A NoError response with answer records must not short-circuit to
@@ -766,27 +741,15 @@ mod test {
         // Wrap-around NSEC where next-domain is the SOA owner. The SOA is
         // an ancestor of every name in the zone, so this case must be
         // excluded from the ENT check.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("zzz.poc.")?, TXT),
-                Some(&Name::from_ascii("poc.")?),
-                ResponseCode::NXDomain,
-                &[
-                    (
-                        &Name::from_ascii("last.poc.")?,
-                        &rdataNSEC::new(Name::from_ascii("poc.")?, [TXT, RRSIG, NSEC],),
-                    ),
-                    // Apex NSEC covering `*.poc.` to rule out a wildcard.
-                    (
-                        &Name::from_ascii("poc.")?,
-                        &rdataNSEC::new(
-                            Name::from_ascii("a.poc.")?,
-                            [NS, SOA, RRSIG, NSEC, DNSKEY],
-                        ),
-                    ),
-                ],
-            ),
-            Proof::Secure
+        test_verify_nxdomain_nsec(
+            "zzz.poc.",
+            "poc.",
+            &[
+                ("last.poc.", "poc.", &[TXT, RRSIG, NSEC]),
+                // Apex NSEC covering `*.poc.` to rule out a wildcard.
+                ("poc.", "a.poc.", &[NS, SOA, RRSIG, NSEC, DNSKEY]),
+            ],
+            true,
         );
 
         Ok(())
@@ -1243,18 +1206,14 @@ mod test {
         let target = Name::from_ascii("target.zone.test.")?;
         assert!(find_nsec_covering_record(&target, &nsecs).is_none());
 
-        // Full verify_nsec must also reject the forged denial.
-        // The attacker's forged SOA at b.zone.test. is not Proof::Secure,
-        // so find_soa_name won't return it. Even passing the forged SOA name
-        // directly, the proof should be Bogus.
-        assert_eq!(
-            verify_nsec(
-                &Query::new(Name::from_ascii("target.zone.test.")?, A),
-                Some(&Name::from_ascii("b.zone.test.")?),
-                ResponseCode::NXDomain,
-                &[(&nsec_name, &nsec_data)],
-            ),
-            Proof::Bogus
+        // NXDOMAIN response verification must also reject the forged denial. Note that this
+        // function also ignores the SOA record's name, and relies on being passed signer names from
+        // RRSIGs.
+        test_verify_nxdomain_nsec(
+            "target.zone.test.",
+            "zone.test.",
+            &[("a.zone.test.", "b.zone.test", &[A, NSEC, RRSIG])],
+            false,
         );
 
         Ok(())
@@ -1387,5 +1346,34 @@ mod test {
     fn mark_secure(mut record: Record) -> Record {
         record.proof = Proof::Secure;
         record
+    }
+
+    /// Convenience function to help test `verify_nxdomain_nsec()`
+    #[track_caller]
+    fn test_verify_nxdomain_nsec(
+        effective_qname: &str,
+        zone_name: &str,
+        nsec_records: &[(&'static str, &'static str, &'static [RecordType])],
+        expected_result: bool,
+    ) {
+        let effective_qname = Name::from_ascii(effective_qname).unwrap();
+        let zone_name = Name::from_ascii(zone_name).unwrap();
+        let mut zone_nsec_records = ZoneNsecRecords::new(zone_name.clone());
+        for (owner_name, next_name, record_types) in nsec_records {
+            let owner_name = Name::from_ascii(owner_name).unwrap();
+            let next_name = Name::from_ascii(next_name).unwrap();
+            zone_nsec_records.push(
+                owner_name.into(),
+                rdataNSEC::new(next_name, record_types.iter().cloned()),
+            );
+        }
+        let result = verify_nxdomain_nsec(
+            &effective_qname.clone().into(),
+            &HashMap::from([(zone_name.clone(), zone_nsec_records)]),
+        );
+        assert_eq!(
+            result, expected_result,
+            "QNAME: {effective_qname}, records: {nsec_records:?}"
+        );
     }
 }
