@@ -181,7 +181,7 @@ fn domain_exists_record_type_does_not(nsec: Nsec) -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     let [record] = output.authority.try_into().unwrap();

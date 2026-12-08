@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use dns_test::{
     Error, FQDN, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Sign},
     record::RecordType,
     tshark::{Capture, Direction},
@@ -87,7 +87,7 @@ fn on_clients_ds_query_it_queries_the_parent_zone() -> Result<(), Error> {
     tshark.terminate()?;
 
     // check that we were able to retrieve the DS record
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     let [record] = output.answer.try_into().unwrap();
     let ds = record.try_into_ds().unwrap();
     assert_eq!(ds.zone, FQDN::TEST_DOMAIN);

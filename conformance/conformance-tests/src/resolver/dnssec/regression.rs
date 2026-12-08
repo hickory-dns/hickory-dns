@@ -2,7 +2,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN, Implementation, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Sign},
     record::{A, Record, RecordType},
     tshark::{Capture, Direction},
@@ -40,7 +40,7 @@ fn includes_rrsig_record_in_ns_query() -> Result<(), Error> {
         &FQDN::TEST_DOMAIN,
     )?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     // bug: this answer was missing the `rrsig` record
     let [ns, rrsig] = output.answer.try_into().unwrap();
@@ -87,7 +87,7 @@ fn can_validate_ns_query() -> Result<(), Error> {
     )?;
 
     // bug: this returned SERVFAIL instead of NOERROR with AD=1
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     // check that the record type is what we expect
@@ -133,7 +133,7 @@ fn can_validate_ns_query_case_randomization() -> Result<(), Error> {
     tshark.wait_for_outgoing_packet(client.ipv4_addr())?;
     let captures = tshark.terminate()?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     // check that the record type is what we expect
@@ -177,7 +177,7 @@ fn single_node_dns_graph_with_bind_as_peer() -> Result<(), Error> {
     )?;
 
     // sanity check
-    assert!(ans.status.is_noerror());
+    assert_eq!(ans.status, DigStatus::NOERROR);
     let [ns] = ans.answer.try_into().unwrap();
     assert!(matches!(ns, Record::NS(_)));
 
@@ -200,7 +200,7 @@ fn single_node_dns_graph_with_bind_as_peer() -> Result<(), Error> {
 
     dbg!(captures.len());
 
-    assert!(ans.status.is_noerror());
+    assert_eq!(ans.status, DigStatus::NOERROR);
 
     let [soa] = ans.answer.try_into().unwrap();
     assert!(matches!(soa, Record::SOA(_)));
@@ -278,7 +278,7 @@ fn five_secure_zones() -> Result<(), Error> {
         &leaf_zone,
     )?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.answer.is_empty());
 
     Ok(())
@@ -335,7 +335,7 @@ fn glue_reuse() -> Result<(), Error> {
     // Make an A query, and see if it reuses the glue RRset that was stored previously.
     let output = client.dig(settings, resolver.ipv4_addr(), RecordType::A, &sibling_zone)?;
 
-    assert!(output.status.is_noerror(), "{:?}", output.status);
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.answer.is_empty());
 
     Ok(())

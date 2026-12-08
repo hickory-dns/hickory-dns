@@ -6,7 +6,7 @@ use std::{net::Ipv4Addr, thread, time::Duration};
 
 use dns_test::{
     Error, FQDN, Implementation, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::NameServer,
     record::{A, NS, Record, RecordType, SOA, SoaSettings},
     zone_file::{Root, ZoneFile},
@@ -76,11 +76,7 @@ fn parent_ns_in_authority_does_not_prevent_resolution() -> Result<(), Error> {
         &target_fqdn,
     )?;
 
-    assert!(
-        res.status.is_noerror(),
-        "expected NOERROR, got {:?}",
-        res.status
-    );
+    assert_eq!(res.status, DigStatus::NOERROR);
     let a_records: Vec<_> = res
         .answer
         .iter()

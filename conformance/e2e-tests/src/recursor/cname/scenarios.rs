@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use dns_test::{
     Error, FQDN, Implementation, Network, Resolver,
-    client::{Client, DigOutput, DigSettings},
+    client::{Client, DigOutput, DigSettings, DigStatus},
     name_server::{NameServer, Running},
     record::{Record, RecordType},
     zone_file::Root,
@@ -50,7 +50,7 @@ fn single_level_cname_tests() -> Result<(), Error> {
     let res = test.dig(RecordType::A, &cname_fqdn);
 
     if let Ok(res) = &res {
-        assert!(res.status.is_noerror());
+        assert_eq!(res.status, DigStatus::NOERROR);
         assert_eq!(res.answer.len(), 2);
     } else {
         panic!("Error");
@@ -73,7 +73,7 @@ fn single_level_cname_tests() -> Result<(), Error> {
     let res = test.dig(RecordType::CNAME, &cname_fqdn);
 
     if let Ok(res) = &res {
-        assert!(res.status.is_noerror());
+        assert_eq!(res.status, DigStatus::NOERROR);
         assert_eq!(res.answer.len(), 1);
     } else {
         panic!("Error");
@@ -133,7 +133,7 @@ fn multi_level_cname_tests() -> Result<(), Error> {
     let res = test.dig(RecordType::A, &FQDN("www2.example2.testing.")?);
 
     if let Ok(res) = &res {
-        assert!(res.status.is_noerror());
+        assert_eq!(res.status, DigStatus::NOERROR);
         assert_eq!(res.answer.len(), 12);
     } else {
         panic!("Error");

@@ -29,7 +29,7 @@ fn error_code_tests() -> Result<(), Error> {
     let res = test.dig(RecordType::A, &target_fqdn);
 
     if let Ok(res) = &res {
-        assert!(res.status.is_noerror());
+        assert_eq!(res.status, DigStatus::NOERROR);
         assert_eq!(res.answer.len(), 1);
         if let Record::A(rec) = res.answer.first().unwrap() {
             assert_eq!(rec.fqdn, target_fqdn);
@@ -44,7 +44,7 @@ fn error_code_tests() -> Result<(), Error> {
     let res = test.dig(RecordType::AAAA, &target_fqdn);
 
     if let Ok(res) = &res {
-        assert!(res.status.is_noerror());
+        assert_eq!(res.status, DigStatus::NOERROR);
         assert_eq!(res.answer.len(), 0);
         assert_eq!(res.authority.len(), 1);
         if let Record::SOA(rec) = res.authority.first().unwrap() {

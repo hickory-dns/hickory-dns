@@ -1,6 +1,6 @@
 use std::env;
 
-use dns_test::Error;
+use dns_test::{Error, client::DigStatus};
 
 // control subdomain; authentic data is expected
 #[test]
@@ -9,7 +9,7 @@ fn valid_dnssec() -> Result<(), Error> {
 
     dbg!(&response);
 
-    assert!(response.status.is_noerror());
+    assert_eq!(response.status, DigStatus::NOERROR);
     assert!(response.flags.authenticated_data);
 
     Ok(())
@@ -21,7 +21,7 @@ fn hermetic_valid_dnssec() -> Result<(), Error> {
 
     dbg!(&response);
 
-    assert!(response.status.is_noerror());
+    assert_eq!(response.status, DigStatus::NOERROR);
     assert!(response.flags.authenticated_data);
 
     Ok(())
@@ -33,7 +33,7 @@ fn valid_no_dnssec() -> Result<(), Error> {
 
     dbg!(&response);
 
-    assert!(response.status.is_noerror());
+    assert_eq!(response.status, DigStatus::NOERROR);
     assert!(!response.flags.authenticated_data);
 
     Ok(())
@@ -45,7 +45,7 @@ fn hermetic_valid_no_dnssec() -> Result<(), Error> {
 
     dbg!(&response);
 
-    assert!(response.status.is_noerror());
+    assert_eq!(response.status, DigStatus::NOERROR);
     assert!(!response.flags.authenticated_data);
 
     Ok(())

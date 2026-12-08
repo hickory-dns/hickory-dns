@@ -52,7 +52,7 @@ fn noerror_without_dnssec_ok() -> Result<(), Error> {
         &FQDN::EXAMPLE_SUBDOMAIN,
     )?;
 
-    assert!(output.status.is_noerror(), "{:?}", output.status);
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     // There should only be the singular A record present, no RRSIG
     let [answer] = output.answer.try_into().unwrap();
@@ -105,7 +105,7 @@ fn noerror_with_dnssec_ok() -> Result<(), Error> {
         &FQDN::EXAMPLE_SUBDOMAIN,
     )?;
 
-    assert!(output.status.is_noerror(), "{:?}", output.status);
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     // Both the A record and RRSIG should be present
     let [a_record, rrsig_record] = output.answer.try_into().unwrap();

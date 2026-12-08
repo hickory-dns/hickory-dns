@@ -2,7 +2,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN, Network, Resolver, TrustAnchor,
-    client::{Client, DigOutput, DigSettings},
+    client::{Client, DigOutput, DigSettings, DigStatus},
     name_server::NameServer,
     record::{Record, RecordType},
     zone_file::SignSettings,
@@ -17,7 +17,7 @@ fn sanity_check() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     let [record] = output.answer.try_into().unwrap();
@@ -33,7 +33,7 @@ fn dsa() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     let [record] = output.answer.try_into().unwrap();
@@ -49,7 +49,7 @@ fn rsamd5() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     let [record] = output.answer.try_into().unwrap();
@@ -118,7 +118,7 @@ fn fixture(label: &str, deprecated_settings: SignSettings) -> Result<DigOutput, 
         // XXX unclear why BIND & hickory fail this sanity check but that doesn't affect the
         // main assertion below
         if zone != FQDN::TEST_DOMAIN || dns_test::SUBJECT.is_unbound() {
-            assert!(output.status.is_noerror());
+            assert_eq!(output.status, DigStatus::NOERROR);
             assert!(output.flags.authenticated_data);
         }
     }

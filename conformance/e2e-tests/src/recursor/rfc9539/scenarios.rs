@@ -1,7 +1,7 @@
 //! These scenarios test RFC 9539 opportunistic encryption
 use std::time::Duration;
 
-use dns_test::client::{Client, DigSettings};
+use dns_test::client::{Client, DigSettings, DigStatus};
 use dns_test::name_server::{Graph, NameServer, Sign};
 use dns_test::record::RecordType;
 use dns_test::tshark::{Capture, Direction, Protocol, ProtocolFilter, Tshark};
@@ -52,7 +52,7 @@ fn hickory_opportunistic_probe_success() -> Result<(), Error> {
     let query_settings = *DigSettings::default().recurse();
     let resolver_ip = resolver.ipv4_addr();
     let resp = client.dig(query_settings, resolver_ip, RecordType::A, &FQDN::ROOT)?;
-    assert!(resp.status.is_noerror());
+    assert_eq!(resp.status, DigStatus::NOERROR);
 
     // Wait until we've captured an incoming DoT probe at the nameserver.
     tshark.wait_until(
@@ -67,7 +67,7 @@ fn hickory_opportunistic_probe_success() -> Result<(), Error> {
     // Now, make a final query for yet another record type. The recursor should use DoT to satisfy
     // the request based on its prior probing success.
     let resp = client.dig(query_settings, resolver_ip, RecordType::MX, &FQDN::ROOT)?;
-    assert!(resp.status.is_noerror());
+    assert_eq!(resp.status, DigStatus::NOERROR);
 
     // Wait until we've seen an incoming DoT query for the correct record name and type.
     // This is the query from the resolver that was upgraded to DoT opportunistically.
@@ -156,7 +156,7 @@ fn hickory_opportunistic_probe_failure() -> Result<(), Error> {
     let query_settings = *DigSettings::default().recurse();
     let resolver_ip = resolver.ipv4_addr();
     let resp = client.dig(query_settings, resolver_ip, RecordType::A, &FQDN::ROOT)?;
-    assert!(resp.status.is_noerror());
+    assert_eq!(resp.status, DigStatus::NOERROR);
 
     // Wait until we've captured an incoming DoT probe at the nameserver.
     tshark.wait_until(
@@ -171,7 +171,7 @@ fn hickory_opportunistic_probe_failure() -> Result<(), Error> {
     // Now, make a final query for yet another record type. The recursor should **not** use DoT
     // to satisfy the request based on its prior probing failure.
     let resp = client.dig(query_settings, resolver_ip, RecordType::MX, &FQDN::ROOT)?;
-    assert!(resp.status.is_noerror());
+    assert_eq!(resp.status, DigStatus::NOERROR);
 
     // Wait until we've seen an incoming Do53 query for the correct record name and type.
     tshark.wait_until(

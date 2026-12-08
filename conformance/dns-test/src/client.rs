@@ -758,11 +758,6 @@ pub enum DigStatus {
 
 impl DigStatus {
     #[must_use]
-    pub fn is_noerror(&self) -> bool {
-        matches!(self, Self::NOERROR)
-    }
-
-    #[must_use]
     pub fn is_servfail(&self) -> bool {
         matches!(self, Self::SERVFAIL)
     }

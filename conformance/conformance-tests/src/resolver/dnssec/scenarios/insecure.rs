@@ -78,7 +78,7 @@ fn unsigned_zone_fixture(nsec: Nsec) -> Result<(), Error> {
     for zone in [FQDN::ROOT, FQDN::TEST_TLD, FQDN::TEST_DOMAIN] {
         let output = client.dig(settings, resolver.ipv4_addr(), RecordType::SOA, &zone)?;
 
-        assert!(output.status.is_noerror());
+        assert_eq!(output.status, DigStatus::NOERROR);
         assert!(output.flags.authenticated_data);
     }
 
@@ -87,7 +87,7 @@ fn unsigned_zone_fixture(nsec: Nsec) -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     Ok(())
@@ -104,7 +104,7 @@ fn no_ds_record_nsec1() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     Ok(())
@@ -125,7 +125,7 @@ fn no_ds_record_nsec3() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     Ok(())
@@ -146,7 +146,7 @@ fn no_ds_record_nsec3_case_randomization() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     Ok(())
@@ -163,7 +163,7 @@ fn no_ds_record_nsec3_opt_out() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     if dns_test::SUBJECT.is_hickory() {
@@ -184,7 +184,7 @@ fn no_ds_record_nsec3_opt_out_with_chaff() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     if dns_test::SUBJECT.is_hickory() {
@@ -212,7 +212,7 @@ fn no_ds_record_nsec3_opt_out_below_empty_non_terminal() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(!output.flags.authenticated_data);
 
     if dns_test::SUBJECT.is_hickory() {

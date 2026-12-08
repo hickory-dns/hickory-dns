@@ -2,7 +2,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::NameServer,
     record::{Record, RecordType},
     tshark::Capture,
@@ -76,13 +76,13 @@ fn caches_query_without_dnssec_to_return_all_dnssec_records_in_subsequent_query(
     // send first query without DNSSEC, fills cache
     let settings = *DigSettings::default().recurse().retries(0);
     let dig = client.dig(settings, resolver.ipv4_addr(), RecordType::SOA, &FQDN::ROOT)?;
-    assert!(dig.status.is_noerror());
+    assert_eq!(dig.status, DigStatus::NOERROR);
 
     // send second query to fetch all DNSSEC records
     let mut tshark = resolver.eavesdrop_udp()?;
     let settings = *DigSettings::default().dnssec().recurse().retries(0);
     let dig = client.dig(settings, resolver.ipv4_addr(), RecordType::SOA, &FQDN::ROOT)?;
-    assert!(dig.status.is_noerror());
+    assert_eq!(dig.status, DigStatus::NOERROR);
 
     tshark.wait_for_outgoing_packet(client.ipv4_addr())?;
     let captures = tshark.terminate()?;
@@ -126,7 +126,7 @@ fn caches_intermediate_records() -> Result<(), Error> {
 
     let output = client.dig(settings, resolver_addr, RecordType::A, &leaf_fqdn)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     let [a] = output.answer.try_into().unwrap();
@@ -139,7 +139,7 @@ fn caches_intermediate_records() -> Result<(), Error> {
 
     let output = client.dig(settings, resolver_addr, RecordType::DS, &FQDN::TEST_TLD)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     tshark.wait_for_outgoing_packet(client.ipv4_addr())?;

@@ -36,7 +36,7 @@ fn can_validate_without_delegation() -> Result<(), Error> {
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::SOA, &FQDN::ROOT)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     Ok(())
@@ -59,7 +59,7 @@ fn can_validate_with_delegation() -> Result<(), Error> {
     let settings = *DigSettings::default().recurse().authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::A, &needle_fqdn)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     assert!(output.flags.authenticated_data);
 
@@ -94,7 +94,7 @@ fn also_secure_when_do_is_set() -> Result<(), Error> {
         .authentic_data();
     let output = client.dig(settings, resolver_addr, RecordType::A, &needle_fqdn)?;
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
 
     // main assertion
     assert!(output.flags.authenticated_data);
@@ -136,7 +136,7 @@ fn caches_answer() -> Result<(), Error> {
 
         let output = client.dig(settings, resolver_addr, RecordType::A, &needle_fqdn)?;
 
-        assert!(output.status.is_noerror());
+        assert_eq!(output.status, DigStatus::NOERROR);
         assert!(output.flags.authenticated_data);
 
         let [a] = output.answer.try_into().unwrap();
@@ -252,7 +252,7 @@ fn ds_of_zsk() -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_noerror());
+    assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
     Ok(())
