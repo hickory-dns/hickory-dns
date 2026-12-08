@@ -15,7 +15,11 @@ use core::{
     ops::RangeInclusive,
     time::Duration,
 };
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::AtomicUsize},
+    time::Instant,
+};
 
 use futures_util::future::{self, FutureExt};
 use lru_cache::LruCache;
@@ -495,6 +499,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
                 rrset: &rrset,
                 options,
                 current_time,
+                validations: AtomicUsize::new(0),
             };
 
             let cache_key = context.key();
@@ -1421,13 +1426,22 @@ const MAX_KEY_TAG_COLLISIONS: usize = 2;
 /// The maximum number of RRSIGs to attempt to validate for each RRSET.
 const MAX_RRSIGS_PER_RRSET: usize = 8;
 
+/// The maximum number of signature validations to attempt for each RRset.
+///
+/// Only RRSIG and DNSKEY pairs that pass the cheaper validity checks (matching signer name,
+/// algorithm and key tag, and a current validity period) count towards this limit.
+const MAX_VALIDATIONS_PER_RRSET: usize = 8;
+
 /// The default validation cache size.  This is somewhat arbitrary, but set to the same size as the default
 /// recursor response cache
 const DEFAULT_VALIDATION_CACHE_SIZE: usize = 1_048_576;
 
 #[cfg(test)]
 mod test {
-    use std::time::{Duration, Instant};
+    use std::{
+        sync::atomic::AtomicUsize,
+        time::{Duration, Instant},
+    };
 
     use super::{
         DnsRequestOptions, ProofErrorKind, RrsetVerificationContext, ValidationCache,
@@ -1465,6 +1479,7 @@ mod test {
             rrset: &rrset,
             options: DnsRequestOptions::default(),
             current_time: 0,
+            validations: AtomicUsize::new(0),
         };
 
         let cache = ValidationCache::new(8);

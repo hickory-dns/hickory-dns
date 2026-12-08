@@ -5,14 +5,15 @@ use core::{
 use std::{
     collections::{HashMap, hash_map::DefaultHasher},
     ops::{Deref, DerefMut},
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 use tracing::{debug, warn};
 
 use crate::{
     dnssec::{
-        MAX_KEY_TAG_COLLISIONS, ProofErrorKind, ValidationCacheKey, nsec::ZoneNsecRecords,
-        nsec3::ZoneNsec3Records,
+        MAX_KEY_TAG_COLLISIONS, MAX_VALIDATIONS_PER_RRSET, ProofErrorKind, ValidationCacheKey,
+        nsec::ZoneNsecRecords, nsec3::ZoneNsec3Records,
     },
     proto::{
         dnssec::{
@@ -33,6 +34,8 @@ pub(super) struct RrsetVerificationContext<'a> {
     pub(super) rrset: &'a Rrset<'a>,
     pub(super) options: DnsRequestOptions,
     pub(super) current_time: u32,
+    /// The number of signature validations attempted for this RRset
+    pub(super) validations: AtomicUsize,
 }
 
 impl<'a> RrsetVerificationContext<'a> {
@@ -159,6 +162,19 @@ impl<'a> RrsetVerificationContext<'a> {
             );
             return ProofWithTtl::Bogus;
         }
+
+        let validations = self.validations.fetch_add(1, Ordering::Relaxed);
+        if validations >= MAX_VALIDATIONS_PER_RRSET {
+            if validations == MAX_VALIDATIONS_PER_RRSET {
+                warn!(
+                    rrset_name = ?self.key.name,
+                    rrset_type = ?self.key.record_type,
+                    "too many signature validations for rrset; skipping",
+                );
+            }
+            return ProofWithTtl::Bogus;
+        }
+
         let result = dnskey.data().verify_rrsig(
             &self.key.name,
             DNSClass::IN,
@@ -812,6 +828,7 @@ mod test {
             rrset,
             options: DnsRequestOptions::default(),
             current_time: 1000,
+            validations: AtomicUsize::new(0),
         }
     }
 

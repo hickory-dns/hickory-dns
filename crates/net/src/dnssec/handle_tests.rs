@@ -12,7 +12,7 @@ use std::{
 use futures_util::future;
 use time::OffsetDateTime;
 
-use super::DnssecDnsHandle;
+use super::{DnssecDnsHandle, MAX_VALIDATIONS_PER_RRSET};
 use crate::{
     error::{DnsError, NetError},
     proto::{
@@ -198,6 +198,42 @@ async fn bogus_nodata_unrelated_insecure_record() {
     );
 }
 
+/// Invalid RRSIGs over a DNSKEY RRset count towards the validation limit, so a valid RRSIG that
+/// comes after too many invalid ones is not considered.
+#[tokio::test]
+async fn too_many_invalid_dnskey_rrsigs() {
+    subscribe();
+
+    let com = Name::from_ascii("com.").unwrap();
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let parent = Name::from_ascii("example.com.").unwrap();
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&parent)]);
+    fixture.prepend_invalid_rrsigs(&com, RecordType::DNSKEY, MAX_VALIDATIONS_PER_RRSET);
+    let (handle, _) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Bogus);
+}
+
+/// A valid RRSIG over a DNSKEY RRset that comes after invalid ones is still used, as long as the
+/// validation limit is not exceeded.
+#[tokio::test]
+async fn invalid_dnskey_rrsigs_within_limit() {
+    subscribe();
+
+    let com = Name::from_ascii("com.").unwrap();
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let parent = Name::from_ascii("example.com.").unwrap();
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&parent)]);
+    fixture.prepend_invalid_rrsigs(&com, RecordType::DNSKEY, MAX_VALIDATIONS_PER_RRSET - 1);
+    let (handle, _) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Insecure);
+}
+
 async fn lookup_child_a(handle: &DnssecDnsHandle<MockHandle>) -> Result<DnsResponse, NetError> {
     let name = Name::from_ascii("www.child.example.com.").unwrap();
     handle
@@ -330,6 +366,36 @@ impl MockHandleBuilder {
         message.add_authorities(authorities);
         self.responses
             .insert((LowerName::from(name), record_type), message);
+    }
+
+    /// Insert copies of the RRSIG in the canned answer with corrupted signatures in front of it.
+    fn prepend_invalid_rrsigs(&mut self, name: &Name, record_type: RecordType, count: usize) {
+        let message = self
+            .responses
+            .get_mut(&(LowerName::from(name), record_type))
+            .unwrap();
+        let (idx, record) = message
+            .answers
+            .iter()
+            .enumerate()
+            .find(|(_, record)| record.record_type() == RecordType::RRSIG)
+            .unwrap();
+        let rrsig = record.try_borrow::<RRSIG>().unwrap();
+
+        let mut sig = rrsig.data().sig().to_vec();
+        sig[0] ^= 0xff;
+        let invalid = Record::from_rdata(
+            record.name.clone(),
+            TTL,
+            RData::DNSSEC(DNSSECRData::RRSIG(RRSIG::from_sig(
+                rrsig.data().input().clone(),
+                sig,
+            ))),
+        );
+
+        message
+            .answers
+            .splice(idx..idx, (0..count).map(|_| invalid.clone()));
     }
 
     fn build(self) -> (DnssecDnsHandle<MockHandle>, QueryLog) {
