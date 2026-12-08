@@ -280,7 +280,7 @@ fn nxdomain_nsec() -> Result<(), Error> {
         &needle_fqdn.push_label("nonexistent"),
     )?;
 
-    assert!(output.status.is_nxdomain());
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
 
     assert!(output.flags.authenticated_data);
 
@@ -309,7 +309,7 @@ fn nxdomain_nsec3() -> Result<(), Error> {
         &needle_fqdn.push_label("nonexistent"),
     )?;
 
-    assert!(output.status.is_nxdomain());
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
 
     assert!(output.flags.authenticated_data);
 

@@ -2,7 +2,7 @@ use std::net::Ipv4Addr;
 
 use dns_test::{
     Error, FQDN, Forwarder, Network, Resolver,
-    client::{Client, DigSettings},
+    client::{Client, DigSettings, DigStatus},
     name_server::{Graph, NameServer, Sign},
     record::{Record, RecordType},
 };
@@ -68,7 +68,7 @@ fn nxdomain() -> Result<(), Error> {
         &FQDN::EXAMPLE_SUBDOMAIN,
     )?;
 
-    assert!(output.status.is_nxdomain(), "{:?}", output.status);
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
     assert!(output.answer.is_empty(), "{:?}", output.answer);
 
     Ok(())

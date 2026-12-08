@@ -100,7 +100,7 @@ fn zone_exist_domain_does_not(nsec: Nsec) -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_nxdomain());
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
     assert!(output.flags.authenticated_data);
 
     let [record] = output.authority.try_into().unwrap();
@@ -138,7 +138,7 @@ fn zone_does_not_exist(nsec: Nsec) -> Result<(), Error> {
 
     dbg!(&output);
 
-    assert!(output.status.is_nxdomain());
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
     assert!(output.flags.authenticated_data);
 
     let [record] = output.authority.try_into().unwrap();
