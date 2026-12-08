@@ -1038,34 +1038,48 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         //         susceptible until that algorithm is removed as an option.
         //        dns over TLS will mitigate this.
         //  TODO: strip RRSIGS to accepted algorithms and make algorithms configurable.
-        let verifications = rrset
-            .signatures
-            .iter()
-            .enumerate()
-            .filter_map(|(i, rrsig)| {
-                let rrsig = rrsig.try_borrow::<RRSIG>()?;
-                if i > MAX_RRSIGS_PER_RRSET {
-                    warn!(
-                        rrset_name = ?key.name,
-                        rrset_type = ?key.record_type,
-                        count = rrset.signatures.len(),
-                        "too many RRSIGs for rrset; skipping"
-                    );
-                    return None;
-                }
+        // Group the RRSIGs by signer name, so that we look up each signer's DNSKEY RRset only once.
+        let mut signers = Vec::<Vec<(usize, RecordRef<'_, RRSIG>)>>::new();
+        for (i, rrsig) in rrset.signatures.iter().enumerate() {
+            let Some(rrsig) = rrsig.try_borrow::<RRSIG>() else {
+                continue;
+            };
 
-                // RFC 4035 §5.3.1: signer must be an ancestor of (or equal to) the RRset owner
-                if !rrsig.data().input().signer_name.zone_of(&key.name) {
+            // RFC 4035 §5.3.1: signer must be an ancestor of (or equal to) the RRset owner
+            let signer_name = &rrsig.data().input().signer_name;
+            if !signer_name.zone_of(&key.name) {
+                warn!(
+                    %signer_name,
+                    rrset_name = %key.name,
+                    "RRSIG signer name is not in the same zone as the RRset; skipping",
+                );
+                continue;
+            }
+
+            let existing = signers
+                .iter()
+                .position(|rrsigs| &rrsigs[0].1.data().input().signer_name == signer_name);
+            match existing {
+                Some(idx) => signers[idx].push((i, rrsig)),
+                None if signers.len() >= MAX_SIGNERS_PER_RRSET => {
                     warn!(
-                        signer_name = %rrsig.data().input().signer_name,
+                        %signer_name,
                         rrset_name = %key.name,
-                        "RRSIG signer name is not in the same zone as the RRset; skipping",
+                        rrset_type = %key.record_type,
+                        "too many RRSIG signers for rrset; skipping",
                     );
-                    return None;
                 }
+                None => signers.push(vec![(i, rrsig)]),
+            }
+        }
 
-                let query =
-                    Query::new(rrsig.data().input().signer_name.clone(), RecordType::DNSKEY);
+        let verifications = signers
+            .into_iter()
+            .filter_map(|rrsigs| {
+                let query = Query::new(
+                    rrsigs[0].1.data().input().signer_name.clone(),
+                    RecordType::DNSKEY,
+                );
 
                 // Break verification cycle
                 if query.name == original_query.name
@@ -1081,30 +1095,36 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
                     return None;
                 }
 
-                Some(Box::pin(self.lookup(query.clone(), options)).map(
-                    move |result| match result {
-                        Ok(message) => {
-                            // Report a failed signature as an error, so that select_ok()
-                            // below tries the remaining RRSIGs.
-                            match context.verify_rrsig_with_keys(message, &rrsig) {
+                Some(
+                    Box::pin(self.lookup(query.clone(), options)).map(move |result| {
+                        let message = match result {
+                            Ok(message) => message,
+                            Err(net) => {
+                                return Err(RrsetProof::bogus(ProofErrorKind::Net { query, net }));
+                            }
+                        };
+
+                        for (i, rrsig) in rrsigs {
+                            match context.verify_rrsig_with_keys(&message, &rrsig) {
                                 ProofWithTtl::Secure { authenticated_ttl } => {
-                                    Ok(RrsetProof::Secure {
+                                    return Ok(RrsetProof::Secure {
                                         adjusted_ttl: authenticated_ttl,
                                         rrsig_index: i,
-                                    })
+                                    });
                                 }
-                                ProofWithTtl::Insecure => Ok(RrsetProof::Insecure),
-                                ProofWithTtl::Bogus => {
-                                    Err(RrsetProof::bogus(ProofErrorKind::RrsigsUnverified {
-                                        name: Name::from(&key.name),
-                                        record_type: key.record_type,
-                                    }))
-                                }
+                                ProofWithTtl::Insecure => return Ok(RrsetProof::Insecure),
+                                ProofWithTtl::Bogus => {}
                             }
                         }
-                        Err(net) => Err(RrsetProof::bogus(ProofErrorKind::Net { query, net })),
-                    },
-                ))
+
+                        // Report failed signatures as an error, so that select_ok() below tries
+                        // the remaining signers.
+                        Err(RrsetProof::bogus(ProofErrorKind::RrsigsUnverified {
+                            name: Name::from(&key.name),
+                            record_type: key.record_type,
+                        }))
+                    }),
+                )
             })
             .collect::<Vec<_>>();
 
@@ -1423,8 +1443,11 @@ pub const BOGUS_CACHE_TTL: Duration = Duration::from_secs(60);
 /// Any colliding records encountered beyond this limit will be discarded.
 const MAX_KEY_TAG_COLLISIONS: usize = 2;
 
-/// The maximum number of RRSIGs to attempt to validate for each RRSET.
-const MAX_RRSIGS_PER_RRSET: usize = 8;
+/// The maximum number of distinct RRSIG signer names to consider for each RRset.
+///
+/// All RRSIGs over an RRset are expected to be signed by the zone containing it, so there should
+/// only be one signer. A DNSKEY lookup is done for each signer name.
+const MAX_SIGNERS_PER_RRSET: usize = 2;
 
 /// The maximum number of signature validations to attempt for each RRset.
 ///

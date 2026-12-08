@@ -41,7 +41,7 @@ pub(super) struct RrsetVerificationContext<'a> {
 impl<'a> RrsetVerificationContext<'a> {
     pub(super) fn verify_rrsig_with_keys(
         &self,
-        dnskey_message: DnsResponse,
+        dnskey_message: &DnsResponse,
         rrsig: &RecordRef<'_, RRSIG>,
     ) -> ProofWithTtl {
         let mut tag_count = HashMap::<u16, usize>::new();
