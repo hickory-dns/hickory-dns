@@ -20,18 +20,19 @@ impl<'a> AccessControlSetBuilder {
 
     /// Override the [`Self::deny()`] list for the provided IP networks, allowing access.
     ///
-    /// Existing networks allowed by prior [`Self::allow()`] calls are not removed.
+    /// Existing networks allowed by prior [`Self::allow()`] calls are not removed. Networks
+    /// within `::ffff:0:0/96` are recorded as their IPv4 equivalents.
     ///
     /// See [`AccessControlSet`] for more information on the access semantics.
     pub fn allow(mut self, allow: impl Iterator<Item = &'a IpNet>) -> Self {
         for network in allow {
             debug!(name = self.0.name, ?network, "appending to allow list");
-            match network {
+            match canonical_network(*network) {
                 IpNet::V4(network) => {
-                    self.0.v4_allow.insert(*network);
+                    self.0.v4_allow.insert(network);
                 }
                 IpNet::V6(network) => {
-                    self.0.v6_allow.insert(*network);
+                    self.0.v6_allow.insert(network);
                 }
             }
         }
@@ -40,18 +41,19 @@ impl<'a> AccessControlSetBuilder {
 
     /// Deny clients from the provided IP networks, unless present in the [`Self::allow()`] list.
     ///
-    /// Existing networks denied by prior [`Self::deny()`] calls are not removed.
+    /// Existing networks denied by prior [`Self::deny()`] calls are not removed. Networks
+    /// within `::ffff:0:0/96` are recorded as their IPv4 equivalents.
     ///
     /// See [`AccessControlSet`] for more information on the access semantics.
     pub fn deny(mut self, deny: impl Iterator<Item = &'a IpNet>) -> Self {
         for network in deny {
             debug!(name = self.0.name, ?network, "appending to deny list");
-            match network {
+            match canonical_network(*network) {
                 IpNet::V4(network) => {
-                    self.0.v4_deny.insert(*network);
+                    self.0.v4_deny.insert(network);
                 }
                 IpNet::V6(network) => {
-                    self.0.v6_deny.insert(*network);
+                    self.0.v6_deny.insert(network);
                 }
             }
         }
@@ -163,6 +165,26 @@ impl AccessControlSet {
             }
         }
     }
+}
+
+/// Rewrites an IPv4-mapped IPv6 network as the equivalent IPv4 network.
+///
+/// Access control matching canonicalizes the address under test before looking it up, so a
+/// mapped network held in an IPv6 prefix set could never match. Only prefixes of 96 bits or
+/// longer lie wholly within `::ffff:0:0/96` and have an exact IPv4 equivalent.
+#[doc(hidden)]
+pub fn canonical_network(network: IpNet) -> IpNet {
+    let IpAddr::V6(addr) = network.addr() else {
+        return network;
+    };
+    let Some(prefix_len) = network.prefix_len().checked_sub(96) else {
+        return network;
+    };
+    let Some(addr) = addr.to_ipv4_mapped() else {
+        return network;
+    };
+    // An IPv6 prefix length is at most 128, so `prefix_len` is at most 32.
+    IpNet::V4(Ipv4Net::new(addr, prefix_len).expect("prefix length is in range"))
 }
 
 #[cfg(test)]
@@ -387,5 +409,38 @@ mod tests {
 
         assert!(acs.denied("::ffff:10.2.3.4".parse().unwrap()));
         assert!(!acs.denied("::ffff:10.1.2.3".parse().unwrap()));
+    }
+
+    // A network written in the `::ffff:a.b.c.d` form covers the same nodes as its IPv4 spelling,
+    // so it belongs in the IPv4 sets that `denied()` consults.
+    #[test]
+    fn v4_mapped_v6_networks_match_v4_addresses() {
+        let acs = AccessControlSetBuilder::new("v4 mapped networks")
+            .deny(["::ffff:10.0.0.0/104".parse().unwrap()].iter())
+            .allow(["::ffff:10.1.2.3/128".parse().unwrap()].iter())
+            .build()
+            .unwrap();
+
+        assert!(acs.denied("10.2.3.4".parse().unwrap()));
+        assert!(acs.denied("::ffff:10.2.3.4".parse().unwrap()));
+
+        assert!(!acs.denied("10.1.2.3".parse().unwrap()));
+        assert!(!acs.denied("::ffff:10.1.2.3".parse().unwrap()));
+
+        assert!(!acs.denied("11.0.0.1".parse().unwrap()));
+        assert!(!acs.denied("2001:db8::1".parse().unwrap()));
+    }
+
+    // A prefix shorter than 96 bits also covers addresses outside `::ffff:0:0/96`, and stays in
+    // the IPv6 sets rather than widening into IPv4 space.
+    #[test]
+    fn partially_mapped_v6_networks_stay_v6() {
+        let acs = AccessControlSetBuilder::new("partially mapped network")
+            .deny(["::/64".parse().unwrap()].iter())
+            .build()
+            .unwrap();
+
+        assert!(acs.denied("::1".parse().unwrap()));
+        assert!(!acs.denied("10.0.0.1".parse().unwrap()));
     }
 }

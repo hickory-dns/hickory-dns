@@ -92,7 +92,7 @@ tracing.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "sync"] }
 tokio-rustls = { workspace = true, optional = true }
 tokio-util.workspace = true
-hickory-proto = { workspace = true, features = ["serde"] }
+hickory-proto = { workspace = true, features = ["access-control", "serde"] }
 hickory-net = { workspace = true, features = ["tokio"] }
 hickory-resolver = { workspace = true, features = ["serde", "system-config", "tokio"], optional = true }
 metrics = { workspace = true, optional = true }
@@ -100,7 +100,7 @@ metrics = { workspace = true, optional = true }
 [dev-dependencies]
 futures-channel.workspace = true
 futures-executor = { workspace = true, default-features = false, features = ["std"] }
-hickory-proto = { workspace = true, features = ["serde", "testing"] }
+hickory-proto = { workspace = true, features = ["access-control", "serde", "testing"] }
 test-support.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "std"] }
