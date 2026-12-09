@@ -277,6 +277,7 @@ pub fn default_provider() -> CryptoProvider {
 /// Instantiate a new [`CryptoProvider`] for use with rustls
 #[cfg(feature = "tls-ring")]
 pub fn default_provider() -> CryptoProvider {
+    #[expect(deprecated)]
     crypto::ring::default_provider()
 }
 
