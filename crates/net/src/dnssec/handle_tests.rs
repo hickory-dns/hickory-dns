@@ -12,7 +12,7 @@ use std::{
 use futures_util::future;
 use time::OffsetDateTime;
 
-use super::DnssecDnsHandle;
+use super::{DnssecDnsHandle, MAX_VALIDATIONS_PER_RRSET};
 use crate::{
     error::{DnsError, NetError},
     proto::{
@@ -198,6 +198,107 @@ async fn bogus_nodata_unrelated_insecure_record() {
     );
 }
 
+/// Invalid RRSIGs over a DNSKEY RRset count towards the validation limit, so a valid RRSIG that
+/// comes after too many invalid ones is not considered.
+#[tokio::test]
+async fn too_many_invalid_dnskey_rrsigs() {
+    subscribe();
+
+    let com = Name::from_ascii("com.").unwrap();
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let parent = Name::from_ascii("example.com.").unwrap();
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&parent)]);
+    fixture.prepend_invalid_rrsigs(&com, RecordType::DNSKEY, MAX_VALIDATIONS_PER_RRSET);
+    let (handle, _) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Bogus);
+}
+
+/// A valid RRSIG over a DNSKEY RRset that comes after invalid ones is still used, as long as the
+/// validation limit is not exceeded.
+#[tokio::test]
+async fn invalid_dnskey_rrsigs_within_limit() {
+    subscribe();
+
+    let com = Name::from_ascii("com.").unwrap();
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let parent = Name::from_ascii("example.com.").unwrap();
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&parent)]);
+    fixture.prepend_invalid_rrsigs(&com, RecordType::DNSKEY, MAX_VALIDATIONS_PER_RRSET - 1);
+    let (handle, _) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Insecure);
+}
+
+/// Multiple RRSIGs from the same signer only cause a single DNSKEY lookup for that signer.
+#[tokio::test]
+async fn single_dnskey_lookup_per_signer() {
+    subscribe();
+
+    let com = Name::from_ascii("com.").unwrap();
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let parent = Name::from_ascii("example.com.").unwrap();
+
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&parent)]);
+    let (handle, queries) = fixture.build();
+    lookup_child_a(&handle).await.unwrap();
+    let expected = queries.count(&Name::root(), RecordType::DNSKEY);
+
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&parent)]);
+    fixture.prepend_invalid_rrsigs(&com, RecordType::DS, MAX_VALIDATIONS_PER_RRSET - 1);
+    let (handle, queries) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Insecure);
+    assert_eq!(queries.count(&Name::root(), RecordType::DNSKEY), expected);
+}
+
+/// Only a limited number of distinct signer names is considered for an RRset, so a valid RRSIG
+/// from another signer that comes after too many signers is not considered.
+#[tokio::test]
+async fn too_many_rrsig_signers() {
+    subscribe();
+
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let parent = Name::from_ascii("example.com.").unwrap();
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&parent)]);
+    fixture.prepend_rrsigs(&parent, RecordType::DS, RecordType::NSEC, |rrsig| {
+        vec![
+            invalid_rrsig(rrsig, &parent),
+            invalid_rrsig(rrsig, &Name::root()),
+        ]
+    });
+    let (handle, _) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Bogus);
+}
+
+/// A valid RRSIG from another signer is still used, as long as the signer limit is not exceeded.
+#[tokio::test]
+async fn rrsig_signers_within_limit() {
+    subscribe();
+
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let parent = Name::from_ascii("example.com.").unwrap();
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    fixture.respond(&child, RecordType::DS, [], [unsigned_soa(&parent)]);
+    fixture.prepend_rrsigs(&parent, RecordType::DS, RecordType::NSEC, |rrsig| {
+        vec![invalid_rrsig(rrsig, &Name::root())]
+    });
+    let (handle, _) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Insecure);
+}
+
 async fn lookup_child_a(handle: &DnssecDnsHandle<MockHandle>) -> Result<DnsResponse, NetError> {
     let name = Name::from_ascii("www.child.example.com.").unwrap();
     handle
@@ -332,6 +433,55 @@ impl MockHandleBuilder {
             .insert((LowerName::from(name), record_type), message);
     }
 
+    /// Insert copies of the RRSIG in the canned answer with corrupted signatures in front of it.
+    fn prepend_invalid_rrsigs(&mut self, name: &Name, record_type: RecordType, count: usize) {
+        self.prepend_rrsigs(name, record_type, record_type, |rrsig| {
+            vec![invalid_rrsig(rrsig, &rrsig.input().signer_name); count]
+        });
+    }
+
+    /// Insert the RRSIGs returned by `f` in front of the RRSIG covering `covered` in the canned
+    /// response for `name` and `record_type`.
+    fn prepend_rrsigs(
+        &mut self,
+        name: &Name,
+        record_type: RecordType,
+        covered: RecordType,
+        f: impl Fn(&RRSIG) -> Vec<RRSIG>,
+    ) {
+        let message = self
+            .responses
+            .get_mut(&(LowerName::from(name), record_type))
+            .unwrap();
+
+        for section in [&mut message.answers, &mut message.authorities] {
+            let Some(idx) = section.iter().position(|record| {
+                record
+                    .try_borrow::<RRSIG>()
+                    .is_some_and(|rrsig| rrsig.data().input().type_covered == covered)
+            }) else {
+                continue;
+            };
+
+            let record = &section[idx];
+            let rrsigs = f(record.try_borrow::<RRSIG>().unwrap().data())
+                .into_iter()
+                .map(|rrsig| {
+                    Record::from_rdata(
+                        record.name.clone(),
+                        TTL,
+                        RData::DNSSEC(DNSSECRData::RRSIG(rrsig)),
+                    )
+                })
+                .collect::<Vec<_>>();
+
+            section.splice(idx..idx, rrsigs);
+            return;
+        }
+
+        panic!("no RRSIG covering {covered} in response for {name} {record_type}");
+    }
+
     fn build(self) -> (DnssecDnsHandle<MockHandle>, QueryLog) {
         let Self { root, responses } = self;
         let queries = QueryLog::default();
@@ -376,6 +526,15 @@ fn sign(records: impl IntoIterator<Item = Record>, signer: &DnssecSigner) -> Vec
         RData::DNSSEC(DNSSECRData::RRSIG(rrsig)),
     ));
     records
+}
+
+/// Copy the given RRSIG with a different signer name and a corrupted signature.
+fn invalid_rrsig(rrsig: &RRSIG, signer_name: &Name) -> RRSIG {
+    let mut input = rrsig.input().clone();
+    input.signer_name = signer_name.clone();
+    let mut sig = rrsig.sig().to_vec();
+    sig[0] ^= 0xff;
+    RRSIG::from_sig(input, sig)
 }
 
 fn ds(signer: &DnssecSigner, pub_key: &PublicKeyBuf) -> Record {
