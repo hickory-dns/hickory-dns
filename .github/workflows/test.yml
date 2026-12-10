@@ -15,10 +15,6 @@ on:
   schedule:
     - cron: "0 3 * * 4"
 
-env:
-  JUST_VERSION: "1.59.0"
-  CARGO_WS_VERSION: "0.4.2"
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -41,11 +37,11 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-workspaces@${{ env.CARGO_WS_VERSION }}
+          tool: cargo-workspaces
 
       - name: just all-features
         run: just all-features
@@ -82,7 +78,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       - name: cargo install cargo-llvm-cov
         uses: baptiste0928/cargo-install@v3
@@ -126,11 +122,11 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-workspaces@${{ env.CARGO_WS_VERSION }}
+          tool: cargo-workspaces
 
       - name: just
         run: just ${{ matrix.feature }}
@@ -178,11 +174,11 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-workspaces@${{ env.CARGO_WS_VERSION }}
+          tool: cargo-workspaces
 
       - name: just std
         run: just std
@@ -217,11 +213,11 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-workspaces@${{ env.CARGO_WS_VERSION }}
+          tool: cargo-workspaces
 
       # Clippy
       - name: just clippy
@@ -244,7 +240,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       # Audit
       - name: cargo audit
@@ -263,7 +259,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       - name: target/bind cache
         uses: actions/cache@v6
@@ -285,7 +281,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       - name: Add aarch64-unknown-none target
         run: rustup target add aarch64-unknown-none
@@ -314,7 +310,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just@${{ env.JUST_VERSION }}
+          tool: just
 
       - name: Install cross
         run: just init-cross
