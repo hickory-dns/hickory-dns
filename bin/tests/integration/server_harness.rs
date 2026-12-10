@@ -5,8 +5,9 @@ use std::{
     env,
     io::{BufRead, BufReader},
     net::SocketAddr,
-    process::{Child, ChildStdout, Command, Stdio},
+    process::{Child, Command, Stdio},
     str::FromStr,
+    thread::{JoinHandle, spawn},
     time::*,
 };
 
@@ -91,7 +92,7 @@ fn collect_and_print<R: BufRead>(read: &mut R, output: &mut String) {
 pub struct TestServer {
     pub ports: SocketPorts,
     child: Child,
-    stdout: BufReader<ChildStdout>,
+    stdout_handle: Option<JoinHandle<()>>,
 }
 
 impl TestServer {
@@ -176,10 +177,27 @@ impl TestServer {
         assert!(found);
         println!("Test server started. ports: {ports:?}");
 
+        let stdout_handle = Some(spawn(move || {
+            let mut line = String::new();
+            loop {
+                match stdout.read_line(&mut line) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        print!("SRV: {line}");
+                        line.clear();
+                    }
+                    Err(err) => {
+                        warn!("could not read remaining stdout: {err}");
+                        break;
+                    }
+                }
+            }
+        }));
+
         Self {
             ports,
             child: named,
-            stdout,
+            stdout_handle,
         }
     }
 }
@@ -195,20 +213,7 @@ impl Drop for TestServer {
             Err(error) => warn!(%error, "error waiting for test server to exit"),
         }
 
-        let mut line = String::new();
-        loop {
-            match self.stdout.read_line(&mut line) {
-                Ok(0) => break,
-                Ok(_) => {
-                    print!("SRV: {line}");
-                    line.clear();
-                }
-                Err(err) => {
-                    warn!("could not read remaining stdout: {err}");
-                    break;
-                }
-            }
-        }
+        self.stdout_handle.take().unwrap().join().unwrap();
     }
 }
 
