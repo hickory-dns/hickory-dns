@@ -588,14 +588,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
                     _ => {}
                 }
 
-                // Ghost domain attack mitigation: see below
-                let query_type_is_ns = query.query_type == RecordType::NS;
-                self.response_cache.upsert_clamped_ttl(
-                    query,
-                    Err(error.clone()),
-                    now,
-                    query_type_is_ns,
-                );
+                self.response_cache.insert(query, Err(error.clone()), now);
 
                 return Err(RecursorError::from(error));
             }
@@ -648,18 +641,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
                     .insert(zone_name, response.clone(), now);
             }
         } else {
-            // Ghost domain attack mitigation: Since we use NS queries to probe for referrals, and we
-            // use NS answers to determine which server to connect to, use a different code path for
-            // these queries. This lets us avoid extending the cache TTL of responses without consulting
-            // the parent zone to check if the referral has changed. This workaround can be removed once
-            // we handle caching of referrals and zone cuts differently.
-            let query_type_is_ns = query.query_type == RecordType::NS;
-            self.response_cache.upsert_clamped_ttl(
-                query,
-                Ok(response.clone()),
-                now,
-                query_type_is_ns,
-            );
+            self.response_cache.insert(query, Ok(response.clone()), now);
         }
         Ok(response)
     }
