@@ -330,11 +330,6 @@ impl<P: ConnectionProvider> PoolState<P> {
         let mut policy = ConnectionPolicy::default();
 
         loop {
-            // Check the deadline before starting a new round of server attempts.
-            if Instant::now() >= deadline {
-                return Err(NetError::Timeout);
-            }
-
             // construct the parallel requests, 2 is the default
             let mut par_servers = SmallVec::<[_; 2]>::new();
             while !servers.is_empty()
@@ -362,6 +357,11 @@ impl<P: ConnectionProvider> PoolState<P> {
                     continue;
                 }
                 return Err(err.unwrap_or(NetError::NoConnections));
+            }
+
+            // Check the deadline before starting a new round of server attempts.
+            if Instant::now() >= deadline {
+                return Err(NetError::Timeout);
             }
 
             // Track all servers in the parallel batch so we can penalize any
@@ -2930,6 +2930,62 @@ mod tests {
                 provider.queries(&trunc_ip).len(),
                 if with_tcp { 2 } else { 1 }
             );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn test_pool_deadline_checks_exhaustion_first() {
+        subscribe();
+
+        let ips = [
+            IpAddr::from([10, 0, 0, 1]),
+            IpAddr::from([10, 0, 0, 2]),
+            IpAddr::from([10, 0, 0, 3]),
+        ];
+        let query_name = Name::from_str("example.com.").unwrap();
+        let opts = ResolverOpts {
+            num_concurrent_reqs: 1,
+            server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
+            timeout: Duration::from_millis(100),
+            ..ResolverOpts::default()
+        };
+
+        // Two 60ms servers each finish under the 100ms timeout, but exceed the pool
+        // deadline combined: return ServFail if exhausted, Timeout if a 3rd remains.
+        for count in [2, 3] {
+            let responses = ips
+                .iter()
+                .map(|&ip| {
+                    MockResponse::new(ip, &query_name, RecordType::A)
+                        .with_response_code(ResponseCode::ServFail)
+                })
+                .collect();
+            let provider = MockProvider::new(MockNetworkHandler::new(responses));
+            let pool = NameServerPool::from_config(
+                ips[..count].iter().copied().map(NameServerConfig::udp),
+                Arc::new(PoolContext::new(opts.clone(), TlsConfig::new().unwrap())),
+                DelayedBindProvider::new(provider.clone(), Duration::from_millis(60)),
+            );
+
+            let err = pool
+                .lookup(
+                    Query::new(query_name.clone(), RecordType::A),
+                    DnsRequestOptions::default(),
+                )
+                .await
+                .unwrap_err();
+            if count == 3 {
+                assert!(matches!(err, NetError::Timeout), "got {err:?}");
+                assert!(provider.queries(&ips[2]).is_empty());
+            } else {
+                assert!(
+                    matches!(
+                        err,
+                        NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail))
+                    ),
+                    "got {err:?}"
+                );
+            }
         }
     }
 }
