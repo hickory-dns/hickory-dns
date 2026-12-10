@@ -1,5 +1,5 @@
 use std::{
-    net::{IpAddr, Ipv4Addr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     sync::{
         Arc,
         atomic::{AtomicU8, Ordering},
@@ -19,7 +19,7 @@ use crate::{
     net::{NetError, runtime::TokioRuntimeProvider, xfer::Protocol},
     proto::{
         op::{Message, Query, ResponseCode},
-        rr::{Name, Record, RecordType},
+        rr::{Name, RData, Record, RecordType, rdata::AAAA},
     },
     recursor::QNameMinimization,
 };
@@ -1601,6 +1601,190 @@ async fn cname_chain_answer_order_for_cname_query() -> Result<(), NetError> {
         .map(|record| record.name.clone())
         .collect::<Vec<_>>();
     assert_eq!(names, vec![alias, intermediate]);
+
+    Ok(())
+}
+
+/// Issue #2411: a referral whose only glue points at a non-routable
+/// (private/loopback/reserved/…) address must surface as an error (which the
+/// server layer maps to SERVFAIL), never as an empty NOERROR or a hang.
+///
+/// The root/TLD fixture addresses (198.18.0.0/15) are deliberately outside
+/// `RECOMMENDED_SERVER_FILTERS` so the default `deny_server` policy applies
+/// only to the leaf referral glue under test.
+#[tokio::test]
+async fn issue_2411_denied_glue_referral_is_error() -> Result<(), NetError> {
+    subscribe();
+
+    let bad_addrs: [IpAddr; 12] = [
+        IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1)), // v4-doc
+        IpAddr::V4(Ipv4Addr::new(169, 254, 1, 1)),  // v4-link-local
+        IpAddr::V4(Ipv4Addr::LOCALHOST),            // v4-loopback
+        IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),     // v4-private-10
+        IpAddr::V4(Ipv4Addr::new(172, 16, 0, 1)),   // v4-private-172
+        IpAddr::V4(Ipv4Addr::new(192, 168, 0, 1)),  // v4-private-192
+        IpAddr::V4(Ipv4Addr::new(240, 0, 0, 1)),    // v4-reserved
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED),          // v4-this-host
+        IpAddr::V6(Ipv6Addr::LOCALHOST),            // v6-localhost
+        // v6-mapped (::ffff:127.0.0.1)
+        IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x0001)),
+        // v6-mapped (::ffff:10.0.0.1)
+        IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x0a00, 0x0001)),
+        IpAddr::V6(Ipv6Addr::UNSPECIFIED), // v6-unspecified
+    ];
+
+    for bad in bad_addrs {
+        let recursor = denied_glue_recursor(bad)?;
+        let query_name = Name::from_ascii("host.bad.testing.")?;
+        match recursor
+            .resolve(Query::new(query_name, RecordType::A), Instant::now(), false)
+            .await
+        {
+            Ok(response) => panic!(
+                "glue {bad}: expected SERVFAIL-class error, got Ok({:?})",
+                response.response_code
+            ),
+            Err(e) => assert!(
+                !e.is_no_records_found() && !e.is_nx_domain(),
+                "glue {bad}: expected SERVFAIL-class error, got negative error {e:?}"
+            ),
+        }
+    }
+
+    Ok(())
+}
+
+fn denied_glue_recursor(bad: IpAddr) -> Result<Recursor<MockProvider>, RecursorError> {
+    let root_ip = Ipv4Addr::new(198, 18, 0, 1);
+    let tld_ip = Ipv4Addr::new(198, 18, 0, 2);
+
+    let tld_zone = Name::from_ascii("testing.")?;
+    let tld_ns = Name::from_ascii("testing.testing.")?;
+    let leaf_zone = Name::from_ascii("bad.testing.")?;
+    let leaf_ns = Name::from_ascii("ns.bad.testing.")?;
+
+    let leaf_referral = MockResponse::new(tld_ip, &leaf_zone, RecordType::NS)
+        .ns_referral(&leaf_zone, &leaf_ns)
+        .with_aa(false);
+    let leaf_referral = match bad {
+        IpAddr::V4(ip) => leaf_referral.a_glue(&leaf_ns, ip),
+        IpAddr::V6(ip) => leaf_referral.add_additional(&leaf_ns, RData::AAAA(AAAA(ip))),
+    };
+
+    let responses = vec![
+        MockResponse::new(root_ip, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, tld_ip)
+            .with_aa(false),
+        leaf_referral,
+    ];
+
+    // Default options: `deny_server` defaults to RECOMMENDED_SERVER_FILTERS.
+    Recursor::with_options(
+        &[root_ip.into()],
+        RecursorOptions::default(),
+        MockProvider::new(MockNetworkHandler::new(responses)),
+    )
+}
+
+/// Issue #2411, glueless variant: the leaf NS name resolves only to a denied
+/// address. Resolution must fail with a SERVFAIL-class error.
+#[tokio::test]
+async fn issue_2411_glueless_denied_referral_is_error() -> Result<(), NetError> {
+    subscribe();
+
+    let root_ip = Ipv4Addr::new(198, 18, 0, 1);
+    let tld_ip = Ipv4Addr::new(198, 18, 0, 2);
+
+    let tld_zone = Name::from_ascii("testing.")?;
+    let tld_ns = Name::from_ascii("testing.testing.")?;
+    let leaf_zone = Name::from_ascii("bad.testing.")?;
+    let leaf_ns = Name::from_ascii("ns.bad.testing.")?;
+    let query_name = Name::from_ascii("host.bad.testing.")?;
+
+    let responses = vec![
+        MockResponse::new(root_ip, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, tld_ip)
+            .with_aa(false),
+        // Referral with no glue at all...
+        MockResponse::new(tld_ip, &leaf_zone, RecordType::NS)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .with_aa(false),
+        // ...and the NS hostname only resolves to a loopback address.
+        MockResponse::new(tld_ip, &leaf_ns, RecordType::A).a(&leaf_ns, Ipv4Addr::LOCALHOST),
+    ];
+
+    let recursor = Recursor::with_options(
+        &[root_ip.into()],
+        RecursorOptions::default(),
+        MockProvider::new(MockNetworkHandler::new(responses)),
+    )?;
+
+    match recursor
+        .resolve(Query::new(query_name, RecordType::A), Instant::now(), false)
+        .await
+    {
+        Ok(response) => panic!(
+            "expected SERVFAIL-class error, got Ok({:?})",
+            response.response_code
+        ),
+        Err(e) => assert!(
+            !e.is_no_records_found() && !e.is_nx_domain(),
+            "expected SERVFAIL-class error, got negative error {e:?}"
+        ),
+    }
+
+    Ok(())
+}
+
+/// Issue #2411, fallthrough variant: the parent SERVFAILs the deeper NS
+/// query, and answering the client query from the parent pool yields only a
+/// referral (no answers). That must be an error, not an empty NOERROR.
+#[tokio::test]
+async fn issue_2411_unreachable_delegation_is_error() -> Result<(), NetError> {
+    subscribe();
+
+    let root_ip = Ipv4Addr::new(198, 18, 0, 1);
+    let tld_ip = Ipv4Addr::new(198, 18, 0, 2);
+
+    let tld_zone = Name::from_ascii("testing.")?;
+    let tld_ns = Name::from_ascii("testing.testing.")?;
+    let leaf_zone = Name::from_ascii("bad.testing.")?;
+    let leaf_ns = Name::from_ascii("ns.bad.testing.")?;
+    let query_name = Name::from_ascii("host.bad.testing.")?;
+
+    let responses = vec![
+        MockResponse::new(root_ip, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, tld_ip)
+            .with_aa(false),
+        // TLD SERVFAILs the leaf NS query (delegation unreachable from here).
+        MockResponse::new(tld_ip, &leaf_zone, RecordType::NS)
+            .with_response_code(ResponseCode::ServFail),
+        // Asked directly for the client record, the TLD can only referer onward.
+        MockResponse::new(tld_ip, &query_name, RecordType::A).ns_referral(&leaf_zone, &leaf_ns),
+    ];
+
+    let recursor = Recursor::with_options(
+        &[root_ip.into()],
+        RecursorOptions::default(),
+        MockProvider::new(MockNetworkHandler::new(responses)),
+    )?;
+
+    match recursor
+        .resolve(Query::new(query_name, RecordType::A), Instant::now(), false)
+        .await
+    {
+        Ok(response) => panic!(
+            "expected SERVFAIL-class error, got Ok({:?})",
+            response.response_code
+        ),
+        Err(e) => assert!(
+            !e.is_no_records_found() && !e.is_nx_domain(),
+            "expected SERVFAIL-class error, got negative error {e:?}"
+        ),
+    }
 
     Ok(())
 }

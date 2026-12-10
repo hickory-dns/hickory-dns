@@ -30,7 +30,7 @@ use crate::{
     net::{DnsError, DnsHandle, NetError, NoRecords},
     proto::{
         access_control::{AccessControlSet, AccessControlSetBuilder},
-        op::{DnsRequestOptions, Message, Query},
+        op::{DnsRequestOptions, Message, Query, ResponseCode},
         rr::{
             Name, RData,
             RData::CNAME,
@@ -267,6 +267,16 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
 
         debug!(%zone, %query, "found zone for query");
 
+        // Abort early if this query is for a zone whose delegation is a referral to a
+        // nameserver with only denied glue addresses (e.g. private/loopback/reserved
+        // addresses, issue #2411). `ns` is the pool built from the deepest usable
+        // delegation; if the deepest delegation NS RRset points only at denied addresses
+        // we can never reach the authoritative servers for `zone`, and answering from a
+        // parent pool would yield an empty NOERROR (or a timeout) instead of SERVFAIL.
+        if query.query_type != RecordType::NS {
+            self.check_delegation_reachable(zone)?;
+        }
+
         let cached_response = self.filtered_cache_lookup(&query, request_time);
         let response = match cached_response {
             Some(result) => result?,
@@ -275,6 +285,25 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
                     .await?
             }
         };
+
+        // A bare referral as the final response to a non-NS client query means the
+        // delegation below `zone` is unreachable (issue #2411) -- e.g. its glue is
+        // entirely in denied address space, so no authoritative pool could be built
+        // and the parent could only refer onward. Returning it would surface as an
+        // empty NOERROR; SERVFAIL is correct instead. Genuine NODATA responses carry
+        // an SOA and no NS referral, and are unaffected.
+        if query.query_type != RecordType::NS
+            && response.answers.is_empty()
+            && !response.authoritative
+            && response.soa().is_none()
+            && response
+                .authorities
+                .iter()
+                .any(|r| r.record_type() == RecordType::NS && is_subzone(zone, &r.name))
+        {
+            warn!(%query, %zone, "only referral received for non-NS query; delegation unreachable");
+            return Err(unreachable_delegation_error(&query.name));
+        }
 
         let response = Box::pin(self.resolve_cnames(
             response,
@@ -509,6 +538,72 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         Some(Ok(response))
     }
 
+    /// Check whether the delegation for `zone` is reachable, i.e. whether the NS RRset
+    /// for `zone` (from the response cache) has at least one nameserver address that the
+    /// `deny_server` filter allows. Returns a SERVFAIL-class error if every NS address
+    /// is denied (issue #2411): following such a referral could only produce timeouts or
+    /// empty NOERROR responses. Returns `Ok` when there is no cached NS RRset (the
+    /// caller will proceed with the parent pool and the referral-only check in `lookup`
+    /// will catch an unreachable-delegation response).
+    ///
+    /// A glueless delegation (NS hostnames with no glue in the cached response) is
+    /// reachable in principle -- the addresses may be resolvable via `append_ips_from_lookup`
+    /// at pool-build time -- so it is not flagged here; only delegations whose glue
+    /// addresses are all denied are short-circuited. Transient lookup failures therefore
+    /// still retry on the next query instead of being pinned as unreachable.
+    fn check_delegation_reachable(&self, zone: &Name) -> Result<(), RecursorError> {
+        if zone.is_root() {
+            return Ok(());
+        }
+        let query = Query::new(zone.clone(), RecordType::NS);
+        let Some(Ok(response)) = self.response_cache.get(&query, Instant::now()) else {
+            return Ok(());
+        };
+        let mut glue_ips = HashMap::new();
+        self.add_glue_to_map(&mut glue_ips, response.all_sections());
+        let mut any_ns = false;
+        let mut any_glue = false;
+        for record in response.all_sections() {
+            let RData::NS(ns_data) = &record.data else {
+                continue;
+            };
+            if record.name != *zone {
+                continue;
+            }
+            any_ns = true;
+            // A cached A/AAAA answer for the NS hostname (e.g. resolved during an
+            // earlier glueless chase) also counts as glue.
+            let cached_glue = self
+                .response_cache
+                .get(
+                    &Query::new(ns_data.0.clone(), RecordType::A),
+                    Instant::now(),
+                )
+                .is_some_and(|r| r.is_ok())
+                || self
+                    .response_cache
+                    .get(
+                        &Query::new(ns_data.0.clone(), RecordType::AAAA),
+                        Instant::now(),
+                    )
+                    .is_some_and(|r| r.is_ok());
+            if glue_ips.get(&ns_data.0).is_some_and(|ips| !ips.is_empty()) || cached_glue {
+                return Ok(());
+            }
+            // The response carries A/AAAA records for this NS hostname but every one
+            // was denied by `add_glue_to_map` (which drops denied addresses).
+            let has_denied_glue = response
+                .all_sections()
+                .any(|r| r.name == ns_data.0 && matches!(r.data, RData::A(_) | RData::AAAA(_)));
+            any_glue |= has_denied_glue;
+        }
+        if any_ns && any_glue {
+            Err(unreachable_delegation_error(zone))
+        } else {
+            Ok(())
+        }
+    }
+
     async fn lookup(
         &self,
         query: Query,
@@ -579,11 +674,34 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
                 // Ghost domain attack mitigation: see below
                 let query_type_is_ns = query.query_type == RecordType::NS;
                 self.response_cache.upsert_clamped_ttl(
-                    query,
+                    query.clone(),
                     Err(error.clone()),
                     now,
                     query_type_is_ns,
                 );
+
+                // A referral smuggled through the negative-response path (NS records in
+                // AUTHORITY, no SOA, no answers) for a non-NS query means the delegation
+                // below `zone` is unreachable (issue #2411). Convert it to a
+                // SERVFAIL-class error instead of caching/returning an empty NOERROR.
+                // Genuine NODATA responses carry an SOA and are unaffected; NXDOMAIN is
+                // unaffected. NS queries are exempt (referrals are their expected reply).
+                if query.query_type != RecordType::NS {
+                    if let NetError::Dns(DnsError::NoRecordsFound(no_records)) = &error {
+                        let is_referral = no_records.soa.is_none()
+                            && no_records.response_code == ResponseCode::NoError
+                            && no_records.answers.as_ref().is_none_or(|a| a.is_empty())
+                            && no_records.authorities.as_ref().is_some_and(|auths| {
+                                auths.iter().any(|r| {
+                                    r.record_type() == RecordType::NS && is_subzone(zone, &r.name)
+                                })
+                            });
+                        if is_referral {
+                            warn!(%query, %zone, "only referral received for non-NS query; delegation unreachable");
+                            return Err(unreachable_delegation_error(&query.name));
+                        }
+                    }
+                }
 
                 return Err(RecursorError::from(error));
             }
@@ -596,6 +714,25 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         response.answers.retain(bailiwick_filter);
         response.authorities.retain(bailiwick_filter);
         response.additionals.retain(bailiwick_filter);
+
+        // A referral as the final response to a client query means the delegation below
+        // `zone` is unreachable (issue #2411): we could not build a pool for the delegated
+        // zone -- e.g. its glue is entirely in denied address space -- so the parent server
+        // can only refer us onward. Surface this as a SERVFAIL-class error rather than
+        // returning the referral (which clients see as an empty NOERROR). NS queries are
+        // exempt: `ns_pool_for_name` probes parent pools with NS queries and relies on
+        // receiving referrals.
+        if query.query_type != RecordType::NS
+            && response.answers.is_empty()
+            && !response.authoritative
+            && response
+                .authorities
+                .iter()
+                .any(|r| r.record_type() == RecordType::NS && is_subzone(zone, &r.name))
+        {
+            warn!(%query, %zone, "only referral received for non-NS query; delegation unreachable");
+            return Err(unreachable_delegation_error(&query.name));
+        }
 
         // If we stripped all of the answers out, or if we stripped all of the authorities
         // out and there are no answers, return an NXDomain response.
@@ -1169,6 +1306,16 @@ fn name_server_config(
 
 /// Maximum number of glueless NS targets to chase per delegation point.
 const MAX_GLUELESS_FOLLOW: usize = 5;
+
+/// Build the SERVFAIL-class error returned when a delegation is unreachable because its
+/// nameserver addresses are all in denied address space (issue #2411). This is a generic
+/// [`RecursorError::Message`], not a negative (NOERROR/NXDOMAIN) response, so the server
+/// layer maps it to SERVFAIL.
+fn unreachable_delegation_error(name: &Name) -> RecursorError {
+    RecursorError::from(format!(
+        "no reachable authoritative nameserver for {name}: delegation has no usable (non-denied) addresses"
+    ))
+}
 
 /// Maximum number of upstream queries the recursor will issue for a single client query.
 const MAX_QUERIES_PER_REQUEST: u8 = 200;
