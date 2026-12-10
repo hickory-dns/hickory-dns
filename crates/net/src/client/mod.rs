@@ -35,9 +35,9 @@ use crate::{
         ProtoError,
         op::{
             DEFAULT_MAX_PAYLOAD_LEN, DnsRequest, DnsRequestOptions, DnsResponse, Edns, Message,
-            OpCode, Query, update_message,
+            OpCode, Query, ResponseCode, update_message,
         },
-        rr::{DNSClass, Name, RData, Record, RecordSet, RecordType, rdata::SOA},
+        rr::{DNSClass, Name, RData, Record, RecordSet, RecordType, SerialNumber, rdata::SOA},
     },
     runtime::RuntimeProvider,
     xfer::{
@@ -135,9 +135,12 @@ impl<P: RuntimeProvider> Client<P> {
         zone_origin: Name,
         last_soa: Option<SOA>,
     ) -> ClientStreamXfr<DnsExchangeSend<P>> {
-        let ixfr = last_soa.is_some();
+        let last_serial = last_soa.as_ref().map(|soa| soa.serial);
         let message = update_message::zone_transfer(zone_origin, last_soa);
-        ClientStreamXfr::new(self.exchange.send_stream(DnsRequest::from(message)), ixfr)
+        ClientStreamXfr::new(
+            self.exchange.send_stream(DnsRequest::from(message)),
+            last_serial,
+        )
     }
 }
 
@@ -606,9 +609,10 @@ impl<R> ClientStreamXfr<R>
 where
     R: Stream<Item = Result<DnsResponse, NetError>> + Send + Unpin + 'static,
 {
-    fn new(inner: R, maybe_incr: bool) -> Self {
+    /// `last_serial` is the serial of the client's current SOA for an IXFR, or `None` for an AXFR
+    fn new(inner: R, last_serial: Option<u32>) -> Self {
         Self {
-            state: ClientStreamXfrState::Start { inner, maybe_incr },
+            state: ClientStreamXfrState::Start { inner, last_serial },
         }
     }
 }
@@ -618,7 +622,7 @@ where
 enum ClientStreamXfrState<R> {
     Start {
         inner: R,
-        maybe_incr: bool,
+        last_serial: Option<u32>,
     },
     Second {
         inner: R,
@@ -666,11 +670,22 @@ impl<R> ClientStreamXfrState<R> {
             return Ok(());
         }
         match core::mem::replace(self, Invalid) {
-            Start { inner, maybe_incr } => {
+            Start { inner, last_serial } => {
                 if let Some(expected_serial) = get_serial(&answers[0]) {
+                    // RFC 1995 section 4: if the client is up to date, the response is a single
+                    // SOA record with the server's current version
+                    if answers.len() == 1
+                        && last_serial.is_some_and(|last| {
+                            SerialNumber::new(expected_serial) <= SerialNumber::new(last)
+                        })
+                    {
+                        *self = Ended;
+                        return Ok(());
+                    }
+
                     *self = Second {
                         inner,
-                        maybe_incr,
+                        maybe_incr: last_serial.is_some(),
                         expected_serial,
                     };
                     self.process(&answers[1..])
@@ -788,9 +803,15 @@ where
         }
 
         let message = ready!(self.state.inner().poll_next_unpin(cx)).map(|response| {
-            let ok = response?;
-            self.state.process(&ok.answers)?;
-            Ok(ok)
+            let response = response?;
+            // the server refused or failed the transfer, no more messages will follow
+            if response.response_code != ResponseCode::NoError {
+                self.state = Ended;
+                return Ok(response);
+            }
+
+            self.state.process(&response.answers)?;
+            Ok(response)
         });
         Poll::Ready(message)
     }
