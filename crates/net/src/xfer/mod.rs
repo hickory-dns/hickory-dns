@@ -92,10 +92,7 @@ impl Stream for DnsResponseStream {
             }
         };
 
-        match result {
-            Err(NetError::Timeout) => Poll::Ready(None),
-            r => Poll::Ready(Some(r)),
-        }
+        Poll::Ready(Some(result))
     }
 }
 
@@ -506,6 +503,22 @@ mod tests {
     use crate::runtime::TokioRuntimeProvider;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_timed_out_request_reports_a_timeout() {
+        let (mut sender, receiver) = mpsc::channel(1);
+        sender.try_send(Err(NetError::Timeout)).unwrap();
+        drop(sender);
+
+        let mut stream = DnsResponseStream::from(receiver);
+        let err = stream
+            .next()
+            .await
+            .expect("the stream yields the timeout")
+            .expect_err("a timed out request cannot produce a response");
+        assert!(matches!(err, NetError::Timeout));
+        assert!(stream.next().await.is_none());
+    }
 
     #[tokio::test]
     async fn a_dropped_request_reports_a_closed_connection() {
