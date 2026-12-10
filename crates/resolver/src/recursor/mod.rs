@@ -572,6 +572,10 @@ pub struct RecursorOptions {
     )]
     pub response_cache_size: u64,
 
+    /// Maximum delegation cache size
+    #[cfg_attr(feature = "serde", serde(default = "default_delegation_cache_size"))]
+    pub delegation_cache_size: u64,
+
     /// Maximum recursion depth for queries
     ///
     /// Setting to 0 will fail all requests requiring recursion.
@@ -639,6 +643,7 @@ impl Default for RecursorOptions {
         Self {
             ns_cache_size: 1_024,
             response_cache_size: 1_048_576,
+            delegation_cache_size: default_delegation_cache_size(),
             recursion_limit: 24,
             ns_recursion_limit: 24,
             allow_answers: Vec::new(),
@@ -663,6 +668,10 @@ fn default_ns_cache_size() -> usize {
 #[cfg(feature = "serde")]
 fn default_response_cache_size() -> u64 {
     1_048_576
+}
+
+fn default_delegation_cache_size() -> u64 {
+    1_024
 }
 
 #[cfg(feature = "serde")]
