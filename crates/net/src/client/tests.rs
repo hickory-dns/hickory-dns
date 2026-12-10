@@ -107,7 +107,7 @@ async fn test_stream_xfr_valid_axfr() {
         a_record(2),
         soa_record(3),
     ]]);
-    let mut stream = ClientStreamXfr::new(stream, false);
+    let mut stream = ClientStreamXfr::new(stream, None);
     assert!(matches!(stream.state, Start { .. }));
 
     let response = stream.next().await.unwrap().unwrap();
@@ -126,7 +126,7 @@ async fn test_stream_xfr_valid_axfr_multipart() {
         vec![soa_record(3)],
         vec![a_record(2)], // will be ignored as connection is dropped before reading this message
     ]);
-    let mut stream = ClientStreamXfr::new(stream, false);
+    let mut stream = ClientStreamXfr::new(stream, None);
     assert!(matches!(stream.state, Start { .. }));
 
     let response = stream.next().await.unwrap().unwrap();
@@ -148,7 +148,7 @@ async fn test_stream_xfr_valid_axfr_multipart() {
 async fn test_stream_xfr_empty_axfr() {
     subscribe();
     let stream = get_stream_testcase(vec![vec![soa_record(3)], vec![soa_record(3)]]);
-    let mut stream = ClientStreamXfr::new(stream, false);
+    let mut stream = ClientStreamXfr::new(stream, None);
     assert!(matches!(stream.state, Start { .. }));
 
     let response = stream.next().await.unwrap().unwrap();
@@ -173,7 +173,7 @@ async fn test_stream_xfr_axfr_with_ixfr_reply() {
         a_record(2),
         soa_record(3),
     ]]);
-    let mut stream = ClientStreamXfr::new(stream, false);
+    let mut stream = ClientStreamXfr::new(stream, None);
     assert!(matches!(stream.state, Start { .. }));
 
     stream.next().await.unwrap().unwrap_err();
@@ -189,7 +189,7 @@ async fn test_stream_xfr_axfr_with_non_xfr_reply() {
         vec![a_record(1)], // assume this is an error response, not a zone transfer
         vec![a_record(2)],
     ]);
-    let mut stream = ClientStreamXfr::new(stream, false);
+    let mut stream = ClientStreamXfr::new(stream, None);
     assert!(matches!(stream.state, Start { .. }));
 
     let response = stream.next().await.unwrap().unwrap();
@@ -208,7 +208,7 @@ async fn test_stream_xfr_invalid_axfr_multipart() {
         vec![soa_record(3), a_record(2)],
         vec![soa_record(3)],
     ]);
-    let mut stream = ClientStreamXfr::new(stream, false);
+    let mut stream = ClientStreamXfr::new(stream, None);
     assert!(matches!(stream.state, Start { .. }));
 
     let response = stream.next().await.unwrap().unwrap();
@@ -236,7 +236,7 @@ async fn test_stream_xfr_valid_ixfr() {
         a_record(2),
         soa_record(3),
     ]]);
-    let mut stream = ClientStreamXfr::new(stream, true);
+    let mut stream = ClientStreamXfr::new(stream, Some(2));
     assert!(matches!(stream.state, Start { .. }));
 
     let response = stream.next().await.unwrap().unwrap();
@@ -258,7 +258,7 @@ async fn test_stream_xfr_valid_ixfr_multipart() {
         vec![soa_record(3)],
         vec![a_record(3)], //
     ]);
-    let mut stream = ClientStreamXfr::new(stream, true);
+    let mut stream = ClientStreamXfr::new(stream, Some(2));
     assert!(matches!(stream.state, Start { .. }));
 
     let response = stream.next().await.unwrap().unwrap();
@@ -284,6 +284,34 @@ async fn test_stream_xfr_valid_ixfr_multipart() {
     let response = stream.next().await.unwrap().unwrap();
     assert!(matches!(stream.state, Ended));
     assert_eq!(response.answers.len(), 1);
+
+    assert!(stream.next().await.is_none());
+}
+
+#[tokio::test]
+async fn test_stream_xfr_ixfr_up_to_date() {
+    subscribe();
+    let stream = get_stream_testcase(vec![vec![soa_record(2)]]);
+    let mut stream = ClientStreamXfr::new(stream, Some(2));
+    assert!(matches!(stream.state, Start { .. }));
+
+    let response = stream.next().await.unwrap().unwrap();
+    assert!(matches!(stream.state, Ended));
+    assert_eq!(response.answers.len(), 1);
+
+    assert!(stream.next().await.is_none());
+}
+
+#[tokio::test]
+async fn test_stream_xfr_refused() {
+    subscribe();
+    let response = Message::error_msg(0, OpCode::Query, ResponseCode::Refused);
+    let response = DnsResponse::from_message(response).unwrap();
+    let mut stream = ClientStreamXfr::new(iter(vec![Ok(response)]), None);
+
+    let response = stream.next().await.unwrap().unwrap();
+    assert!(matches!(stream.state, Ended));
+    assert_eq!(response.response_code, ResponseCode::Refused);
 
     assert!(stream.next().await.is_none());
 }
