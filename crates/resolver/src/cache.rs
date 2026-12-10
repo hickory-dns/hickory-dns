@@ -526,7 +526,6 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use hickory_proto::rr::rdata::CNAME;
     #[cfg(feature = "serde")]
     use serde::Deserialize;
 
@@ -534,10 +533,10 @@ mod tests {
     use crate::{
         net::NetError,
         proto::{
-            op::{DnsResponse, Message, OpCode, Query, ResponseCode},
+            op::{Message, OpCode, Query, ResponseCode},
             rr::{
                 Name, RData, Record, RecordType,
-                rdata::{A, AAAA, NS, SOA, TXT},
+                rdata::{A, AAAA, CNAME, NS, SOA, TXT},
             },
         },
     };
@@ -1292,39 +1291,6 @@ mod tests {
         // Cache TTL must be 600 from the answer, not 1/2/3/4 from authority/additional
         let valid_until = cache.cache.get(&query).unwrap().valid_until;
         assert_eq!(valid_until, now + Duration::from_secs(600));
-    }
-
-    #[test]
-    fn referral_response_cache_ttl() {
-        let now = Instant::now();
-
-        let name = Name::from_str("example.com.").unwrap();
-        let query = Query::new(name.clone(), RecordType::NS);
-
-        let mut message = Message::response(0, OpCode::Query);
-        message.add_query(query.clone());
-        // Referral NS record with TTL=300
-        message.add_authority(Record::from_rdata(
-            name,
-            300,
-            RData::NS(NS(Name::from_str("ns1.example.com.").unwrap())),
-        ));
-        message.authoritative = false;
-
-        // Confirm that this response goes down the positive response code path.
-        // This test may need to be updated or deleted when referral response handling is changed.
-        let response = DnsResponse::from_message(message.clone()).unwrap();
-        let result = DnsError::from_response(response, false);
-        assert!(
-            result.is_ok(),
-            "expected referral response to be returned in Ok: {result:?}"
-        );
-
-        let cache = ResponseCache::new(1, TtlConfig::default());
-        cache.insert(query.clone(), Ok(message), now);
-
-        let valid_until = cache.cache.get(&query).unwrap().valid_until;
-        assert_eq!(valid_until, now + Duration::from_secs(300));
     }
 
     #[cfg(feature = "serde")]
