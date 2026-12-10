@@ -317,6 +317,40 @@ async fn test_stream_xfr_refused() {
 }
 
 #[tokio::test]
+async fn test_stream_xfr_axfr_timeout() {
+    subscribe();
+    let stream = get_stream_testcase(vec![vec![soa_record(3)], vec![a_record(1)]])
+        .chain(iter(vec![Err(NetError::Timeout)]));
+    let mut stream = ClientStreamXfr::new(stream, None);
+
+    stream.next().await.unwrap().unwrap();
+    stream.next().await.unwrap().unwrap();
+    assert!(matches!(stream.state, Axfr { .. }));
+
+    let err = stream.next().await.unwrap().unwrap_err();
+    assert!(matches!(err, NetError::Timeout));
+    assert!(matches!(stream.state, Ended));
+
+    assert!(stream.next().await.is_none());
+}
+
+#[tokio::test]
+async fn test_stream_xfr_axfr_truncated() {
+    subscribe();
+    let stream = get_stream_testcase(vec![vec![soa_record(3)], vec![a_record(1)]]);
+    let mut stream = ClientStreamXfr::new(stream, None);
+
+    stream.next().await.unwrap().unwrap();
+    stream.next().await.unwrap().unwrap();
+    assert!(matches!(stream.state, Axfr { .. }));
+
+    stream.next().await.unwrap().unwrap_err();
+    assert!(matches!(stream.state, Ended));
+
+    assert!(stream.next().await.is_none());
+}
+
+#[tokio::test]
 async fn async_client() {
     subscribe();
     use crate::client::{Client, ClientHandle};

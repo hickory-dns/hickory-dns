@@ -802,17 +802,28 @@ where
             return Poll::Ready(None);
         }
 
-        let message = ready!(self.state.inner().poll_next_unpin(cx)).map(|response| {
-            let response = response?;
-            // the server refused or failed the transfer, no more messages will follow
-            if response.response_code != ResponseCode::NoError {
+        let response = match ready!(self.state.inner().poll_next_unpin(cx)) {
+            Some(Ok(response)) => response,
+            Some(Err(err)) => {
                 self.state = Ended;
-                return Ok(response);
+                return Poll::Ready(Some(Err(err)));
             }
+            None => {
+                self.state = Ended;
+                return Poll::Ready(Some(Err(
+                    "zone transfer ended before the final SOA record".into()
+                )));
+            }
+        };
 
-            self.state.process(&response.answers)?;
-            Ok(response)
-        });
-        Poll::Ready(message)
+        // the server refused or failed the transfer, no more messages will follow
+        if response.response_code != ResponseCode::NoError {
+            self.state = Ended;
+            return Poll::Ready(Some(Ok(response)));
+        }
+
+        Poll::Ready(Some(
+            self.state.process(&response.answers).map(|()| response),
+        ))
     }
 }
