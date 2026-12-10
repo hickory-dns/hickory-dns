@@ -350,7 +350,6 @@ mod tests {
     use super::*;
     use crate::proto::op::{DnsRequestOptions, Edns, Message, Query};
     use crate::proto::rr::{Name, RData, RecordType};
-    use crate::xfer::FirstAnswer;
 
     #[tokio::test]
     async fn test_h3_google() {

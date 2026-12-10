@@ -525,7 +525,6 @@ mod tests {
             udp_client_stream_bad_id_test, udp_client_stream_empty_question_section_test,
             udp_client_stream_test,
         },
-        xfer::FirstAnswer,
     };
 
     #[tokio::test]
@@ -724,7 +723,7 @@ mod tests {
             Name::from_str("dead.beef.").unwrap(),
             RecordType::NULL,
         ));
-        let response_stream =
+        let mut response_stream =
             stream.send_message(DnsRequest::new(query_message, DnsRequestOptions::default()));
         let response = response_stream
             .first_answer()
@@ -789,7 +788,7 @@ mod tests {
             Name::from_str("dead.beef.").unwrap(),
             RecordType::NULL,
         ));
-        let response_stream =
+        let mut response_stream =
             stream.send_message(DnsRequest::new(query_message, DnsRequestOptions::default()));
         let response = response_stream
             .first_answer()
