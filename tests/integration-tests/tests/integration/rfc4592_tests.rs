@@ -112,6 +112,29 @@ async fn wildcard_synthesis_3() {
     );
 }
 
+/// An ANY query for a name that exists only through a wildcard is answered from the wildcard.
+#[tokio::test]
+async fn wildcard_synthesis_any() {
+    subscribe();
+
+    let (mut client, _server) = setup().await;
+
+    let query_name = Name::parse("host3.example.", None).unwrap();
+    let query_type = RecordType::ANY;
+    let response = client
+        .query(query_name.clone(), DNSClass::IN, query_type)
+        .await
+        .unwrap();
+    print_response(&response);
+    assert_eq!(response.metadata.response_code, ResponseCode::NoError);
+    assert!(
+        response
+            .answers
+            .iter()
+            .any(|record| record.record_type() == RecordType::MX && record.name == query_name)
+    );
+}
+
 /// ```text
 /// The following responses would not be synthesized from any of the
 /// wildcards in the zone:
@@ -181,6 +204,24 @@ async fn no_synthesis_3() {
         .unwrap();
     print_response(&response);
     assert_eq!(response.metadata.response_code, ResponseCode::NXDomain);
+    assert_eq!(response.answers, []);
+}
+
+/// An ANY query for an empty non-terminal is not answered from a wildcard.
+#[tokio::test]
+async fn no_synthesis_any_empty_non_terminal() {
+    subscribe();
+
+    let (mut client, _server) = setup().await;
+
+    let query_name = Name::parse("_tcp.host1.example.", None).unwrap();
+    let query_type = RecordType::ANY;
+    let response = client
+        .query(query_name.clone(), DNSClass::IN, query_type)
+        .await
+        .unwrap();
+    print_response(&response);
+    assert_eq!(response.metadata.response_code, ResponseCode::NoError);
     assert_eq!(response.answers, []);
 }
 
