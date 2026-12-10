@@ -15,7 +15,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering as AtomicOrdering},
 };
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant, SystemTime};
+#[cfg(not(feature = "tokio"))]
+use std::time::Instant;
+use std::time::{Duration, SystemTime};
 
 use futures_util::lock::{Mutex as AsyncMutex, MutexGuard};
 use futures_util::stream::{FuturesUnordered, Stream, StreamExt, once};
@@ -27,6 +29,8 @@ use parking_lot::Mutex;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
+#[cfg(feature = "tokio")]
+use tokio::time::Instant;
 #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
 use tracing::info;
 use tracing::{debug, error};
@@ -60,7 +64,7 @@ use crate::{
 pub struct NameServerPool<P: ConnectionProvider> {
     state: Arc<PoolState<P>>,
     active_requests: Arc<Mutex<HashMap<Arc<CacheKey>, SharedLookup>>>,
-    ttl: Option<TtlInstant>,
+    ttl: Option<Instant>,
     zone: Option<Name>,
 }
 
@@ -103,7 +107,7 @@ impl<P: ConnectionProvider> NameServerPool<P> {
 
     /// Set a TTL on the NameServerPool
     pub fn with_ttl(mut self, ttl: Duration) -> Self {
-        self.ttl = Some(TtlInstant::now() + ttl);
+        self.ttl = Some(Instant::now() + ttl);
         self
     }
 
@@ -116,7 +120,7 @@ impl<P: ConnectionProvider> NameServerPool<P> {
     /// Check if the TTL on the NameServerPool (if set) has expired
     pub fn ttl_expired(&self) -> bool {
         match self.ttl {
-            Some(ttl) => TtlInstant::now() > ttl,
+            Some(ttl) => Instant::now() > ttl,
             None => false,
         }
     }
@@ -131,12 +135,6 @@ impl<P: ConnectionProvider> NameServerPool<P> {
         self.zone.as_ref()
     }
 }
-
-// Type alias for TTL unit tests to use tokio's time pause/advance
-#[cfg(not(feature = "tokio"))]
-type TtlInstant = Instant;
-#[cfg(feature = "tokio")]
-type TtlInstant = tokio::time::Instant;
 
 impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
     type Response = Pin<Box<dyn Stream<Item = Result<DnsResponse, NetError>> + Send>>;
