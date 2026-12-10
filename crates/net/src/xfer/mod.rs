@@ -12,7 +12,6 @@ use core::net::SocketAddr;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 use core::time::Duration;
-use std::io;
 
 use futures_channel::mpsc;
 use futures_channel::oneshot;
@@ -75,14 +74,6 @@ impl Stream for DnsResponseStream {
         let Self { inner, done } = self.get_mut();
 
         let result = match inner {
-            Timeout(fut) => {
-                let x = match ready!(fut.as_mut().poll(cx)) {
-                    Ok(x) => x,
-                    Err(e) => Err(e.into()),
-                };
-                *done = true;
-                x
-            }
             Receiver(fut) => match ready!(Pin::new(fut).poll_next(cx)) {
                 Some(Ok(x)) => Ok(x),
                 Some(Err(e)) => Err(e),
@@ -103,12 +94,6 @@ impl Stream for DnsResponseStream {
             Err(NetError::Timeout) => Poll::Ready(None),
             r => Poll::Ready(Some(r)),
         }
-    }
-}
-
-impl From<TimeoutFuture> for DnsResponseStream {
-    fn from(f: TimeoutFuture) -> Self {
-        Self::new(DnsResponseStreamInner::Timeout(f))
     }
 }
 
@@ -134,13 +119,10 @@ where
 }
 
 enum DnsResponseStreamInner {
-    Timeout(TimeoutFuture),
     Receiver(mpsc::Receiver<Result<DnsResponse, NetError>>),
     Error(Option<NetError>),
     Boxed(BoxFuture<'static, Result<DnsResponse, NetError>>),
 }
-
-type TimeoutFuture = BoxFuture<'static, Result<Result<DnsResponse, NetError>, io::Error>>;
 
 /// Ignores the result of a send operation and logs and ignores errors
 fn ignore_send<M, T>(result: Result<M, mpsc::TrySendError<T>>) {

@@ -87,10 +87,15 @@ impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
             retry_interval_time
         };
 
-        P::Timer::timeout(
-            self.timeout,
-            retry::<P>(request, retry_interval, max_retries.into()),
-        )
+        let timeout = self.timeout;
+        Box::pin(async move {
+            P::Timer::timeout(
+                timeout,
+                retry::<P>(request, retry_interval, max_retries.into()),
+            )
+            .await
+            .unwrap_or(Err(NetError::Timeout))
+        })
         .into()
     }
 
