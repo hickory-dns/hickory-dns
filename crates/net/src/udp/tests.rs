@@ -19,8 +19,8 @@ use crate::proto::rr::{Name, RData, Record, RecordType};
 use crate::runtime::{DnsUdpSocket, RuntimeProvider};
 use crate::udp::udp_stream::NextRandomUdpSocket;
 use crate::udp::{UdpClientStream, UdpStream};
+use crate::xfer::DnsRequestSender;
 use crate::xfer::dns_handle::DnsStreamHandle;
-use crate::xfer::{DnsRequestSender, FirstAnswer};
 
 /// Test next random udpsocket.
 pub(super) async fn next_random_socket_test(provider: impl RuntimeProvider) {
@@ -246,7 +246,7 @@ async fn udp_client_stream_test_inner(
     let mut worked_once = false;
 
     for i in 0..request_count {
-        let response_stream =
+        let mut response_stream =
             stream.send_message(DnsRequest::new(query.clone(), DnsRequestOptions::default()));
         println!("client sending request {i}");
         let response = response_stream.first_answer().await;

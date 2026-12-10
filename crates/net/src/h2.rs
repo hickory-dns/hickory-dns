@@ -268,7 +268,6 @@ mod tests {
     use crate::proto::rr::{Name, RData, RecordType};
     use crate::runtime::TokioRuntimeProvider;
     use crate::tls::client_config;
-    use crate::xfer::FirstAnswer;
 
     #[cfg(any(feature = "webpki-roots", feature = "rustls-platform-verifier"))]
     #[tokio::test]
