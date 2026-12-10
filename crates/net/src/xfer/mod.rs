@@ -25,7 +25,6 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
 use crate::error::NetError;
-use crate::proto::ProtoError;
 use crate::proto::op::{DnsRequest, DnsResponse, SerialMessage};
 use crate::runtime::Time;
 
@@ -50,6 +49,14 @@ pub struct DnsResponseStream {
 impl DnsResponseStream {
     fn new(inner: DnsResponseStreamInner) -> Self {
         Self { inner, done: false }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn first_answer(&mut self) -> Result<DnsResponse, NetError> {
+        match self.next().await {
+            Some(result) => result,
+            None => Err(NetError::Timeout),
+        }
     }
 }
 
@@ -344,49 +351,6 @@ impl Stream for DnsResponseReceiver {
                 Self::Err(err) => return Poll::Ready(err.take().map(Err)),
             };
         }
-    }
-}
-
-/// Helper trait to convert a Stream of dns response into a Future
-pub trait FirstAnswer<T, E: From<ProtoError>>: Stream<Item = Result<T, E>> + Unpin + Sized {
-    /// Convert a Stream of dns response into a Future yielding the first answer,
-    /// discarding others if any.
-    fn first_answer(self) -> FirstAnswerFuture<Self> {
-        FirstAnswerFuture { stream: Some(self) }
-    }
-}
-
-impl<E, S, T> FirstAnswer<T, E> for S
-where
-    S: Stream<Item = Result<T, E>> + Unpin + Sized,
-    E: From<ProtoError>,
-{
-}
-
-/// See [FirstAnswer::first_answer]
-#[derive(Debug)]
-#[must_use = "futures do nothing unless you `.await` or poll them"]
-pub struct FirstAnswerFuture<S> {
-    stream: Option<S>,
-}
-
-impl<S: Stream<Item = Result<T, NetError>> + Unpin, T> Future for FirstAnswerFuture<S>
-where
-    S: Stream<Item = Result<T, NetError>> + Unpin + Sized,
-{
-    type Output = S::Item;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let s = self
-            .stream
-            .as_mut()
-            .expect("polling FirstAnswerFuture twice");
-        let item = match ready!(s.poll_next_unpin(cx)) {
-            Some(r) => r,
-            None => Err(NetError::Timeout),
-        };
-        self.stream.take();
-        Poll::Ready(item)
     }
 }
 
