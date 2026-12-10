@@ -622,7 +622,7 @@ mod test {
                 // polling multiplexer to make it run
                 panic!("should never end")
             },
-            r = response.try_collect::<Vec<_>>() => r.unwrap(),
+            r = response.take(1).try_collect::<Vec<_>>() => r.unwrap(),
         };
         assert_eq!(response.len(), 1);
     }
@@ -638,7 +638,7 @@ mod test {
                 // polling multiplexer to make it run
                 panic!("should never end")
             },
-            r = response.try_collect::<Vec<_>>() => r.unwrap(),
+            r = response.take(1).try_collect::<Vec<_>>() => r.unwrap(),
         };
         assert_eq!(response.len(), 1);
         assert_eq!(response[0].answers.len(), axfr_response().len());
@@ -655,7 +655,7 @@ mod test {
                 // polling multiplexer to make it run
                 panic!("should never end")
             },
-            r = response.try_collect::<Vec<_>>() => r.unwrap(),
+            r = response.take(2).try_collect::<Vec<_>>() => r.unwrap(),
         };
         assert_eq!(response.len(), 2);
         assert_eq!(
