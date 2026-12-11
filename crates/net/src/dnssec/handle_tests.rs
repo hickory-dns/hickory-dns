@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 
 use super::DnssecDnsHandle;
 use crate::{
-    error::NetError,
+    error::{DnsError, NetError},
     proto::{
         dnssec::{
             DigestType, DnssecSigner, Proof, PublicKeyBuf, SigningKey, TrustAnchors,
@@ -177,6 +177,74 @@ async fn cname_chain_order_survives_validation() {
     }
 }
 
+/// Regression test: an NSEC record signed by a zone that is not authoritative for the query
+/// name must not prove that the query name does not exist, even if the response carries no SOA
+/// record.
+#[tokio::test]
+async fn bogus_nxdomain_nsec_from_foreign_zone() {
+    subscribe();
+
+    let mut builder = MockHandleBuilder::new(Parent::Secure);
+
+    // A securely delegated zone that the attacker can sign for.
+    let attacker_name = Name::from_ascii("attacker.").unwrap();
+    let pkcs8 = Ed25519SigningKey::generate_pkcs8().unwrap();
+    let key = Ed25519SigningKey::from_pkcs8(&pkcs8).unwrap();
+    let attacker_public_key = key.to_public_key().unwrap();
+    let attacker = DnssecSigner::new(
+        DNSKEY::from_key(&attacker_public_key),
+        Box::new(key),
+        attacker_name.clone(),
+        Duration::from_secs(86400),
+    );
+    builder.respond(
+        &attacker_name,
+        RecordType::DS,
+        sign([ds(&attacker, &attacker_public_key)], &builder.root),
+        [],
+    );
+    builder.respond(
+        &attacker_name,
+        RecordType::DNSKEY,
+        sign([dnskey(&attacker)], &attacker),
+        [],
+    );
+
+    // In canonical order `attacker.` sorts before, and `zzz.` after, both `www.victim.` and
+    // `*.victim.`, so this NSEC covers the query name and the wildcard above it.
+    let victim_name = Name::from_ascii("www.victim.").unwrap();
+    builder.respond_nxdomain(
+        &victim_name,
+        RecordType::A,
+        sign(
+            [Record::from_rdata(
+                attacker_name.clone(),
+                TTL,
+                RData::DNSSEC(DNSSECRData::NSEC(NSEC::new(
+                    Name::from_ascii("zzz.").unwrap(),
+                    [RecordType::A, RecordType::NSEC, RecordType::RRSIG],
+                ))),
+            )],
+            &attacker,
+        ),
+    );
+
+    let (handle, _) = builder.build();
+
+    let err = handle
+        .lookup(
+            Query::query(victim_name, RecordType::A),
+            DnsRequestOptions::default(),
+        )
+        .first_answer()
+        .await
+        .unwrap_err();
+    let NetError::Dns(DnsError::Nsec { proof, .. }) = &err else {
+        panic!("expected an NSEC error, got {err}");
+    };
+    assert_eq!(*proof, Proof::Bogus);
+}
+
 async fn lookup_child_a(handle: &DnssecDnsHandle<MockHandle>) -> Result<DnsResponse, NetError> {
     let name = Name::from_ascii("www.child.example.com.").unwrap();
     handle
@@ -307,6 +375,19 @@ impl MockHandleBuilder {
         let mut message = Message::query();
         message.metadata.response_code = ResponseCode::NoError;
         message.add_answers(answers);
+        message.add_authorities(authorities);
+        self.responses
+            .insert((LowerName::from(name), record_type), message);
+    }
+
+    fn respond_nxdomain(
+        &mut self,
+        name: &Name,
+        record_type: RecordType,
+        authorities: impl IntoIterator<Item = Record>,
+    ) {
+        let mut message = Message::query();
+        message.metadata.response_code = ResponseCode::NXDomain;
         message.add_authorities(authorities);
         self.responses
             .insert((LowerName::from(name), record_type), message);
