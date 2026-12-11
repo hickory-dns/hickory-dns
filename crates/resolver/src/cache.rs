@@ -48,24 +48,6 @@ impl ResponseCache {
 
     /// Insert a response into the cache.
     pub fn insert(&self, query: Query, result: Result<Message, NetError>, now: Instant) {
-        self.upsert_clamped_ttl(query, result, now, false)
-    }
-
-    /// Inserts a message into the cache, but may clamp the TTL of the entry to that of the existing
-    /// entry, if any.
-    ///
-    /// If `clamp_valid_until` is true, the cache expiration time of any existing entry will not be
-    /// extended when the entry's contents are replaced. This is used in a mitigation for ghost
-    /// domain attacks, where queries for an apex NS RRset keep a cache entry warm, without ever
-    /// checking the referral in the parent zone. This can be eliminated once authoritative
-    /// responses and referral responses are cached separately.
-    pub(super) fn upsert_clamped_ttl(
-        &self,
-        query: Query,
-        result: Result<Message, NetError>,
-        now: Instant,
-        clamp_valid_until: bool,
-    ) {
         let (ttl, result) = match result {
             Ok(mut message) => {
                 let ttl = self.clamp_positive_ttls(query.query_type, &mut message);
@@ -90,24 +72,14 @@ impl ResponseCache {
             Err(_) => return,
         };
         let valid_until = now + ttl;
-        if clamp_valid_until {
-            self.cache.entry(query).and_upsert_with(|entry_opt| Entry {
+        self.cache.insert(
+            query,
+            Entry {
                 result: Arc::new(result),
                 original_time: now,
-                valid_until: entry_opt.map_or(valid_until, |entry| {
-                    entry.value().valid_until.min(valid_until)
-                }),
-            });
-        } else {
-            self.cache.insert(
-                query,
-                Entry {
-                    result: Arc::new(result),
-                    original_time: now,
-                    valid_until,
-                },
-            );
-        }
+                valid_until,
+            },
+        );
     }
 
     /// Try to retrieve a cached response with the given query.
@@ -526,7 +498,6 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use hickory_proto::rr::rdata::CNAME;
     #[cfg(feature = "serde")]
     use serde::Deserialize;
 
@@ -534,10 +505,10 @@ mod tests {
     use crate::{
         net::NetError,
         proto::{
-            op::{DnsResponse, Message, OpCode, Query, ResponseCode},
+            op::{Message, OpCode, Query, ResponseCode},
             rr::{
                 Name, RData, Record, RecordType,
-                rdata::{A, AAAA, NS, SOA, TXT},
+                rdata::{A, AAAA, CNAME, NS, SOA, TXT},
             },
         },
     };
@@ -1292,39 +1263,6 @@ mod tests {
         // Cache TTL must be 600 from the answer, not 1/2/3/4 from authority/additional
         let valid_until = cache.cache.get(&query).unwrap().valid_until;
         assert_eq!(valid_until, now + Duration::from_secs(600));
-    }
-
-    #[test]
-    fn referral_response_cache_ttl() {
-        let now = Instant::now();
-
-        let name = Name::from_str("example.com.").unwrap();
-        let query = Query::new(name.clone(), RecordType::NS);
-
-        let mut message = Message::response(0, OpCode::Query);
-        message.add_query(query.clone());
-        // Referral NS record with TTL=300
-        message.add_authority(Record::from_rdata(
-            name,
-            300,
-            RData::NS(NS(Name::from_str("ns1.example.com.").unwrap())),
-        ));
-        message.authoritative = false;
-
-        // Confirm that this response goes down the positive response code path.
-        // This test may need to be updated or deleted when referral response handling is changed.
-        let response = DnsResponse::from_message(message.clone()).unwrap();
-        let result = DnsError::from_response(response, false);
-        assert!(
-            result.is_ok(),
-            "expected referral response to be returned in Ok: {result:?}"
-        );
-
-        let cache = ResponseCache::new(1, TtlConfig::default());
-        cache.insert(query.clone(), Ok(message), now);
-
-        let valid_until = cache.cache.get(&query).unwrap().valid_until;
-        assert_eq!(valid_until, now + Duration::from_secs(300));
     }
 
     #[cfg(feature = "serde")]

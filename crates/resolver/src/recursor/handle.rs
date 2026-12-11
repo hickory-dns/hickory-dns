@@ -32,19 +32,23 @@ use crate::{
         access_control::{AccessControlSet, AccessControlSetBuilder},
         op::{DnsRequestOptions, Message, Query},
         rr::{
-            Name, RData,
-            RData::CNAME,
+            LowerName, Name,
+            RData::{self, CNAME},
             Record, RecordType,
             rdata::{A, AAAA, NS},
         },
     },
 };
 
+mod delegation_cache;
+use delegation_cache::DelegationCache;
+
 #[derive(Clone)]
 pub(crate) struct RecursorDnsHandle<P: ConnectionProvider> {
     roots: NameServerPool<P>,
     name_server_cache: Arc<Mutex<LruCache<Name, NameServerPool<P>>>>,
     response_cache: ResponseCache,
+    delegation_cache: DelegationCache,
     #[cfg(feature = "metrics")]
     pub(super) metrics: RecursorMetrics,
     recursion_limit: u8,
@@ -77,6 +81,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         let RecursorOptions {
             ns_cache_size,
             response_cache_size,
+            delegation_cache_size,
             recursion_limit,
             ns_recursion_limit,
             allow_answers,
@@ -128,6 +133,12 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
 
         let name_server_cache = Arc::new(Mutex::new(LruCache::new(ns_cache_size)));
         let response_cache = ResponseCache::new(response_cache_size, cache_policy.clone());
+        let ns_ttl_limits = cache_policy.positive_response_ttl_bounds(RecordType::NS);
+        let delegation_cache = DelegationCache::new(
+            delegation_cache_size,
+            *ns_ttl_limits.start(),
+            *ns_ttl_limits.end(),
+        );
 
         // DnsRequestOptions to use with outbound requests made by the recursor.
         let mut request_options = DnsRequestOptions::default();
@@ -142,6 +153,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
             roots,
             name_server_cache,
             response_cache,
+            delegation_cache,
             #[cfg(feature = "metrics")]
             metrics: RecursorMetrics::new(),
             recursion_limit,
@@ -576,14 +588,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
                     _ => {}
                 }
 
-                // Ghost domain attack mitigation: see below
-                let query_type_is_ns = query.query_type == RecordType::NS;
-                self.response_cache.upsert_clamped_ttl(
-                    query,
-                    Err(error.clone()),
-                    now,
-                    query_type_is_ns,
-                );
+                self.response_cache.insert(query, Err(error.clone()), now);
 
                 return Err(RecursorError::from(error));
             }
@@ -614,14 +619,30 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
             }));
         }
 
-        // Ghost domain attack mitigation: Since we use NS queries to probe for referrals, and we
-        // use NS answers to determine which server to connect to, use a different code path for
-        // these queries. This lets us avoid extending the cache TTL of responses without consulting
-        // the parent zone to check if the referral has changed. This workaround can be removed once
-        // we handle caching of referrals and zone cuts differently.
-        let query_type_is_ns = query.query_type == RecordType::NS;
-        self.response_cache
-            .upsert_clamped_ttl(query, Ok(response.clone()), now, query_type_is_ns);
+        let is_referral = !response.authoritative
+            && response.answers.is_empty()
+            && response
+                .authorities
+                .iter()
+                .any(|r| r.record_type() == RecordType::NS)
+            && response
+                .authorities
+                .iter()
+                .all(|r| r.record_type() != RecordType::SOA);
+
+        if is_referral {
+            if let Some(ns_record) = response
+                .authorities
+                .iter()
+                .find(|r| r.record_type() == RecordType::NS)
+            {
+                let zone_name = LowerName::from(&ns_record.name);
+                self.delegation_cache
+                    .insert(zone_name, response.clone(), now);
+            }
+        } else {
+            self.response_cache.insert(query, Ok(response.clone()), now);
+        }
         Ok(response)
     }
 
@@ -674,12 +695,14 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
             let query = Query::new(candidate_zone.clone(), RecordType::NS);
 
             // Query for nameserver records via the pool for the parent zone.
-            let lookup_res = match self.response_cache.get(&query, request_time) {
-                Some(Ok(response)) => {
-                    debug!(?response, "cached data");
+            let lookup_res = match self
+                .delegation_cache
+                .get(&LowerName::from(&candidate_zone), request_time)
+            {
+                Some(response) => {
+                    debug!(?response, "cached referral");
                     Ok(response)
                 }
-                Some(Err(e)) => Err(e.into()),
                 None => {
                     self.lookup(query, &zone, &nameserver_pool, request_time, limits)
                         .await
