@@ -87,10 +87,15 @@ impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
             retry_interval_time
         };
 
-        P::Timer::timeout(
-            self.timeout,
-            retry::<P>(request, retry_interval, max_retries.into()),
-        )
+        let timeout = self.timeout;
+        Box::pin(async move {
+            P::Timer::timeout(
+                timeout,
+                retry::<P>(request, retry_interval, max_retries.into()),
+            )
+            .await
+            .unwrap_or(Err(NetError::Timeout))
+        })
         .into()
     }
 
@@ -525,7 +530,6 @@ mod tests {
             udp_client_stream_bad_id_test, udp_client_stream_empty_question_section_test,
             udp_client_stream_test,
         },
-        xfer::FirstAnswer,
     };
 
     #[tokio::test]
@@ -724,7 +728,7 @@ mod tests {
             Name::from_str("dead.beef.").unwrap(),
             RecordType::NULL,
         ));
-        let response_stream =
+        let mut response_stream =
             stream.send_message(DnsRequest::new(query_message, DnsRequestOptions::default()));
         let response = response_stream
             .first_answer()
@@ -789,7 +793,7 @@ mod tests {
             Name::from_str("dead.beef.").unwrap(),
             RecordType::NULL,
         ));
-        let response_stream =
+        let mut response_stream =
             stream.send_message(DnsRequest::new(query_message, DnsRequestOptions::default()));
         let response = response_stream
             .first_answer()

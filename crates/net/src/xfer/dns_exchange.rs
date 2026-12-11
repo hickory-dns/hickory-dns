@@ -23,7 +23,7 @@ use crate::runtime::Time;
 use crate::xfer::dns_handle::DnsHandle;
 use crate::xfer::{
     BufDnsRequestStreamHandle, DEFAULT_STREAM_BUFFER_SIZE, DnsRequestSender, DnsResponseReceiver,
-    FirstAnswer, OneshotDnsRequest,
+    OneshotDnsRequest,
 };
 
 /// This is a generic Exchange implemented over multiplexed DNS connection providers.
@@ -92,11 +92,12 @@ impl<P: Clone> Clone for DnsExchange<P> {
 impl<P: RuntimeProvider> DnsHandle for DnsExchange<P> {
     type Runtime = P;
 
-    fn send(
-        &self,
-        request: DnsRequest,
-    ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
-        self.sender.send(request).first_answer()
+    async fn send(&self, request: DnsRequest) -> Result<DnsResponse, NetError> {
+        let mut stream = self.sender.send(request);
+        match stream.next().await {
+            Some(result) => result,
+            None => Err(NetError::Timeout),
+        }
     }
 }
 

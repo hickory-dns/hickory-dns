@@ -12,7 +12,6 @@ use core::net::SocketAddr;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 use core::time::Duration;
-use std::io;
 
 use futures_channel::mpsc;
 use futures_channel::oneshot;
@@ -25,7 +24,6 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
 use crate::error::NetError;
-use crate::proto::ProtoError;
 use crate::proto::op::{DnsRequest, DnsResponse, SerialMessage};
 use crate::runtime::Time;
 
@@ -51,6 +49,14 @@ impl DnsResponseStream {
     fn new(inner: DnsResponseStreamInner) -> Self {
         Self { inner, done: false }
     }
+
+    #[cfg(test)]
+    pub(crate) async fn first_answer(&mut self) -> Result<DnsResponse, NetError> {
+        match self.next().await {
+            Some(result) => result,
+            None => Err(NetError::Timeout),
+        }
+    }
 }
 
 impl Stream for DnsResponseStream {
@@ -68,14 +74,6 @@ impl Stream for DnsResponseStream {
         let Self { inner, done } = self.get_mut();
 
         let result = match inner {
-            Timeout(fut) => {
-                let x = match ready!(fut.as_mut().poll(cx)) {
-                    Ok(x) => x,
-                    Err(e) => Err(e.into()),
-                };
-                *done = true;
-                x
-            }
             Receiver(fut) => match ready!(Pin::new(fut).poll_next(cx)) {
                 Some(Ok(x)) => Ok(x),
                 Some(Err(e)) => Err(e),
@@ -93,12 +91,6 @@ impl Stream for DnsResponseStream {
         };
 
         Poll::Ready(Some(result))
-    }
-}
-
-impl From<TimeoutFuture> for DnsResponseStream {
-    fn from(f: TimeoutFuture) -> Self {
-        Self::new(DnsResponseStreamInner::Timeout(f))
     }
 }
 
@@ -124,13 +116,10 @@ where
 }
 
 enum DnsResponseStreamInner {
-    Timeout(TimeoutFuture),
     Receiver(mpsc::Receiver<Result<DnsResponse, NetError>>),
     Error(Option<NetError>),
     Boxed(BoxFuture<'static, Result<DnsResponse, NetError>>),
 }
-
-type TimeoutFuture = BoxFuture<'static, Result<Result<DnsResponse, NetError>, io::Error>>;
 
 /// Ignores the result of a send operation and logs and ignores errors
 fn ignore_send<M, T>(result: Result<M, mpsc::TrySendError<T>>) {
@@ -341,49 +330,6 @@ impl Stream for DnsResponseReceiver {
                 Self::Err(err) => return Poll::Ready(err.take().map(Err)),
             };
         }
-    }
-}
-
-/// Helper trait to convert a Stream of dns response into a Future
-pub trait FirstAnswer<T, E: From<ProtoError>>: Stream<Item = Result<T, E>> + Unpin + Sized {
-    /// Convert a Stream of dns response into a Future yielding the first answer,
-    /// discarding others if any.
-    fn first_answer(self) -> FirstAnswerFuture<Self> {
-        FirstAnswerFuture { stream: Some(self) }
-    }
-}
-
-impl<E, S, T> FirstAnswer<T, E> for S
-where
-    S: Stream<Item = Result<T, E>> + Unpin + Sized,
-    E: From<ProtoError>,
-{
-}
-
-/// See [FirstAnswer::first_answer]
-#[derive(Debug)]
-#[must_use = "futures do nothing unless you `.await` or poll them"]
-pub struct FirstAnswerFuture<S> {
-    stream: Option<S>,
-}
-
-impl<S: Stream<Item = Result<T, NetError>> + Unpin, T> Future for FirstAnswerFuture<S>
-where
-    S: Stream<Item = Result<T, NetError>> + Unpin + Sized,
-{
-    type Output = S::Item;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let s = self
-            .stream
-            .as_mut()
-            .expect("polling FirstAnswerFuture twice");
-        let item = match ready!(s.poll_next_unpin(cx)) {
-            Some(r) => r,
-            None => Err(NetError::Timeout),
-        };
-        self.stream.take();
-        Poll::Ready(item)
     }
 }
 
