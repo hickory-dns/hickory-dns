@@ -719,6 +719,25 @@ fn test_return_first_terminal_error_after_servfail() {
     }
 }
 
+#[test]
+fn test_spoofed_udp_mismatch_preserved_on_udp_only_pool() {
+    subscribe();
+
+    let query = Query::query(Name::from_str("www.example.").unwrap(), RecordType::A);
+    let server = mock_nameserver(
+        vec![Err(NetError::QueryCaseMismatch)],
+        ProtocolConfig::Udp,
+        ResolverOpts::default(),
+    );
+    let pool = mock_nameserver_pool(vec![server], None, ResolverOpts::default());
+    let err = block_on(pool.send(build_request(query)).first_answer())
+        .expect_err("UDP-only pool should fail after spoofed response disables UDP");
+    assert!(
+        matches!(err, NetError::QueryCaseMismatch),
+        "expected QueryCaseMismatch, got {err:?}"
+    );
+}
+
 // === Concurrent requests ===
 
 #[derive(Clone)]
