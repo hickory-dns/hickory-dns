@@ -1,7 +1,7 @@
 use std::net::Ipv4Addr;
 
 use dns_test::client::{Client, DigOutput, DigSettings, DigStatus};
-use dns_test::name_server::NameServer;
+use dns_test::name_server::{NameServer, Running};
 use dns_test::record::{A, Record, RecordType};
 use dns_test::zone_file::{Nsec, SignSettings};
 use dns_test::{Error, FQDN, Network, Resolver, TrustAnchor};
@@ -15,19 +15,77 @@ mod deprecated_algorithm;
 // the security status of the whole zone is "Insecure", not "Bogus"
 #[test]
 fn unsigned_zone_nsec3() -> Result<(), Error> {
-    unsigned_zone_fixture(Nsec::_3 {
+    let (_nameservers, resolver, client) = unsigned_zone_fixture(Nsec::_3 {
         iterations: 1,
         opt_out: false,
         salt: None,
-    })
+    })?;
+
+    let settings = *DigSettings::default().recurse();
+    let query_name = FQDN::TEST_TLD.push_label("unsigned").push_label("example");
+    let output = client.dig(settings, resolver.ipv4_addr(), RecordType::A, &query_name)?;
+
+    assert_eq!(output.status, DigStatus::NOERROR);
+    assert!(!output.flags.authenticated_data);
+
+    Ok(())
 }
 
 #[test]
 fn unsigned_zone_nsec() -> Result<(), Error> {
-    unsigned_zone_fixture(Nsec::_1)
+    let (_nameservers, resolver, client) = unsigned_zone_fixture(Nsec::_1)?;
+
+    let settings = *DigSettings::default().recurse();
+    let query_name = FQDN::TEST_TLD.push_label("unsigned").push_label("example");
+    let output = client.dig(settings, resolver.ipv4_addr(), RecordType::A, &query_name)?;
+
+    assert_eq!(output.status, DigStatus::NOERROR);
+    assert!(!output.flags.authenticated_data);
+
+    Ok(())
 }
 
-fn unsigned_zone_fixture(nsec: Nsec) -> Result<(), Error> {
+#[test]
+fn nxdomain_unsigned_zone_nsec3() -> Result<(), Error> {
+    let (_nameservers, resolver, client) = unsigned_zone_fixture(Nsec::_3 {
+        iterations: 1,
+        opt_out: false,
+        salt: None,
+    })?;
+
+    let settings = *DigSettings::default().recurse();
+    let query_name = FQDN::TEST_TLD
+        .push_label("unsigned")
+        .push_label("example")
+        .push_label("nxdomain");
+    let output = client.dig(settings, resolver.ipv4_addr(), RecordType::A, &query_name)?;
+
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
+    assert!(!output.flags.authenticated_data);
+
+    Ok(())
+}
+
+#[test]
+fn nxdomain_unsigned_zone_nsec() -> Result<(), Error> {
+    let (_nameservers, resolver, client) = unsigned_zone_fixture(Nsec::_1)?;
+
+    let settings = *DigSettings::default().recurse();
+    let query_name = FQDN::TEST_TLD
+        .push_label("unsigned")
+        .push_label("example")
+        .push_label("nxdomain");
+    let output = client.dig(settings, resolver.ipv4_addr(), RecordType::A, &query_name)?;
+
+    assert_eq!(output.status, DigStatus::NXDOMAIN);
+    assert!(!output.flags.authenticated_data);
+
+    Ok(())
+}
+
+fn unsigned_zone_fixture(
+    nsec: Nsec,
+) -> Result<([NameServer<Running>; 4], Resolver, Client), Error> {
     let expected_ipv4_addr = Ipv4Addr::new(1, 2, 3, 4);
     let unsigned_zone = FQDN::TEST_TLD.push_label("unsigned");
     let needle_fqdn = unsigned_zone.push_label("example");
@@ -61,7 +119,7 @@ fn unsigned_zone_fixture(nsec: Nsec) -> Result<(), Error> {
     trust_anchor.add(root_ns.zone_signing_key().clone());
 
     let root_hint = root_ns.root_hint();
-    let _nameservers = [
+    let nameservers = [
         root_ns.start()?,
         tld_ns.start()?,
         sibling_ns.start()?,
@@ -82,15 +140,7 @@ fn unsigned_zone_fixture(nsec: Nsec) -> Result<(), Error> {
         assert!(output.flags.authenticated_data);
     }
 
-    let settings = *DigSettings::default().recurse();
-    let output = client.dig(settings, resolver.ipv4_addr(), RecordType::A, &needle_fqdn)?;
-
-    dbg!(&output);
-
-    assert_eq!(output.status, DigStatus::NOERROR);
-    assert!(!output.flags.authenticated_data);
-
-    Ok(())
+    Ok((nameservers, resolver, client))
 }
 
 #[test]
