@@ -422,7 +422,6 @@ impl<P: ConnectionProvider> PoolState<P> {
                     NetError::QueryCaseMismatch => {
                         servers.push_front(server);
                         policy.disable_udp = true;
-                        continue;
                     }
                     // If the server is busy, try it again later if necessary.
                     NetError::Busy => busy.push(server),
