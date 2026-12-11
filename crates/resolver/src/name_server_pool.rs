@@ -6,6 +6,7 @@
 // copied, modified, or distributed except according to those terms.
 
 use std::collections::{HashMap, VecDeque};
+use std::io;
 use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::AtomicU8;
@@ -438,47 +439,40 @@ impl<P: ConnectionProvider> PoolState<P> {
                 }
 
                 err = Some(match err {
-                    Some(previous) => most_specific(previous, e),
-                    None => e,
-                })
+                    Some(previous) if ErrorRank::from(&previous) >= ErrorRank::from(&e) => previous,
+                    _ => e,
+                });
             }
         }
     }
 }
 
-/// Compare two errors to see if one contains a server response.
-fn most_specific(previous: NetError, current: NetError) -> NetError {
-    match (&previous, &current) {
-        (NetError::NoConnections, NetError::ConnectionClosed) => return current,
-        (NetError::ConnectionClosed, NetError::NoConnections) => return previous,
-        _ => (),
-    }
+/// Specificity ranking for errors returned by [`PoolState::try_send()`], ordered from
+/// least to most specific.
+#[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum ErrorRank {
+    NoConnections,
+    Busy,
+    Other,
+    Timeout,
+    Transport,
+    ResponseCode,
+    NoRecordsFound,
+}
 
-    match (&previous, &current) {
-        (
-            NetError::Dns(DnsError::NoRecordsFound { .. }),
-            NetError::Dns(DnsError::NoRecordsFound { .. }),
-        ) => return previous,
-        (NetError::Dns(DnsError::NoRecordsFound { .. }), _) => return previous,
-        (_, NetError::Dns(DnsError::NoRecordsFound { .. })) => return current,
-        _ => (),
+impl From<&NetError> for ErrorRank {
+    fn from(err: &NetError) -> Self {
+        match err {
+            NetError::NoConnections => Self::NoConnections,
+            NetError::Busy => Self::Busy,
+            NetError::Timeout => Self::Timeout,
+            NetError::Io(io) if io.kind() == io::ErrorKind::TimedOut => Self::Timeout,
+            err if err.is_transport_error() => Self::Transport,
+            NetError::Dns(DnsError::ResponseCode(_)) => Self::ResponseCode,
+            NetError::Dns(DnsError::NoRecordsFound(_)) => Self::NoRecordsFound,
+            _ => Self::Other,
+        }
     }
-
-    match (&previous, &current) {
-        (NetError::Io { .. }, NetError::Io { .. }) => return previous,
-        (NetError::Io { .. }, _) => return current,
-        (_, NetError::Io { .. }) => return previous,
-        _ => (),
-    }
-
-    match (&previous, &current) {
-        (NetError::Timeout, NetError::Timeout) => return previous,
-        (NetError::Timeout, _) => return previous,
-        (_, NetError::Timeout) => return current,
-        _ => (),
-    }
-
-    previous
 }
 
 /// Sorts servers by their decayed SRTT for query-statistics-based ordering.
@@ -1076,7 +1070,6 @@ impl Future for SharedLookup {
 mod tests {
     use std::collections::HashSet;
     use std::future::Future;
-    use std::io;
     use std::net::{IpAddr, SocketAddr};
     use std::pin::Pin;
     use std::str::FromStr;
@@ -1805,13 +1798,11 @@ mod tests {
 
     #[test]
     fn connection_closed_is_more_specific_than_no_connections() {
-        for error in [
-            most_specific(NetError::NoConnections, NetError::ConnectionClosed),
-            most_specific(NetError::ConnectionClosed, NetError::NoConnections),
-        ] {
-            assert!(matches!(&error, NetError::ConnectionClosed));
-            assert!(error.is_connection_closed());
-        }
+        assert!(
+            ErrorRank::from(&NetError::ConnectionClosed)
+                > ErrorRank::from(&NetError::NoConnections)
+        );
+        assert!(NetError::ConnectionClosed.is_connection_closed());
     }
 
     #[derive(Clone)]
