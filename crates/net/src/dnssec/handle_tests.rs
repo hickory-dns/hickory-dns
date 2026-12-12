@@ -249,6 +249,41 @@ async fn insecure_delegation_without_apex_ns() {
     assert_eq!(response.answers[0].proof, Proof::Insecure);
 }
 
+/// Failed DS queries below an insecure delegation must not prevent the zone from being
+/// recognized as insecure.
+///
+/// Regression test for <https://github.com/hickory-dns/hickory-dns/issues/4063>.
+#[tokio::test]
+async fn insecure_delegation_with_failed_ds_queries() {
+    subscribe();
+
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let www = Name::from_ascii("www.child.example.com.").unwrap();
+    fixture.fail(&www, RecordType::DS);
+    fixture.fail(&child, RecordType::DS);
+    let (handle, _) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Insecure);
+}
+
+/// Failed DS queries below a secure delegation must not be treated as an insecure delegation.
+#[tokio::test]
+async fn bogus_delegation_with_failed_ds_queries() {
+    subscribe();
+
+    let mut fixture = MockHandleBuilder::new(Parent::Secure);
+    let child = Name::from_ascii("child.example.com.").unwrap();
+    let www = Name::from_ascii("www.child.example.com.").unwrap();
+    fixture.fail(&www, RecordType::DS);
+    fixture.fail(&child, RecordType::DS);
+    let (handle, _) = fixture.build();
+
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Bogus);
+}
+
 async fn lookup_child_a(handle: &DnssecDnsHandle<MockHandle>) -> Result<DnsResponse, NetError> {
     let name = Name::from_ascii("www.child.example.com.").unwrap();
     handle
@@ -380,6 +415,13 @@ impl MockHandleBuilder {
         message.metadata.response_code = ResponseCode::NoError;
         message.add_answers(answers);
         message.add_authorities(authorities);
+        self.responses
+            .insert((LowerName::from(name), record_type), message);
+    }
+
+    fn fail(&mut self, name: &Name, record_type: RecordType) {
+        let mut message = Message::query();
+        message.metadata.response_code = ResponseCode::ServFail;
         self.responses
             .insert((LowerName::from(name), record_type), message);
     }
@@ -522,7 +564,14 @@ impl DnsHandle for MockHandle {
         let mut message = message.clone();
         message.metadata.id = request.metadata.id;
         message.add_query(query);
-        future::ok(DnsResponse::from_message(message.into_response()).unwrap())
+        let recursion_desired = request.options().recursion_desired;
+        future::ready(
+            DnsResponse::from_message(message.into_response())
+                .map_err(NetError::from)
+                .and_then(|response| {
+                    DnsError::from_response(response, recursion_desired).map_err(NetError::from)
+                }),
+        )
     }
 }
 
