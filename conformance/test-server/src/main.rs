@@ -7,10 +7,10 @@ use anyhow::Context;
 use anyhow::Result;
 use async_trait::async_trait;
 use clap::{Parser, Subcommand, ValueEnum};
-use futures::{StreamExt, future};
-use hickory_net::{DnsStreamHandle, runtime::iocompat::AsyncIoTokioAsStd, tcp::TcpStream};
+use futures::{SinkExt, StreamExt, future};
+use hickory_net::{runtime::iocompat::AsyncIoTokioAsStd, tcp::TcpStream};
 use hickory_proto::{
-    op::{Message, SerialMessage},
+    op::Message,
     rr::{Name, RecordType},
     serialize::binary::{BinEncodable, BinEncoder},
 };
@@ -267,16 +267,15 @@ impl TcpServer {
         loop {
             let (stream, peer) = self.tcp.accept().await?;
             tokio::spawn(async move {
-                let (mut stream, mut sender) =
-                    TcpStream::from_stream(AsyncIoTokioAsStd(stream), peer);
+                let mut stream = TcpStream::new(AsyncIoTokioAsStd(stream), peer);
 
                 while let Some(Ok(msg)) = stream.next().await {
                     println!(
                         "client request from tcp/{peer}: {:?}",
-                        Message::from_vec(msg.bytes())
+                        Message::from_vec(&msg)
                     );
 
-                    let resp = match handler.handle(msg.bytes(), Transport::Tcp).await {
+                    let resp = match handler.handle(&msg, Transport::Tcp).await {
                         Ok(Some(resp)) => resp,
                         Ok(None) => {
                             println!("no response returned from handler for request from {peer}");
@@ -295,7 +294,7 @@ impl TcpServer {
                         Message::from_vec(&resp)
                     );
 
-                    if let Err(e) = sender.send(SerialMessage::new(resp.to_vec(), peer)) {
+                    if let Err(e) = stream.send(resp.into()).await {
                         println!("error sending response to {peer}: {e:?}");
                     }
                 }
