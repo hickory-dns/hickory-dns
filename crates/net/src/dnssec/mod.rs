@@ -788,6 +788,35 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         zone: Name,
         options: DnsRequestOptions,
     ) -> Result<Vec<Record<DS>>, ProofError> {
+        let err = match self.lookup_ds_records(zone.clone(), options).await {
+            Err(err) if matches!(err.kind(), ProofErrorKind::DsRecordShouldExist { .. }) => err,
+            result => return result,
+        };
+
+        // The response does not contain any records that could carry an insecure proof (some
+        // servers return an empty authority section for DS queries in insecure zones). Check
+        // whether the parent zone is insecure directly instead.
+        match Box::pin(self.find_ds_records(zone.base_name(), options)).await {
+            Err(parent) if parent.proof == Proof::Insecure => {
+                debug!(
+                    %zone,
+                    "marking zone as insecure based on insecure parent zone lookup",
+                );
+                Err(ProofError::new(
+                    Proof::Insecure,
+                    ProofErrorKind::DsResponseInsecure { name: zone },
+                ))
+            }
+            Ok(()) | Err(_) => Err(err),
+        }
+    }
+
+    /// Retrieves DS records for the given zone, without checking ancestors of the zone.
+    async fn lookup_ds_records(
+        &self,
+        zone: Name,
+        options: DnsRequestOptions,
+    ) -> Result<Vec<Record<DS>>, ProofError> {
         let query = Query::new(zone.clone(), RecordType::DS);
         let response = match Box::pin(self.lookup(query, options)).await {
             Ok(response) => response,
@@ -936,24 +965,6 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
                 Proof::Insecure,
                 ProofErrorKind::DsResponseInsecure { name: zone },
             ));
-        }
-
-        // Case 5: The response does not contain any records that could carry an
-        // insecure proof (some servers return an empty authority section for DS
-        // queries in insecure zones). Check whether the parent zone is insecure
-        // directly instead.
-        match Box::pin(self.find_ds_records(zone.base_name(), options)).await {
-            Err(err) if err.proof == Proof::Insecure => {
-                debug!(
-                    %zone,
-                    "marking zone as insecure based on insecure parent zone lookup",
-                );
-                return Err(ProofError::new(
-                    Proof::Insecure,
-                    ProofErrorKind::DsResponseInsecure { name: zone },
-                ));
-            }
-            Ok(()) | Err(_) => {}
         }
 
         debug!(
