@@ -359,6 +359,64 @@ impl RuntimeProvider for MockProvider {
     }
 }
 
+/// Delays every bind so requests stay in flight after they are first polled.
+///
+/// For example, this ensures all servers in a parallel batch are polled, and therefore
+/// recorded by the inner mock, before any one can win the race.
+#[derive(Clone)]
+pub struct DelayedBindProvider {
+    inner: MockProvider,
+    delay: Duration,
+}
+
+impl DelayedBindProvider {
+    pub fn new(inner: MockProvider, delay: Duration) -> Self {
+        Self { inner, delay }
+    }
+
+    pub fn new_connection_calls(&self) -> Vec<(IpAddr, Protocol)> {
+        self.inner.new_connection_calls()
+    }
+}
+
+impl RuntimeProvider for DelayedBindProvider {
+    type Handle = TokioHandle;
+    type Timer = TokioTime;
+    type Udp = MockUdpSocket;
+    type Tcp = MockTcpStream;
+
+    fn create_handle(&self) -> Self::Handle {
+        self.inner.create_handle()
+    }
+
+    fn connect_tcp(
+        &self,
+        server_addr: SocketAddr,
+        bind_addr: Option<SocketAddr>,
+        timeout: Option<Duration>,
+    ) -> Pin<Box<dyn Future<Output = Result<Self::Tcp, io::Error>> + Send>> {
+        let inner = self.inner.connect_tcp(server_addr, bind_addr, timeout);
+        let delay = self.delay;
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            inner.await
+        })
+    }
+
+    fn connect_udp(
+        &self,
+        local_addr: SocketAddr,
+        server_addr: SocketAddr,
+    ) -> Pin<Box<dyn Future<Output = Result<Self::Udp, io::Error>> + Send>> {
+        let inner = self.inner.connect_udp(local_addr, server_addr);
+        let delay = self.delay;
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            inner.await
+        })
+    }
+}
+
 pub struct MockUdpSocket {
     server_addr: SocketAddr,
     inner: Mutex<MockUdpSocketInner>,
