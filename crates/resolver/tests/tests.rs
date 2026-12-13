@@ -4,12 +4,13 @@ use std::{
         Arc,
         atomic::{AtomicU8, Ordering},
     },
-    thread::sleep,
     time::Duration,
 };
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
-use test_support::{MockNetworkHandler, MockProvider, MockResponse, subscribe};
+use test_support::{
+    DelayedBindProvider, MockNetworkHandler, MockProvider, MockResponse, subscribe,
+};
 
 use hickory_net::xfer::{DnsHandle, Protocol};
 use hickory_proto::{
@@ -37,14 +38,13 @@ async fn test_shared_lookup() -> Result<(), ProtoError> {
     let mutator = Box::new(
         move |_destination: IpAddr, _protocol: Protocol, _msg: &mut Message| {
             counter_copy.fetch_add(1, Ordering::Relaxed);
-            // Ensure the first query is still active when the second is polled
-            sleep(Duration::from_millis(250));
         },
     );
 
     let handler = MockNetworkHandler::new(responses).with_mutation(mutator);
 
-    let provider = MockProvider::new(handler);
+    // Ensure the first query is still active when the second is polled
+    let provider = DelayedBindProvider::new(MockProvider::new(handler), Duration::from_millis(10));
     let mut opts = ResolverOpts::default();
     opts.case_randomization = true;
     let name_server = Arc::new(NameServer::new(

@@ -1145,8 +1145,8 @@ mod tests {
 
     use futures_util::future;
     use test_support::{
-        DelayedBindProvider, MockNetworkHandler, MockProvider, MockResponse, MockTcpStream,
-        MockUdpSocket, subscribe,
+        DelayedBindProvider, HandleSender, MockNetworkHandler, MockProvider, MockResponse,
+        MockTcpStream, MockUdpSocket, subscribe,
     };
     use tokio::runtime::Runtime;
 
@@ -1156,7 +1156,7 @@ mod tests {
     };
     use crate::connection_provider::ConnectionProvider;
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
-    use crate::net::xfer::{DnsHandle, RetryDnsHandle};
+    use crate::net::xfer::{DnsHandle, DnsRequestSender, RetryDnsHandle};
     use crate::proto::op::{DnsRequestOptions, Message, Query};
     use crate::proto::rr::{DNSClass, Name, RecordType};
 
@@ -1824,8 +1824,7 @@ mod tests {
     }
 
     impl ConnectionProvider for ConnectionClosedProvider {
-        type Conn = <MockProvider as ConnectionProvider>::Conn;
-        type FutureConn = Pin<Box<dyn Future<Output = Result<Self::Conn, NetError>> + Send>>;
+        type FutureConn = <MockProvider as ConnectionProvider>::FutureConn;
         type RuntimeProvider = MockProvider;
 
         fn new_connection(
@@ -2733,7 +2732,9 @@ mod tests {
         let handler = MockNetworkHandler::new(vec![
             MockResponse::new(server_v4, &query_name, RecordType::A).a(&query_name, server_v4),
         ]);
-        let provider = MockProvider::new(handler);
+        // Delay the bind so lookups remain in flight after their first poll.
+        let provider =
+            DelayedBindProvider::new(MockProvider::new(handler), Duration::from_millis(10));
 
         let opts = ResolverOpts {
             num_concurrent_reqs: 1,
@@ -2856,8 +2857,7 @@ mod tests {
     }
 
     impl ConnectionProvider for BusyProvider {
-        type Conn = BusyConnection;
-        type FutureConn = future::Ready<Result<Self::Conn, NetError>>;
+        type FutureConn = future::Ready<Result<Arc<dyn DnsRequestSender>, NetError>>;
         type RuntimeProvider = MockProvider;
 
         fn new_connection(
@@ -2866,10 +2866,12 @@ mod tests {
             _config: &ConnectionConfig,
             _cx: &PoolContext,
         ) -> Result<Self::FutureConn, NetError> {
-            Ok(future::ready(Ok(BusyConnection {
-                busy_sends: self.busy_sends,
-                sends: self.sends.clone(),
-            })))
+            Ok(future::ready(Ok(Arc::new(HandleSender::new(
+                BusyConnection {
+                    busy_sends: self.busy_sends,
+                    sends: self.sends.clone(),
+                },
+            )))))
         }
 
         fn runtime_provider(&self) -> &Self::RuntimeProvider {

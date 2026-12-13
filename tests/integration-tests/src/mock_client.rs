@@ -19,7 +19,7 @@ use futures::{
 
 use hickory_net::NetError;
 use hickory_net::runtime::{DnsTcpStream, DnsUdpSocket, RuntimeProvider, TokioHandle, TokioTime};
-use hickory_net::xfer::DnsHandle;
+use hickory_net::xfer::{DnsHandle, DnsRequestSender, DnsResponseStream};
 use hickory_proto::ProtoError;
 use hickory_proto::op::{DnsRequest, DnsResponse, Message, Query};
 use hickory_proto::rr::rdata::{CNAME, NS, SOA};
@@ -128,8 +128,8 @@ pub struct MockConnProvider<O: OnSend + Unpin> {
 }
 
 impl<O: OnSend + Unpin> ConnectionProvider for MockConnProvider<O> {
-    type Conn = MockClientHandle<O>;
-    type FutureConn = Pin<Box<dyn Send + Future<Output = Result<Self::Conn, NetError>>>>;
+    type FutureConn =
+        Pin<Box<dyn Send + Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>>>>;
     type RuntimeProvider = MockRuntimeProvider;
 
     fn new_connection(
@@ -139,10 +139,10 @@ impl<O: OnSend + Unpin> ConnectionProvider for MockConnProvider<O> {
         _cx: &PoolContext,
     ) -> Result<Self::FutureConn, NetError> {
         println!("MockConnProvider::new_connection");
-        Ok(Box::pin(future::ok(MockClientHandle::mock_on_send(
-            vec![],
-            self.on_send.clone(),
-        ))))
+        Ok(Box::pin(future::ok(
+            Arc::new(MockClientHandle::mock_on_send(vec![], self.on_send.clone()))
+                as Arc<dyn DnsRequestSender>,
+        )))
     }
 
     fn runtime_provider(&self) -> &Self::RuntimeProvider {
@@ -185,10 +185,8 @@ impl<O: OnSend> MockClientHandle<O> {
     }
 }
 
-impl<O: OnSend + Unpin> DnsHandle for MockClientHandle<O> {
-    type Runtime = MockRuntimeProvider;
-
-    fn send(&self, _: DnsRequest) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
+impl<O: OnSend> MockClientHandle<O> {
+    fn next_response(&self) -> BoxFuture<'static, Result<DnsResponse, NetError>> {
         let mut messages = self.messages.lock().expect("failed to lock at messages");
         println!("MockClientHandle::send message count: {}", messages.len());
 
@@ -197,6 +195,20 @@ impl<O: OnSend + Unpin> DnsHandle for MockClientHandle<O> {
                 .pop()
                 .unwrap_or_else(|| Err(NetError::from("Messages exhausted in MockClientHandle"))),
         )
+    }
+}
+
+impl<O: OnSend + Unpin> DnsHandle for MockClientHandle<O> {
+    type Runtime = MockRuntimeProvider;
+
+    fn send(&self, _: DnsRequest) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
+        self.next_response()
+    }
+}
+
+impl<O: OnSend> DnsRequestSender for MockClientHandle<O> {
+    fn send(&self, _: DnsRequest) -> DnsResponseStream {
+        Box::pin(self.next_response()).into()
     }
 }
 
