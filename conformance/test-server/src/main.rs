@@ -380,6 +380,7 @@ mod test {
     use std::{
         net::{Ipv4Addr, Ipv6Addr, SocketAddr},
         str::FromStr,
+        sync::Arc,
     };
 
     use anyhow::Result;
@@ -467,9 +468,7 @@ mod test {
                 let udp_peer = udp.addr()?;
                 let _handle = tokio::spawn(udp.run(HandlerArg::Base.into_handler()));
                 let conn = UdpClientStream::builder(udp_peer, TokioRuntimeProvider::new()).build();
-                let (client, bg) = Client::from_sender(conn);
-                let _handle = tokio::spawn(bg);
-                client
+                Client::from_sender(Arc::new(conn))
             }
         };
 

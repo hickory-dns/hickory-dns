@@ -40,7 +40,7 @@ use hickory_server::{
     zone_handler::{AxfrPolicy, Catalog},
 };
 use test_support::subscribe;
-use tokio::{net::UdpSocket, spawn};
+use tokio::net::UdpSocket;
 
 #[tokio::test]
 async fn query_validate_true_signed_zone_with_soa() {
@@ -246,8 +246,7 @@ async fn setup_client_forwarder(
 
     // Client setup
     let stream = UdpClientStream::builder(local_addr, TokioRuntimeProvider::new()).build();
-    let (client, bg) = Client::from_sender(stream);
-    spawn(bg);
+    let client = Client::from_sender(Arc::new(stream));
 
     (client, server)
 }

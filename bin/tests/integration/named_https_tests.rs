@@ -58,8 +58,7 @@ async fn test_example_https_toml_startup() {
         .build(addr, Arc::from("ns.example.com"), Arc::from("/dns-query"))
         .await
         .unwrap();
-    let (mut client, bg) = Client::<TokioRuntimeProvider>::from_sender(sender);
-    tokio::spawn(bg);
+    let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(sender));
 
     // ipv4 should succeed
     query_a(&mut client).await;

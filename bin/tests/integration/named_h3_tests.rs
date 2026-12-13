@@ -40,18 +40,16 @@ async fn test_example_h3_toml_startup() {
         .with_root_certificates(root_store)
         .with_no_client_auth();
 
-    let (mut client, bg) = Client::<TokioRuntimeProvider>::from_sender(
-        H3ClientStream::builder()
-            .crypto_config(client_config)
-            .build(
-                addr,
-                Arc::from("ns.example.com"),
-                Arc::from(DEFAULT_QUERY_PATH),
-            )
-            .await
-            .expect("client failed to connect"),
-    );
-    tokio::spawn(bg);
+    let stream = H3ClientStream::builder()
+        .crypto_config(client_config)
+        .build(
+            addr,
+            Arc::from("ns.example.com"),
+            Arc::from(DEFAULT_QUERY_PATH),
+        )
+        .await
+        .expect("client failed to connect");
+    let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(stream));
 
     // ipv4 should succeed
     query_a(&mut client).await;

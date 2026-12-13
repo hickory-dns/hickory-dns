@@ -35,8 +35,7 @@ async fn readme_example() {
 
     let address = SocketAddr::from(([8, 8, 8, 8], 53));
     let conn = UdpClientStream::builder(address, TokioRuntimeProvider::default()).build();
-    let (mut client, bg) = Client::<TokioRuntimeProvider>::from_sender(conn);
-    tokio::spawn(bg);
+    let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(conn));
 
     // Specify the name, note the final '.' which specifies it's an FQDN
     let name = Name::from_str("www.example.com.").unwrap();

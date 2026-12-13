@@ -1011,9 +1011,8 @@ async fn do_request(
 
     // Client setup
     let stream = UdpClientStream::builder(local_addr, TokioRuntimeProvider::new()).build();
-    let (client, bg) = Client::from_sender(stream);
+    let client = Client::from_sender(Arc::new(stream));
     let mut client = DnssecClient::from_client(client, zones.trust_anchors.clone());
-    tokio::spawn(bg);
 
     client
         .query(query_name.clone(), DNSClass::IN, query_type)

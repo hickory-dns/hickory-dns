@@ -507,8 +507,7 @@ async fn setup() -> (Client<TokioRuntimeProvider>, Server<Catalog>) {
 
     // Client setup
     let stream = UdpClientStream::builder(local_addr, TokioRuntimeProvider::new()).build();
-    let (client, bg) = Client::from_sender(stream);
-    tokio::spawn(bg);
+    let client = Client::from_sender(Arc::new(stream));
 
     (client, server)
 }
@@ -585,8 +584,7 @@ async fn setup_wildcard_ns() -> (Client<TokioRuntimeProvider>, Server<Catalog>) 
     server.register(Udp::new(udp_socket));
 
     let stream = UdpClientStream::builder(local_addr, TokioRuntimeProvider::new()).build();
-    let (client, bg) = Client::from_sender(stream);
-    tokio::spawn(bg);
+    let client = Client::from_sender(Arc::new(stream));
 
     (client, server)
 }
@@ -663,8 +661,7 @@ async fn setup_empty_non_terminal_wildcard() -> (Client<TokioRuntimeProvider>, S
     server.register(Udp::new(udp_socket));
 
     let stream = UdpClientStream::builder(local_addr, TokioRuntimeProvider::new()).build();
-    let (client, bg) = Client::from_sender(stream);
-    tokio::spawn(bg);
+    let client = Client::from_sender(Arc::new(stream));
 
     (client, server)
 }

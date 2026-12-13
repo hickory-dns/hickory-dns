@@ -271,8 +271,7 @@ where
         .unwrap();
 
     let stream = UdpClientStream::builder(GOOGLE_V4, TokioRuntimeProvider::new()).build();
-    let (client, bg) = Client::from_sender(stream);
-    tokio::spawn(bg);
+    let client = Client::from_sender(Arc::new(stream));
 
     let client = MemoizeClientHandle::new(client);
     let secure_client = DnssecDnsHandle::new(client);
