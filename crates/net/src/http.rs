@@ -8,6 +8,7 @@
 //! HTTP protocol related components for DNS over HTTP/2 (DoH) and HTTP/3 (DoH3)
 
 use core::future::Future;
+use core::net::Ipv6Addr;
 use core::str::FromStr;
 use std::sync::Arc;
 
@@ -66,10 +67,14 @@ impl RequestContext {
 
         let mut parts = uri::Parts::default();
         parts.scheme = Some(uri::Scheme::HTTPS);
-        parts.authority = Some(
-            uri::Authority::from_str(&self.server_name)
-                .map_err(|e| NetError::from(format!("invalid authority: {e}")))?,
-        );
+        // An IPv6 address is bracketed in a URI (RFC 3986 section 3.2.2), but not in the name
+        // used to verify the certificate.
+        let authority = match Ipv6Addr::from_str(&self.server_name) {
+            Ok(ip) => uri::Authority::from_str(&format!("[{ip}]")),
+            Err(_) => uri::Authority::from_str(&self.server_name),
+        };
+        parts.authority =
+            Some(authority.map_err(|e| NetError::from(format!("invalid authority: {e}")))?);
         parts.path_and_query = Some(
             uri::PathAndQuery::from_str(&path_and_query)
                 .map_err(|e| NetError::from(format!("invalid DoH path: {e}")))?,
@@ -498,6 +503,26 @@ mod tests {
                 .verify(&request, "/dns-query", Some("ns.example.com"))
                 .is_ok()
         );
+    }
+
+    #[test]
+    #[cfg(feature = "__https")]
+    fn test_ip_address_server_name() {
+        for (server_name, authority) in
+            [("2001:db8::1", "[2001:db8::1]"), ("192.0.2.1", "192.0.2.1")]
+        {
+            let cx = RequestContext {
+                version: Version::Http2,
+                server_name: Arc::from(server_name),
+                query_path: Arc::from("/dns-query"),
+                set_headers: None,
+            };
+
+            let (request, _) = cx
+                .build(&Method::POST, &query_bytes())
+                .expect("error converting to http");
+            assert_eq!(request.uri().authority().unwrap().as_str(), authority);
+        }
     }
 
     #[test]
