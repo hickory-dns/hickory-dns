@@ -269,36 +269,14 @@ impl<P> BufDnsRequestStreamHandle<P> {
 // TODO: this future should return the origin message in the response on errors
 /// A OneshotDnsRequest creates a channel for a response to message
 pub struct OneshotDnsRequest {
-    dns_request: DnsRequest,
-    sender_for_response: oneshot::Sender<DnsResponseStream>,
+    pub(super) request: DnsRequest,
+    pub(super) sender: oneshot::Sender<DnsResponseStream>,
 }
 
 impl OneshotDnsRequest {
-    fn oneshot(dns_request: DnsRequest) -> (Self, oneshot::Receiver<DnsResponseStream>) {
-        let (sender_for_response, receiver) = oneshot::channel();
-
-        (
-            Self {
-                dns_request,
-                sender_for_response,
-            },
-            receiver,
-        )
-    }
-
-    fn into_parts(self) -> (DnsRequest, OneshotDnsResponse) {
-        (
-            self.dns_request,
-            OneshotDnsResponse(self.sender_for_response),
-        )
-    }
-}
-
-struct OneshotDnsResponse(oneshot::Sender<DnsResponseStream>);
-
-impl OneshotDnsResponse {
-    fn send_response(self, serial_response: DnsResponseStream) -> Result<(), DnsResponseStream> {
-        self.0.send(serial_response)
+    fn oneshot(request: DnsRequest) -> (Self, oneshot::Receiver<DnsResponseStream>) {
+        let (sender, receiver) = oneshot::channel();
+        (Self { request, sender }, receiver)
     }
 }
 
