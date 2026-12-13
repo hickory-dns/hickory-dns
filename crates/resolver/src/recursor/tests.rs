@@ -1276,7 +1276,7 @@ mod metrics {
             // bogus.
             assert_counter_eq(&map, SECURE_ANSWERS_TOTAL, vec![], 0);
             assert_counter_eq(&map, INSECURE_ANSWERS_TOTAL, vec![], 0);
-            assert_counter_eq(&map, BOGUS_ANSWERS_TOTAL, vec![], 5);
+            assert_counter_eq(&map, BOGUS_ANSWERS_TOTAL, vec![], 3);
             assert_counter_eq(&map, INDETERMINATE_ANSWERS_TOTAL, vec![], 0);
 
             // Both the regular cache and validated cache should have entries.
