@@ -114,7 +114,7 @@ async fn test_quic_stream() {
     let message = Message::from_vec(&bytes).unwrap();
 
     let response = client_stream
-        .send_message(message.clone().into())
+        .send(message.clone().into())
         .next()
         .await
         .expect("no response received")

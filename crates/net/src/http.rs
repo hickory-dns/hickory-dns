@@ -329,8 +329,10 @@ pub(crate) trait HttpSender: Clone + Send + 'static {
 
     /// Serialize `request` and send it to the DoH server `sender` is connected to
     ///
-    /// This is the shared implementation of [`crate::xfer::DnsRequestSender::send_message`] for every
+    /// This is the shared implementation of [`DnsRequestSender::send()`] for every
     /// HTTP client; `is_shutdown` is the caller's own shutdown flag.
+    ///
+    /// [`DnsRequestSender::send()`]: crate::xfer::DnsRequestSender::send
     fn send_request(&self, mut request: DnsRequest) -> DnsResponseStream {
         // per the RFC, a zero id allows for the HTTP packet to be cached better
         request.metadata.id = 0;

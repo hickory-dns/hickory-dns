@@ -85,7 +85,7 @@ impl HttpSender for HttpsClientStream {
 }
 
 impl DnsRequestSender for HttpsClientStream {
-    fn send_message(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }
@@ -296,7 +296,7 @@ mod tests {
         let mut https = connect.await.expect("https connect failed");
 
         let response = https
-            .send_message(request)
+            .send(request)
             .first_answer()
             .await
             .expect("send_message failed");
@@ -325,7 +325,7 @@ mod tests {
         let request = DnsRequest::new(request, DnsRequestOptions::default());
 
         let response = https
-            .send_message(request.clone())
+            .send(request.clone())
             .first_answer()
             .await
             .expect("send_message failed");
@@ -369,7 +369,7 @@ mod tests {
         let mut https = connect.await.expect("https connect failed");
 
         let response = https
-            .send_message(request)
+            .send(request)
             .first_answer()
             .await
             .expect("send_message failed");
@@ -398,7 +398,7 @@ mod tests {
         let request = DnsRequest::new(request, DnsRequestOptions::default());
 
         let response = https
-            .send_message(request.clone())
+            .send(request.clone())
             .first_answer()
             .await
             .expect("send_message failed");
@@ -441,7 +441,7 @@ mod tests {
         let mut https = connect.await.expect("https connect failed");
 
         let response = https
-            .send_message(request)
+            .send(request)
             .first_answer()
             .await
             .expect("send_message failed");
@@ -470,7 +470,7 @@ mod tests {
         let request = DnsRequest::new(request, DnsRequestOptions::default());
 
         let response = https
-            .send_message(request)
+            .send(request)
             .first_answer()
             .await
             .expect("send_message failed");

@@ -220,7 +220,7 @@ pub trait DnsRequestSender: Stream<Item = Result<(), NetError>> + Send + Unpin +
     /// # Return
     ///
     /// A stream which will resolve to SerialMessage responses
-    fn send_message(&mut self, request: DnsRequest) -> DnsResponseStream;
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream;
 
     /// Allows the upstream user to inform the underling stream that it should shutdown.
     ///

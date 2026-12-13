@@ -247,7 +247,7 @@ async fn udp_client_stream_test_inner(
 
     for i in 0..request_count {
         let mut response_stream =
-            stream.send_message(DnsRequest::new(query.clone(), DnsRequestOptions::default()));
+            stream.send(DnsRequest::new(query.clone(), DnsRequestOptions::default()));
         println!("client sending request {i}");
         let response = response_stream.first_answer().await;
         println!("client got response {i}");
