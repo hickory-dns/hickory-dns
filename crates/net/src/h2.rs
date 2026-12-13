@@ -9,14 +9,11 @@
 
 use core::future::{Future, poll_fn};
 use core::net::SocketAddr;
-use core::pin::Pin;
-use core::task::{Context, Poll};
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use futures_util::stream::Stream;
 use h2::client::SendRequest;
 use http::Request;
 use http::response::Parts;
@@ -30,10 +27,8 @@ use crate::error::NetError;
 use crate::http::{HttpSender, RequestContext, SetHeaders, Version, fetch_body};
 use crate::proto::op::DnsRequest;
 use crate::runtime::iocompat::AsyncIoStdAsTokio;
-use crate::runtime::{DnsTcpStream, RuntimeProvider, Spawn};
-use crate::xfer::{
-    CONNECT_TIMEOUT, DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseStream,
-};
+use crate::runtime::{DnsTcpStream, RuntimeProvider};
+use crate::xfer::{CONNECT_TIMEOUT, DnsRequestSender, DnsResponseStream};
 
 /// A DNS client connection for DNS-over-HTTPS
 #[derive(Clone)]
@@ -41,7 +36,6 @@ use crate::xfer::{
 pub struct HttpsClientStream {
     context: Arc<RequestContext>,
     h2: SendRequest<Bytes>,
-    is_shutdown: bool,
 }
 
 impl HttpsClientStream {
@@ -88,43 +82,7 @@ impl HttpSender for HttpsClientStream {
 
 impl DnsRequestSender for HttpsClientStream {
     fn send(&self, request: DnsRequest) -> DnsResponseStream {
-        if self.is_shutdown {
-            panic!("can not send messages after stream is shutdown")
-        }
         self.send_request(request)
-    }
-}
-
-impl DnsExchangeStream for HttpsClientStream {
-    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
-        DnsRequestSender::send(self, request)
-    }
-
-    fn shutdown(&mut self) {
-        self.is_shutdown = true;
-    }
-
-    fn is_shutdown(&self) -> bool {
-        self.is_shutdown
-    }
-}
-
-impl Stream for HttpsClientStream {
-    type Item = Result<(), NetError>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if self.is_shutdown {
-            return Poll::Ready(None);
-        }
-
-        // just checking if the connection is ok
-        match self.h2.poll_ready(cx) {
-            Poll::Ready(Ok(())) => Poll::Ready(Some(Ok(()))),
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(e)) => Poll::Ready(Some(Err(NetError::from(format!(
-                "h2 stream errored: {e}",
-            ))))),
-        }
     }
 }
 
@@ -155,20 +113,6 @@ impl<P: RuntimeProvider> HttpsClientStreamBuilder<P> {
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connect_timeout = timeout;
         self
-    }
-
-    /// Creates a new [`DnsExchange`] wrapping the [`HttpsClientStream`] from this builder
-    pub async fn exchange(
-        self,
-        name_server: SocketAddr,
-        server_name: Arc<str>,
-        query_path: Arc<str>,
-    ) -> Result<DnsExchange<P>, NetError> {
-        let mut handle = self.provider.create_handle();
-        let stream = self.build(name_server, server_name, query_path).await?;
-        let (exchange, bg) = DnsExchange::from_stream(stream);
-        handle.spawn_bg(bg);
-        Ok(exchange)
     }
 
     /// Creates a new HttpsStream to the specified name_server
@@ -253,11 +197,7 @@ pub fn connect(
             }
         });
 
-        Ok(HttpsClientStream {
-            h2,
-            context,
-            is_shutdown: false,
-        })
+        Ok(HttpsClientStream { h2, context })
     }
 }
 
