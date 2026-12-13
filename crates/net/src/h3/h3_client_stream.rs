@@ -93,7 +93,7 @@ impl HttpSender for H3ClientStream {
 }
 
 impl DnsRequestSender for H3ClientStream {
-    fn send_message(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }
@@ -377,7 +377,7 @@ mod tests {
             .expect("h3 connect failed");
 
         let response = h3
-            .send_message(request)
+            .send(request)
             .first_answer()
             .await
             .expect("send_message failed");
@@ -406,7 +406,7 @@ mod tests {
         let request = DnsRequest::new(request, DnsRequestOptions::default());
 
         let response = h3
-            .send_message(request.clone())
+            .send(request.clone())
             .first_answer()
             .await
             .expect("send_message failed");
@@ -449,7 +449,7 @@ mod tests {
             .expect("h3 connect failed");
 
         let response = h3
-            .send_message(request)
+            .send(request)
             .first_answer()
             .await
             .expect("send_message failed");
@@ -478,7 +478,7 @@ mod tests {
         let request = DnsRequest::new(request, DnsRequestOptions::default());
 
         let response = h3
-            .send_message(request.clone())
+            .send(request.clone())
             .first_answer()
             .await
             .expect("send_message failed");
@@ -524,7 +524,7 @@ mod tests {
             .expect("h3 connect failed");
 
         let response = h3
-            .send_message(request)
+            .send(request)
             .first_answer()
             .await
             .expect("send_message failed");
@@ -553,7 +553,7 @@ mod tests {
         let request = DnsRequest::new(request, DnsRequestOptions::default());
 
         let response = h3
-            .send_message(request)
+            .send(request)
             .first_answer()
             .await
             .expect("send_message failed");
@@ -600,7 +600,7 @@ mod tests {
 
             join_set.spawn(async move {
                 let start = std::time::Instant::now();
-                h3.send_message(request)
+                h3.send(request)
                     .first_answer()
                     .await
                     .expect("send_message failed");

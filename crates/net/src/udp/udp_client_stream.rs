@@ -72,7 +72,7 @@ impl<P> Display for UdpClientStream<P> {
 }
 
 impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
-    fn send_message(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }
@@ -732,7 +732,7 @@ mod tests {
             RecordType::NULL,
         ));
         let mut response_stream =
-            stream.send_message(DnsRequest::new(query_message, DnsRequestOptions::default()));
+            stream.send(DnsRequest::new(query_message, DnsRequestOptions::default()));
         let response = response_stream
             .first_answer()
             .await
@@ -797,7 +797,7 @@ mod tests {
             RecordType::NULL,
         ));
         let mut response_stream =
-            stream.send_message(DnsRequest::new(query_message, DnsRequestOptions::default()));
+            stream.send(DnsRequest::new(query_message, DnsRequestOptions::default()));
         let response = response_stream
             .first_answer()
             .await

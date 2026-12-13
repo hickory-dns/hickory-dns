@@ -163,7 +163,7 @@ impl DnsRequestSender for QuicClientStream {
     ///    that is in use.  When forwarding a DNS message from another transport
     ///    over DoQ, the Message ID MUST be set to 0.
     /// ```
-    fn send_message(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }

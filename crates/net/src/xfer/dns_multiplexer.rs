@@ -200,7 +200,7 @@ impl<S: DnsClientStream> DnsMultiplexer<S> {
 }
 
 impl<S: DnsClientStream> DnsRequestSender for DnsMultiplexer<S> {
-    fn send_message(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }
@@ -587,7 +587,7 @@ mod test {
         let (query, answer) = a_query_answer();
         let answers = answer.into_iter().cycle().take(ready).collect();
         let mut multiplexer = get_mocked_multiplexer(answers).await;
-        let _response = multiplexer.send_message(query);
+        let _response = multiplexer.send(query);
 
         let count = Arc::new(Count(AtomicUsize::new(0)));
         let waker = Waker::from(count.clone());
@@ -616,7 +616,7 @@ mod test {
         subscribe();
         let (query, answer) = a_query_answer();
         let mut multiplexer = get_mocked_multiplexer(answer).await;
-        let response = multiplexer.send_message(query);
+        let response = multiplexer.send(query);
         let response = tokio::select! {
             _ = multiplexer.next() => {
                 // polling multiplexer to make it run
@@ -632,7 +632,7 @@ mod test {
         subscribe();
         let (query, answer) = axfr_query_answer();
         let mut multiplexer = get_mocked_multiplexer(answer).await;
-        let response = multiplexer.send_message(query);
+        let response = multiplexer.send(query);
         let response = tokio::select! {
             _ = multiplexer.next() => {
                 // polling multiplexer to make it run
@@ -649,7 +649,7 @@ mod test {
         subscribe();
         let (query, answer) = axfr_query_answer_multi();
         let mut multiplexer = get_mocked_multiplexer(answer).await;
-        let response = multiplexer.send_message(query);
+        let response = multiplexer.send(query);
         let response = tokio::select! {
             _ = multiplexer.next() => {
                 // polling multiplexer to make it run
