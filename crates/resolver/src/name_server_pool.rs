@@ -1145,7 +1145,8 @@ mod tests {
 
     use futures_util::future;
     use test_support::{
-        MockNetworkHandler, MockProvider, MockResponse, MockTcpStream, MockUdpSocket, subscribe,
+        DelayedBindProvider, MockNetworkHandler, MockProvider, MockResponse, MockTcpStream,
+        MockUdpSocket, subscribe,
     };
     use tokio::runtime::Runtime;
 
@@ -1155,7 +1156,7 @@ mod tests {
     };
     use crate::connection_provider::ConnectionProvider;
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
-    use crate::net::xfer::{DnsHandle, Protocol, RetryDnsHandle};
+    use crate::net::xfer::{DnsHandle, RetryDnsHandle};
     use crate::proto::op::{DnsRequestOptions, Message, Query};
     use crate::proto::rr::{DNSClass, Name, RecordType};
 
@@ -1457,62 +1458,6 @@ mod tests {
             contacted.iter().any(|(ip, _)| ip.is_ipv6()),
             "the first batch should span both families, contacted {contacted:?}"
         );
-    }
-
-    /// Delays every bind so all servers in a parallel batch are polled, and
-    /// therefore recorded by the inner mock, before any one can win the race.
-    #[derive(Clone)]
-    struct DelayedBindProvider {
-        inner: MockProvider,
-        delay: Duration,
-    }
-
-    impl DelayedBindProvider {
-        fn new(inner: MockProvider, delay: Duration) -> Self {
-            Self { inner, delay }
-        }
-
-        fn new_connection_calls(&self) -> Vec<(IpAddr, Protocol)> {
-            self.inner.new_connection_calls()
-        }
-    }
-
-    impl RuntimeProvider for DelayedBindProvider {
-        type Handle = TokioHandle;
-        type Timer = TokioTime;
-        type Udp = MockUdpSocket;
-        type Tcp = MockTcpStream;
-
-        fn create_handle(&self) -> Self::Handle {
-            self.inner.create_handle()
-        }
-
-        fn connect_tcp(
-            &self,
-            server_addr: SocketAddr,
-            bind_addr: Option<SocketAddr>,
-            timeout: Option<Duration>,
-        ) -> Pin<Box<dyn Future<Output = Result<Self::Tcp, io::Error>> + Send>> {
-            let inner = self.inner.connect_tcp(server_addr, bind_addr, timeout);
-            let delay = self.delay;
-            Box::pin(async move {
-                tokio::time::sleep(delay).await;
-                inner.await
-            })
-        }
-
-        fn connect_udp(
-            &self,
-            local_addr: SocketAddr,
-            server_addr: SocketAddr,
-        ) -> Pin<Box<dyn Future<Output = Result<Self::Udp, io::Error>> + Send>> {
-            let inner = self.inner.connect_udp(local_addr, server_addr);
-            let delay = self.delay;
-            Box::pin(async move {
-                tokio::time::sleep(delay).await;
-                inner.await
-            })
-        }
     }
 
     #[ignore]
