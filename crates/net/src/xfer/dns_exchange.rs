@@ -22,13 +22,13 @@ use crate::runtime::RuntimeProvider;
 use crate::runtime::Time;
 use crate::xfer::dns_handle::DnsHandle;
 use crate::xfer::{
-    BufDnsRequestStreamHandle, DEFAULT_STREAM_BUFFER_SIZE, DnsRequestSender, DnsResponseStream,
-    OneshotDnsRequest,
+    BufDnsRequestStreamHandle, DEFAULT_STREAM_BUFFER_SIZE, DnsExchangeStream, DnsRequestSender,
+    DnsResponseStream, OneshotDnsRequest,
 };
 
 /// This is a generic Exchange implemented over multiplexed DNS connection providers.
 ///
-/// The underlying `DnsRequestSender` is expected to multiplex any I/O connections.
+/// The underlying [`DnsExchangeStream`] is expected to multiplex any I/O connections.
 /// DnsExchange assumes that the underlying stream is responsible for this.
 #[must_use = "futures do nothing unless polled"]
 pub struct DnsExchange<P> {
@@ -36,19 +36,13 @@ pub struct DnsExchange<P> {
 }
 
 impl<P: RuntimeProvider> DnsExchange<P> {
-    /// Wraps a [`DnsRequestSender`] in a buffered, cloneable [`DnsHandle`].
+    /// Wraps a [`DnsExchangeStream`] in a buffered, cloneable [`DnsHandle`].
     ///
     /// Returns a `DnsExchange` handle and a background future that must be spawned
     /// to drive I/O. The handle can be cloned and shared across tasks; requests are
     /// buffered in an internal channel and forwarded to the underlying stream by the
     /// background task.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - Any [`DnsRequestSender`] (e.g.,
-    ///   [`UdpClientStream`][crate::udp::UdpClientStream],
-    ///   [`TcpClientStream`][crate::tcp::TcpClientStream])
-    pub fn from_stream<S: DnsRequestSender>(
+    pub fn from_stream<S: DnsExchangeStream>(
         stream: S,
     ) -> (Self, DnsExchangeBackground<S, P::Timer>) {
         let (sender, outbound_messages) = mpsc::channel(DEFAULT_STREAM_BUFFER_SIZE);
@@ -101,6 +95,12 @@ impl<P: RuntimeProvider> DnsHandle for DnsExchange<P> {
     }
 }
 
+impl<P: RuntimeProvider> DnsRequestSender for DnsExchange<P> {
+    fn send(&self, request: DnsRequest) -> DnsResponseStream {
+        self.sender.send(request)
+    }
+}
+
 /// A Stream that will resolve to Responses after sending the request
 #[must_use = "futures do nothing unless polled"]
 pub struct DnsExchangeSend<P> {
@@ -133,7 +133,7 @@ impl<S, TE> DnsExchangeBackground<S, TE> {
     }
 }
 
-impl<S: DnsRequestSender, TE: Time> Future for DnsExchangeBackground<S, TE> {
+impl<S: DnsExchangeStream, TE: Time> Future for DnsExchangeBackground<S, TE> {
     type Output = ();
 
     #[allow(clippy::unused_unit)]

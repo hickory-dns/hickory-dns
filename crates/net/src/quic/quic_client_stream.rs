@@ -29,7 +29,7 @@ use crate::{
     runtime::{RuntimeProvider, Spawn},
     tls::client_config,
     udp::UdpSocket,
-    xfer::{CONNECT_TIMEOUT, DnsExchange, DnsRequestSender, DnsResponseStream},
+    xfer::{CONNECT_TIMEOUT, DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseStream},
 };
 
 use super::{QuicSocket, quic_config, quic_stream};
@@ -163,12 +163,18 @@ impl DnsRequestSender for QuicClientStream {
     ///    that is in use.  When forwarding a DNS message from another transport
     ///    over DoQ, the Message ID MUST be set to 0.
     /// ```
-    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }
 
         Box::pin(Self::inner_send(self.quic_connection.clone(), request)).into()
+    }
+}
+
+impl DnsExchangeStream for QuicClientStream {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
+        DnsRequestSender::send(self, request)
     }
 
     fn shutdown(&mut self) {

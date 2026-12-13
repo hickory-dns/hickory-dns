@@ -221,12 +221,14 @@ impl DnsStreamHandle for BufDnsStreamHandle {
     }
 }
 
-/// Types that implement this are capable of sending a serialized DNS message on a stream
-///
-/// The underlying Stream implementation should yield `Some(())` whenever it is ready to send a message,
-///   NotReady, if it is not ready to send a message, and `Err` or `None` in the case that the stream is
-///   done, and should be shutdown.
-pub trait DnsRequestSender: Stream<Item = Result<(), NetError>> + Send + Unpin + 'static {
+/// Types that can send DNS requests over an established connection
+pub trait DnsRequestSender: Send + Sync + 'static {
+    /// Send a message, and return a stream of responses
+    fn send(&self, request: DnsRequest) -> DnsResponseStream;
+}
+
+/// Types that send DNS requests over a connection driven by a background task
+pub trait DnsExchangeStream: Stream<Item = Result<(), NetError>> + Send + Unpin + 'static {
     /// Send a message, and return a stream of response
     ///
     /// # Return

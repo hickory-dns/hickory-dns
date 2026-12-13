@@ -34,7 +34,9 @@ use crate::quic::connect_quic;
 use crate::runtime::{RuntimeProvider, Spawn};
 use crate::tls::client_config;
 use crate::udp::UdpSocket;
-use crate::xfer::{CONNECT_TIMEOUT, DnsExchange, DnsRequestSender, DnsResponseStream};
+use crate::xfer::{
+    CONNECT_TIMEOUT, DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseStream,
+};
 
 /// A DNS client connection for DNS-over-HTTP/3
 #[derive(Clone)]
@@ -93,11 +95,17 @@ impl HttpSender for H3ClientStream {
 }
 
 impl DnsRequestSender for H3ClientStream {
-    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }
         self.send_request(request)
+    }
+}
+
+impl DnsExchangeStream for H3ClientStream {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
+        DnsRequestSender::send(self, request)
     }
 
     fn shutdown(&mut self) {
@@ -370,7 +378,7 @@ mod tests {
         let mut client_config = client_config().unwrap();
         client_config.key_log = Arc::new(KeyLogFile::new());
 
-        let mut h3 = H3ClientStream::builder()
+        let h3 = H3ClientStream::builder()
             .crypto_config(client_config)
             .build(google, Arc::from("dns.google"), Arc::from("/dns-query"))
             .await
@@ -438,7 +446,7 @@ mod tests {
         let mut client_config = client_config().unwrap();
         client_config.key_log = Arc::new(KeyLogFile::new());
 
-        let mut h3 = H3ClientStream::builder()
+        let h3 = H3ClientStream::builder()
             .crypto_config(client_config)
             .build(
                 google,
@@ -511,7 +519,7 @@ mod tests {
         let mut client_config = client_config().unwrap();
         client_config.key_log = Arc::new(KeyLogFile::new());
 
-        let mut h3 = H3ClientStream::builder()
+        let h3 = H3ClientStream::builder()
             .crypto_config(client_config)
             // Currently CF is using a broken GREASE implementation, see <https://github.com/hyperium/h3/issues/206>.
             .disable_grease(true)
@@ -595,7 +603,7 @@ mod tests {
         let mut join_set = JoinSet::new();
 
         for i in 0..50 {
-            let mut h3 = h3.clone();
+            let h3 = h3.clone();
             let request = request.clone();
 
             join_set.spawn(async move {

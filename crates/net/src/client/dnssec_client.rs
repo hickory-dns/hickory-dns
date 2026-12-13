@@ -14,7 +14,7 @@ use crate::error::NetError;
 use crate::proto::dnssec::TrustAnchors;
 use crate::proto::op::{DnsRequest, DnsResponse};
 use crate::runtime::{TokioRuntimeProvider, TokioTime};
-use crate::xfer::{DnsExchangeBackground, DnsHandle, DnsRequestSender};
+use crate::xfer::{DnsExchangeBackground, DnsExchangeStream, DnsHandle};
 
 /// A DNSSEC Client implemented over futures-rs.
 ///
@@ -29,7 +29,7 @@ impl DnssecClient {
     pub fn builder<F, S>(connect_future: F) -> AsyncSecureClientBuilder<F>
     where
         F: Future<Output = Result<S, NetError>> + 'static + Send + Unpin,
-        S: DnsRequestSender,
+        S: DnsExchangeStream,
     {
         AsyncSecureClientBuilder {
             connect_future,
@@ -42,7 +42,7 @@ impl DnssecClient {
         connect_future: F,
     ) -> Result<(Self, DnsExchangeBackground<S, TokioTime>), NetError>
     where
-        S: DnsRequestSender,
+        S: DnsExchangeStream,
         F: Future<Output = Result<S, NetError>> + 'static + Send + Unpin,
     {
         Self::builder(connect_future).build().await
@@ -87,7 +87,7 @@ pub struct AsyncSecureClientBuilder<F> {
 impl<F, S> AsyncSecureClientBuilder<F>
 where
     F: Future<Output = Result<S, NetError>> + 'static + Send + Unpin,
-    S: DnsRequestSender,
+    S: DnsExchangeStream,
 {
     /// This variant allows for the trust_anchor to be replaced
     ///
