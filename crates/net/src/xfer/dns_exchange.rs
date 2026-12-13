@@ -60,19 +60,6 @@ impl<P: RuntimeProvider> DnsExchange<P> {
             },
         )
     }
-
-    /// Send a request, yielding all responses received for it
-    ///
-    /// Most requests receive a single response, but zone transfers may span multiple messages.
-    pub(crate) fn send_stream(&self, request: DnsRequest) -> DnsExchangeSend<P> {
-        DnsExchangeSend {
-            result: self.sender.send(request),
-            // TODO: this shouldn't be necessary, currently the presence of Senders is what allows
-            // the background to track current users, it generally is dropped right after send,
-            // this makes sure that there is at least one active after send
-            _sender: self.sender.clone(),
-        }
-    }
 }
 
 impl<P: Clone> Clone for DnsExchange<P> {
@@ -98,22 +85,6 @@ impl<P: RuntimeProvider> DnsHandle for DnsExchange<P> {
 impl<P: RuntimeProvider> DnsRequestSender for DnsExchange<P> {
     fn send(&self, request: DnsRequest) -> DnsResponseStream {
         self.sender.send(request)
-    }
-}
-
-/// A Stream that will resolve to Responses after sending the request
-#[must_use = "futures do nothing unless polled"]
-pub struct DnsExchangeSend<P> {
-    result: DnsResponseStream,
-    _sender: BufDnsRequestStreamHandle<P>,
-}
-
-impl<P: Unpin> Stream for DnsExchangeSend<P> {
-    type Item = Result<DnsResponse, NetError>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        // as long as there is no result, poll the exchange
-        self.result.poll_next_unpin(cx)
     }
 }
 

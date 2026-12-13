@@ -261,16 +261,14 @@ async fn test_server_www_tls() {
 
 async fn lazy_udp_client(addr: SocketAddr) -> Client<TokioRuntimeProvider> {
     let conn = UdpClientStream::builder(addr, TokioRuntimeProvider::default()).build();
-    let (client, driver) = Client::from_sender(conn);
-    tokio::spawn(driver);
-    client
+    Client::from_sender(Arc::new(conn))
 }
 
 async fn lazy_tcp_client(addr: SocketAddr) -> Client<TokioRuntimeProvider> {
     let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::default());
     let stream = future.await.expect("failed to connect");
     let multiplexer = DnsMultiplexer::new(stream, sender);
-    let (client, driver) = Client::from_sender(multiplexer);
+    let (client, driver) = Client::from_stream(multiplexer);
     tokio::spawn(driver);
     client
 }
@@ -305,7 +303,7 @@ async fn lazy_tls_client(
 
     let stream = tls_client_stream.await.expect("failed to connect");
     let multiplexer = DnsMultiplexer::new(stream, handle);
-    let (client, driver) = Client::from_sender(multiplexer);
+    let (client, driver) = Client::from_stream(multiplexer);
     tokio::spawn(driver);
     client
 }

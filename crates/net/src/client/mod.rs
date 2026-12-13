@@ -18,10 +18,13 @@
 
 use core::{
     future::Future,
+    marker::PhantomData,
     pin::Pin,
     task::{Context, Poll},
     time::Duration,
 };
+
+use std::sync::Arc;
 
 use futures_util::{
     ready,
@@ -41,8 +44,8 @@ use crate::{
     },
     runtime::RuntimeProvider,
     xfer::{
-        BufDnsStreamHandle, DnsClientStream, DnsExchange, DnsExchangeBackground, DnsExchangeSend,
-        DnsExchangeStream, DnsHandle, DnsMultiplexer,
+        BufDnsStreamHandle, DnsClientStream, DnsExchange, DnsExchangeBackground, DnsExchangeStream,
+        DnsHandle, DnsMultiplexer, DnsRequestSender, DnsResponseStream,
     },
 };
 
@@ -63,8 +66,9 @@ mod tests;
 ///  implementations.
 #[derive(Clone)]
 pub struct Client<P> {
-    exchange: DnsExchange<P>,
+    sender: Arc<dyn DnsRequestSender>,
     use_edns: bool,
+    runtime: PhantomData<P>,
 }
 
 impl<P: RuntimeProvider> Client<P> {
@@ -96,21 +100,26 @@ impl<P: RuntimeProvider> Client<P> {
         stream_handle: BufDnsStreamHandle,
         timeout_duration: Duration,
     ) -> (Self, DnsExchangeBackground<DnsMultiplexer<S>, P::Timer>) {
-        Self::from_sender(DnsMultiplexer::new(stream, stream_handle).with_timeout(timeout_duration))
+        Self::from_stream(DnsMultiplexer::new(stream, stream_handle).with_timeout(timeout_duration))
     }
 
     /// Creates a Client from an existing [`DnsExchangeStream`]
-    pub fn from_sender<S: DnsExchangeStream>(
-        sender: S,
+    ///
+    /// The returned background task must be spawned to drive the stream.
+    pub fn from_stream<S: DnsExchangeStream>(
+        stream: S,
     ) -> (Self, DnsExchangeBackground<S, P::Timer>) {
-        let (exchange, bg) = DnsExchange::from_stream(sender);
-        (
-            Self {
-                exchange,
-                use_edns: true,
-            },
-            bg,
-        )
+        let (exchange, bg) = DnsExchange::<P>::from_stream(stream);
+        (Self::from_sender(Arc::new(exchange)), bg)
+    }
+
+    /// Creates a Client from an existing [`DnsRequestSender`]
+    pub fn from_sender(sender: Arc<dyn DnsRequestSender>) -> Self {
+        Self {
+            sender,
+            use_edns: true,
+            runtime: PhantomData,
+        }
     }
 
     /// (Re-)enable usage of EDNS for outgoing messages
@@ -134,13 +143,10 @@ impl<P: RuntimeProvider> Client<P> {
         &self,
         zone_origin: Name,
         last_soa: Option<SOA>,
-    ) -> ClientStreamXfr<DnsExchangeSend<P>> {
+    ) -> ClientStreamXfr<DnsResponseStream> {
         let last_serial = last_soa.as_ref().map(|soa| soa.serial);
         let message = update_message::zone_transfer(zone_origin, last_soa);
-        ClientStreamXfr::new(
-            self.exchange.send_stream(DnsRequest::from(message)),
-            last_serial,
-        )
+        ClientStreamXfr::new(self.sender.send(DnsRequest::from(message)), last_serial)
     }
 }
 
@@ -151,7 +157,13 @@ impl<P: RuntimeProvider> DnsHandle for Client<P> {
         &self,
         request: DnsRequest,
     ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
-        self.exchange.send(request)
+        let mut responses = self.sender.send(request);
+        async move {
+            match responses.next().await {
+                Some(result) => result,
+                None => Err(NetError::Timeout),
+            }
+        }
     }
 
     fn is_using_edns(&self) -> bool {

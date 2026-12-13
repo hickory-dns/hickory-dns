@@ -8,7 +8,6 @@
 //! The dns client program
 
 use std::net::SocketAddr;
-#[cfg(feature = "__tls")]
 use std::sync::Arc;
 #[cfg(feature = "__dnssec")]
 use std::{fs::OpenOptions, io::Write, path::PathBuf};
@@ -438,10 +437,8 @@ async fn udp<P: RuntimeProvider>(
 
     println!("; using udp:{nameserver}");
     let stream = UdpClientStream::builder(nameserver, provider).build();
-    let (client, bg) = Client::<P>::from_sender(stream);
-    let handle = tokio::spawn(bg);
+    let client = Client::<P>::from_sender(Arc::new(stream));
     handle_request(opts.class, opts.command, client).await?;
-    drop(handle);
 
     Ok(())
 }
@@ -540,11 +537,9 @@ async fn https<P: RuntimeProvider>(
     let sender = HttpsClientStream::builder(config, provider)
         .build(nameserver, Arc::from(dns_name), Arc::from(query_path))
         .await?;
-    let (client, bg) = Client::<P>::from_sender(sender);
-    let handle = tokio::spawn(bg);
+    let client = Client::<P>::from_sender(Arc::new(sender));
 
     handle_request(opts.class, opts.command, client).await?;
-    drop(handle);
 
     Ok(())
 }
@@ -576,11 +571,9 @@ async fn quic(opts: Opts) -> Result<(), Box<dyn std::error::Error>> {
         .crypto_config(config)
         .build(nameserver, Arc::from(dns_name))
         .await?;
-    let (client, bg) = Client::<TokioRuntimeProvider>::from_sender(sender);
-    let handle = tokio::spawn(bg);
+    let client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(sender));
 
     handle_request(opts.class, opts.command, client).await?;
-    drop(handle);
 
     Ok(())
 }
@@ -615,11 +608,9 @@ async fn h3(opts: Opts) -> Result<(), Box<dyn std::error::Error>> {
         .crypto_config(config)
         .build(nameserver, Arc::from(dns_name), Arc::from(query_path))
         .await?;
-    let (client, bg) = Client::<TokioRuntimeProvider>::from_sender(sender);
-    let handle = tokio::spawn(bg);
+    let client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(sender));
 
     handle_request(opts.class, opts.command, client).await?;
-    drop(handle);
 
     Ok(())
 }

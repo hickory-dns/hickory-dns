@@ -83,7 +83,7 @@ async fn test_zone_transfer() {
     let stream = future.await.expect("failed to connect");
     let multiplexer = DnsMultiplexer::new(stream, sender);
 
-    let (mut client, driver) = Client::<TokioRuntimeProvider>::from_sender(multiplexer);
+    let (mut client, driver) = Client::<TokioRuntimeProvider>::from_stream(multiplexer);
     tokio::spawn(driver);
 
     let name = Name::from_str("example.net.").unwrap();

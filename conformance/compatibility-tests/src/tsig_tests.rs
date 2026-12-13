@@ -10,6 +10,7 @@
 use std::net::Ipv4Addr;
 use std::net::{IpAddr, SocketAddr};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use futures::TryStreamExt;
 use time::Duration;
@@ -64,8 +65,7 @@ async fn test_create() {
     let sender = UdpClientStream::builder(socket, TokioRuntimeProvider::default())
         .with_signer(Some(signer))
         .build();
-    let (mut client, driver) = Client::<TokioRuntimeProvider>::from_sender(sender);
-    tokio::spawn(driver);
+    let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(sender));
 
     // Create a record.
     let mut record = Record::from_rdata(
@@ -144,7 +144,7 @@ async fn test_tsig_zone_transfer() {
         TcpClientStream::new(socket, None, None, TokioRuntimeProvider::default());
     let multiplexer = DnsMultiplexer::new(future.await.unwrap(), sender).with_signer(signer);
 
-    let (client, driver) = Client::<TokioRuntimeProvider>::from_sender(multiplexer);
+    let (client, driver) = Client::<TokioRuntimeProvider>::from_stream(multiplexer);
     tokio::spawn(driver);
 
     let name = Name::from_str("example.net.").unwrap();

@@ -59,25 +59,23 @@ impl TestClientConnection {
 
 async fn udp_client(addr: SocketAddr) -> Client<TokioRuntimeProvider> {
     let conn = UdpClientStream::builder(addr, TokioRuntimeProvider::default()).build();
-    let (client, driver) = Client::from_sender(conn);
-    tokio::spawn(driver);
-    client
+    Client::from_sender(Arc::new(conn))
 }
 
 #[cfg(feature = "__dnssec")]
 async fn udp_dnssec_client(addr: SocketAddr) -> DnssecClient {
     let conn = UdpClientStream::builder(addr, TokioRuntimeProvider::default()).build();
-    let (client, driver) = Client::from_sender(conn);
-    let client = DnssecClient::from_client(client, Arc::new(TrustAnchors::default()));
-    tokio::spawn(driver);
-    client
+    DnssecClient::from_client(
+        Client::from_sender(Arc::new(conn)),
+        Arc::new(TrustAnchors::default()),
+    )
 }
 
 async fn tcp_client(addr: SocketAddr) -> Client<TokioRuntimeProvider> {
     let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::default());
     let stream = future.await.expect("failed to connect");
     let multiplexer = DnsMultiplexer::new(stream, sender);
-    let (client, driver) = Client::from_sender(multiplexer);
+    let (client, driver) = Client::from_stream(multiplexer);
     tokio::spawn(driver);
     client
 }
@@ -87,7 +85,7 @@ async fn tcp_dnssec_client(addr: SocketAddr) -> DnssecClient {
     let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::default());
     let stream = future.await.expect("failed to connect");
     let multiplexer = DnsMultiplexer::new(stream, sender);
-    let (client, driver) = Client::from_sender(multiplexer);
+    let (client, driver) = Client::from_stream(multiplexer);
     let client = DnssecClient::from_client(client, Arc::new(TrustAnchors::default()));
     tokio::spawn(driver);
     client
@@ -291,7 +289,7 @@ async fn test_timeout_query_tcp() {
         Err(NetError::Timeout) => {}
         Ok(stream) => {
             let _ =
-                Client::<TokioRuntimeProvider>::from_sender(DnsMultiplexer::new(stream, sender));
+                Client::<TokioRuntimeProvider>::from_stream(DnsMultiplexer::new(stream, sender));
             panic!("expected timeout")
         }
         _ => panic!("expected timeout"),
@@ -433,7 +431,7 @@ async fn create_tsig_ready_client(mut catalog: Catalog) -> (Client<TokioRuntimeP
     let multiplexer = TestClientConnection::new(catalog)
         .to_multiplexer(signer)
         .await;
-    let (client, driver) = Client::from_sender(multiplexer);
+    let (client, driver) = Client::from_stream(multiplexer);
     tokio::spawn(driver);
 
     (client, origin.into())

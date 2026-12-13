@@ -8,6 +8,7 @@
 use std::io::Write;
 use std::net::*;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use crate::server_harness::{TestServer, query_a, query_a_refused};
 use hickory_net::client::{Client, ClientHandle};
@@ -188,8 +189,7 @@ async fn test_server_continues_on_bad_data_udp() {
 
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, udp_port.expect("no udp_port")));
     let stream = UdpClientStream::builder(addr, provider.clone()).build();
-    let (mut client, bg) = Client::<TokioRuntimeProvider>::from_sender(stream);
-    tokio::spawn(bg);
+    let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(stream));
 
     query_a(&mut client).await;
 
@@ -204,8 +204,7 @@ async fn test_server_continues_on_bad_data_udp() {
     // just tests that multiple queries work
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, udp_port.expect("no udp_port")));
     let stream = UdpClientStream::builder(addr, provider).build();
-    let (mut client, bg) = Client::<TokioRuntimeProvider>::from_sender(stream);
-    tokio::spawn(bg);
+    let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(stream));
 
     query_a(&mut client).await;
 }

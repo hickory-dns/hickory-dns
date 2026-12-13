@@ -58,8 +58,7 @@ async fn test_query_nonet() {
 async fn test_query_udp_ipv4() {
     subscribe();
     let stream = UdpClientStream::builder(GOOGLE_V4, TokioRuntimeProvider::new()).build();
-    let (mut client, bg) = Client::from_sender(stream);
-    tokio::spawn(bg);
+    let mut client = Client::from_sender(Arc::new(stream));
 
     // TODO: timeouts on these requests so that the test doesn't hang
     test_query(&mut client).await;
@@ -72,8 +71,7 @@ async fn test_query_udp_ipv4() {
 async fn test_query_udp_ipv6() {
     subscribe();
     let stream = UdpClientStream::builder(GOOGLE_V6, TokioRuntimeProvider::new()).build();
-    let (mut client, bg) = Client::from_sender(stream);
-    tokio::spawn(bg);
+    let mut client = Client::from_sender(Arc::new(stream));
 
     // TODO: timeouts on these requests so that the test doesn't hang
     test_query(&mut client).await;
@@ -137,8 +135,7 @@ async fn test_query_https() {
         )
         .await
         .expect("client failed to connect");
-    let (mut client, bg) = Client::from_sender(sender);
-    tokio::spawn(bg);
+    let mut client = Client::from_sender(Arc::new(sender));
 
     // TODO: timeouts on these requests so that the test doesn't hang
     test_query(&mut client).await;
@@ -272,7 +269,7 @@ async fn create_tsig_ready_client() -> (
 
     let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let stream = future.await.expect("failed to connect");
-    let (client, bg) = Client::from_sender(DnsMultiplexer::new(stream, sender).with_signer(signer));
+    let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer));
     ((client, bg), origin.into())
 }
 
@@ -950,8 +947,7 @@ async fn test_timeout_query_udp() {
         .with_timeout(Some(std::time::Duration::from_millis(1)))
         .build();
 
-    let (client, bg) = Client::from_sender(stream);
-    tokio::spawn(bg);
+    let client = Client::from_sender(Arc::new(stream));
 
     test_timeout_query(client).await;
 }

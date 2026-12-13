@@ -8,6 +8,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::Duration;
 use std::{env, mem, thread};
 
@@ -18,7 +19,7 @@ use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStream;
 use hickory_net::udp::UdpClientStream;
-use hickory_net::xfer::{DnsExchangeStream, DnsMultiplexer};
+use hickory_net::xfer::DnsMultiplexer;
 use hickory_proto::op::ResponseCode;
 use hickory_proto::rr::rdata::A;
 use hickory_proto::rr::{DNSClass, Name, RData, RecordType};
@@ -48,8 +49,7 @@ fn wrap_process(named: Child, server_port: u16) -> NamedProcess {
         let io_loop = Runtime::new().unwrap();
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, server_port));
         let stream = UdpClientStream::builder(addr, provider.clone()).build();
-        let (mut client, bg) = Client::<TokioRuntimeProvider>::from_sender(stream);
-        io_loop.spawn(bg);
+        let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(stream));
 
         let name = Name::from_str("www.example.com.").unwrap();
         let response = io_loop.block_on(client.query(name.clone(), DNSClass::IN, RecordType::A));
@@ -100,11 +100,7 @@ fn hickory_process() -> (NamedProcess, u16) {
 }
 
 /// Runs the bench tesk using the specified client
-fn bench<S: DnsExchangeStream>(b: &mut Bencher, sender: S) {
-    let io_loop = Runtime::new().unwrap();
-    let (mut client, bg) = Client::<TokioRuntimeProvider>::from_sender(sender);
-    io_loop.spawn(bg);
-
+fn bench(b: &mut Bencher, io_loop: &Runtime, mut client: Client<TokioRuntimeProvider>) {
     let name = Name::from_str("www.example.com.").unwrap();
 
     // validate the request
@@ -132,7 +128,11 @@ fn hickory_udp_bench(b: &mut Bencher) {
 
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, server_port));
     let sender = UdpClientStream::builder(addr, TokioRuntimeProvider::new()).build();
-    bench(b, sender);
+    bench(
+        b,
+        &Runtime::new().unwrap(),
+        Client::from_sender(Arc::new(sender)),
+    );
 
     // cleaning up the named process
     drop(named);
@@ -145,7 +145,11 @@ fn hickory_udp_bench_prof(b: &mut Bencher) {
 
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, server_port));
     let sender = UdpClientStream::builder(addr, TokioRuntimeProvider::new()).build();
-    bench(b, sender);
+    bench(
+        b,
+        &Runtime::new().unwrap(),
+        Client::from_sender(Arc::new(sender)),
+    );
 }
 
 #[bench]
@@ -156,8 +160,9 @@ fn hickory_tcp_bench(b: &mut Bencher) {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, server_port));
     let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::new());
     let stream = io_loop.block_on(future).expect("failed to connect");
-    let mp = DnsMultiplexer::new(stream, sender);
-    bench(b, mp);
+    let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender));
+    io_loop.spawn(bg);
+    bench(b, &io_loop, client);
 
     // cleaning up the named process
     drop(named);
@@ -210,7 +215,11 @@ fn bind_udp_bench(b: &mut Bencher) {
 
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, server_port));
     let stream = UdpClientStream::builder(addr, TokioRuntimeProvider::new()).build();
-    bench(b, stream);
+    bench(
+        b,
+        &Runtime::new().unwrap(),
+        Client::from_sender(Arc::new(stream)),
+    );
 
     // cleaning up the named process
     drop(named);
@@ -225,8 +234,9 @@ fn bind_tcp_bench(b: &mut Bencher) {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, server_port));
     let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::new());
     let stream = io_loop.block_on(future).expect("failed to connect");
-    let mp = DnsMultiplexer::new(stream, sender);
-    bench(b, mp);
+    let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender));
+    io_loop.spawn(bg);
+    bench(b, &io_loop, client);
 
     // cleaning up the named process
     drop(named);

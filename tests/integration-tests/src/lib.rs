@@ -220,9 +220,8 @@ where
     let mut trust_anchor = TrustAnchors::empty();
     trust_anchor.insert(public_key, trust_anchor_name);
     let stream = UdpClientStream::builder(local_addr, TokioRuntimeProvider::new()).build();
-    let (client, bg) = Client::from_sender(stream);
+    let client = Client::from_sender(Arc::new(stream));
     let client = DnssecClient::from_client(client, Arc::new(trust_anchor));
-    tokio::spawn(bg);
 
     (client, server)
 }

@@ -705,7 +705,7 @@ async fn create_local_client(
     let (client, bg) = match signer {
         None => Client::new(stream, sender),
         Some(signer) => {
-            Client::from_sender(DnsMultiplexer::new(stream, sender).with_signer(signer))
+            Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer))
         }
     };
     tokio::spawn(bg);
