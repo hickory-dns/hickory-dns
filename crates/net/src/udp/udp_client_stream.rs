@@ -7,23 +7,21 @@
 
 use core::fmt::{self, Display};
 use core::net::SocketAddr;
-use core::pin::Pin;
-use core::task::{Context, Poll};
 use core::time::Duration;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use futures_util::{FutureExt, Stream, StreamExt, pin_mut, stream::FuturesUnordered};
+use futures_util::{FutureExt, StreamExt, pin_mut, stream::FuturesUnordered};
 use tracing::{debug, trace, warn};
 
 use crate::error::NetError;
 use crate::proto::op::{DEFAULT_RETRY_FLOOR, DnsRequest, DnsResponse, SerialMessage};
 #[cfg(feature = "__dnssec")]
 use crate::proto::rr::TSigner;
-use crate::runtime::{DnsUdpSocket, RuntimeProvider, Spawn, Time};
+use crate::runtime::{DnsUdpSocket, RuntimeProvider, Time};
 use crate::udp::MAX_RECEIVE_BUFFER_SIZE;
 use crate::udp::udp_stream::NextRandomUdpSocket;
-use crate::xfer::{DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseStream};
+use crate::xfer::{DnsRequestSender, DnsResponseStream};
 
 /// A UDP client stream of DNS binary packets.
 ///
@@ -34,7 +32,6 @@ use crate::xfer::{DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseS
 pub struct UdpClientStream<P> {
     name_server: SocketAddr,
     timeout: Duration,
-    is_shutdown: bool,
     #[cfg(feature = "__dnssec")]
     signer: Option<TSigner>,
     bind_addr: Option<SocketAddr>,
@@ -73,10 +70,6 @@ impl<P> Display for UdpClientStream<P> {
 
 impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
     fn send(&self, request: DnsRequest) -> DnsResponseStream {
-        if self.is_shutdown {
-            panic!("can not send messages after stream is shutdown")
-        }
-
         let retry_interval_time = request.options().retry_interval;
         let request = UdpRequest::new(request, self);
 
@@ -100,34 +93,6 @@ impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
             }
         })
         .into()
-    }
-}
-
-impl<P: RuntimeProvider> DnsExchangeStream for UdpClientStream<P> {
-    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
-        DnsRequestSender::send(self, request)
-    }
-
-    fn shutdown(&mut self) {
-        self.is_shutdown = true;
-    }
-
-    fn is_shutdown(&self) -> bool {
-        self.is_shutdown
-    }
-}
-
-// TODO: is this impl necessary? there's nothing being driven here...
-impl<P> Stream for UdpClientStream<P> {
-    type Item = Result<(), NetError>;
-
-    fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        // Technically the Stream doesn't actually do anything.
-        if self.is_shutdown {
-            Poll::Ready(None)
-        } else {
-            Poll::Ready(Some(Ok(())))
-        }
     }
 }
 
@@ -443,15 +408,6 @@ impl<P: RuntimeProvider> UdpClientStreamBuilder<P> {
         self
     }
 
-    /// Wrap a [`DnsExchange`] around the built [`UdpClientStream`]
-    pub fn exchange(self) -> DnsExchange<P> {
-        let mut handle = self.provider.create_handle();
-        let stream = self.build();
-        let (exchange, bg) = DnsExchange::from_stream(stream);
-        handle.spawn_bg(bg);
-        exchange
-    }
-
     /// Construct a new UDP client stream.
     ///
     /// Returns a future that outputs the client stream.
@@ -459,7 +415,6 @@ impl<P: RuntimeProvider> UdpClientStreamBuilder<P> {
         UdpClientStream {
             name_server: self.name_server,
             timeout: self.timeout.unwrap_or(Duration::from_secs(5)),
-            is_shutdown: false,
             #[cfg(feature = "__dnssec")]
             signer: self.signer,
             bind_addr: self.bind_addr,

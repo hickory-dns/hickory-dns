@@ -9,14 +9,11 @@ use core::{
     fmt::{self, Display},
     future::Future,
     net::SocketAddr,
-    pin::Pin,
-    task::{Context, Poll},
 };
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::stream::Stream;
 use quinn::{
     ClientConfig, Connection, Endpoint, TransportConfig, VarInt, crypto::rustls::QuicClientConfig,
 };
@@ -25,11 +22,10 @@ use tokio::time::timeout;
 use crate::{
     error::NetError,
     proto::op::{DnsRequest, DnsResponse},
-    quic::quic_stream::{DoqErrorCode, QuicStream},
-    runtime::{RuntimeProvider, Spawn},
+    quic::quic_stream::QuicStream,
     tls::client_config,
     udp::UdpSocket,
-    xfer::{CONNECT_TIMEOUT, DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseStream},
+    xfer::{CONNECT_TIMEOUT, DnsRequestSender, DnsResponseStream},
 };
 
 use super::{QuicSocket, quic_config, quic_stream};
@@ -41,7 +37,6 @@ pub struct QuicClientStream {
     quic_connection: Connection,
     server_name: Arc<str>,
     name_server: SocketAddr,
-    is_shutdown: bool,
 }
 
 impl Display for QuicClientStream {
@@ -164,39 +159,7 @@ impl DnsRequestSender for QuicClientStream {
     ///    over DoQ, the Message ID MUST be set to 0.
     /// ```
     fn send(&self, request: DnsRequest) -> DnsResponseStream {
-        if self.is_shutdown {
-            panic!("can not send messages after stream is shutdown")
-        }
-
         Box::pin(Self::inner_send(self.quic_connection.clone(), request)).into()
-    }
-}
-
-impl DnsExchangeStream for QuicClientStream {
-    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
-        DnsRequestSender::send(self, request)
-    }
-
-    fn shutdown(&mut self) {
-        self.is_shutdown = true;
-        self.quic_connection
-            .close(DoqErrorCode::NoError.into(), b"Shutdown");
-    }
-
-    fn is_shutdown(&self) -> bool {
-        self.is_shutdown
-    }
-}
-
-impl Stream for QuicClientStream {
-    type Item = Result<(), NetError>;
-
-    fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if self.is_shutdown {
-            Poll::Ready(None)
-        } else {
-            Poll::Ready(Some(Ok(())))
-        }
     }
 }
 
@@ -240,22 +203,6 @@ impl QuicClientStreamBuilder {
         server_name: Arc<str>,
     ) -> impl Future<Output = Result<QuicClientStream, NetError>> + Send + 'static {
         self.connect(name_server, server_name)
-    }
-
-    /// Creates a new [`DnsExchange`] wrapping the [`QuicClientStream`] from this builder
-    pub async fn exchange<P: RuntimeProvider>(
-        self,
-        socket: QuicSocket,
-        name_server: SocketAddr,
-        server_name: Arc<str>,
-        provider: P,
-    ) -> Result<DnsExchange<P>, NetError> {
-        let stream = self
-            .connect_with_future(socket, name_server, server_name)
-            .await?;
-        let (exchange, bg) = DnsExchange::from_stream(stream);
-        provider.create_handle().spawn_bg(bg);
-        Ok(exchange)
     }
 
     /// Create a QuicStream with existing connection
@@ -338,7 +285,6 @@ impl QuicClientStreamBuilder {
             quic_connection,
             server_name,
             name_server,
-            is_shutdown: false,
         })
     }
 }

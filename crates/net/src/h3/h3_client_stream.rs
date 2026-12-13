@@ -8,13 +8,11 @@
 use core::fmt::{self, Display};
 use core::future::{Future, poll_fn};
 use core::net::SocketAddr;
-use core::pin::Pin;
-use core::task::{Context, Poll};
+use core::task::Context;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use futures_util::stream::Stream;
 use h3::client::SendRequest;
 use h3_quinn::OpenStreams;
 use http::Request;
@@ -31,12 +29,9 @@ use crate::proto::ProtoError;
 use crate::proto::op::DnsRequest;
 use crate::quic::QuicSocket;
 use crate::quic::connect_quic;
-use crate::runtime::{RuntimeProvider, Spawn};
 use crate::tls::client_config;
 use crate::udp::UdpSocket;
-use crate::xfer::{
-    CONNECT_TIMEOUT, DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseStream,
-};
+use crate::xfer::{CONNECT_TIMEOUT, DnsRequestSender, DnsResponseStream};
 
 /// A DNS client connection for DNS-over-HTTP/3
 #[derive(Clone)]
@@ -46,8 +41,8 @@ pub struct H3ClientStream {
     name_server: SocketAddr,
     send_request: SendRequest<OpenStreams, Bytes>,
     context: Arc<RequestContext>,
-    shutdown_tx: mpsc::Sender<()>,
-    is_shutdown: bool,
+    /// Dropping the last clone of this stops the connection driver task
+    _shutdown_tx: mpsc::Sender<()>,
 }
 
 impl H3ClientStream {
@@ -96,43 +91,7 @@ impl HttpSender for H3ClientStream {
 
 impl DnsRequestSender for H3ClientStream {
     fn send(&self, request: DnsRequest) -> DnsResponseStream {
-        if self.is_shutdown {
-            panic!("can not send messages after stream is shutdown")
-        }
         self.send_request(request)
-    }
-}
-
-impl DnsExchangeStream for H3ClientStream {
-    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
-        DnsRequestSender::send(self, request)
-    }
-
-    fn shutdown(&mut self) {
-        self.is_shutdown = true;
-    }
-
-    fn is_shutdown(&self) -> bool {
-        self.is_shutdown
-    }
-}
-
-impl Stream for H3ClientStream {
-    type Item = Result<(), NetError>;
-
-    fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if self.is_shutdown {
-            return Poll::Ready(None);
-        }
-
-        // just checking if the connection is ok
-        if self.shutdown_tx.is_closed() {
-            return Poll::Ready(Some(Err(NetError::from(
-                "h3 connection is already shutdown",
-            ))));
-        }
-
-        Poll::Ready(Some(Ok(())))
     }
 }
 
@@ -202,23 +161,6 @@ impl H3ClientStreamBuilder {
         path: Arc<str>,
     ) -> impl Future<Output = Result<H3ClientStream, NetError>> + Send + 'static {
         self.connect(name_server, server_name, path)
-    }
-
-    /// Creates a new [`DnsExchange`] wrapping the [`H3ClientStream`] from this builder
-    pub async fn exchange<P: RuntimeProvider>(
-        self,
-        socket: QuicSocket,
-        name_server: SocketAddr,
-        server_name: Arc<str>,
-        path: Arc<str>,
-        provider: P,
-    ) -> Result<DnsExchange<P>, NetError> {
-        let stream = self
-            .connect_with_future(socket, name_server, server_name, path)
-            .await?;
-        let (exchange, bg) = DnsExchange::from_stream(stream);
-        provider.create_handle().spawn_bg(bg);
-        Ok(exchange)
     }
 
     /// Creates a new H3Stream with existing connection
@@ -336,8 +278,7 @@ impl H3ClientStreamBuilder {
                 query_path: path,
                 set_headers: self.set_headers,
             }),
-            shutdown_tx,
-            is_shutdown: false,
+            _shutdown_tx: shutdown_tx,
         })
     }
 }
