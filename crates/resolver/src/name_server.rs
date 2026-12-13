@@ -18,7 +18,7 @@ use std::{
     },
 };
 
-use futures_util::lock::Mutex as AsyncMutex;
+use futures_util::{StreamExt, lock::Mutex as AsyncMutex};
 use parking_lot::Mutex as SyncMutex;
 #[cfg(test)]
 use tokio::time::{Duration, Instant};
@@ -38,7 +38,7 @@ use crate::{
     net::{
         DnsError, NetError, NoRecords,
         runtime::{RuntimeProvider, Spawn},
-        xfer::{DnsHandle, Protocol},
+        xfer::{DnsRequestSender, Protocol},
     },
     proto::{
         op::{DnsRequest, DnsRequestOptions, DnsResponse, Query, ResponseCode},
@@ -52,7 +52,7 @@ use crate::{
 /// configured protocols, and will make new connections as needed.
 pub struct NameServer<P: ConnectionProvider> {
     config: NameServerConfig,
-    connections: AsyncMutex<Vec<ConnectionState<P>>>,
+    connections: AsyncMutex<Vec<ConnectionState>>,
     /// Metrics related to opportunistic encryption probes.
     #[cfg(all(feature = "metrics", any(feature = "__tls", feature = "__quic")))]
     opportunistic_probe_metrics: ProbeMetrics,
@@ -78,7 +78,7 @@ impl<P: ConnectionProvider> NameServer<P> {
     ///
     /// The `connections` will usually be empty.
     pub fn new(
-        connections: impl IntoIterator<Item = (Protocol, P::Conn)>,
+        connections: impl IntoIterator<Item = (Protocol, Arc<dyn DnsRequestSender>)>,
         config: NameServerConfig,
         options: &ResolverOpts,
         connection_provider: P,
@@ -194,7 +194,8 @@ impl<P: ConnectionProvider> NameServer<P> {
             #[cfg(feature = "metrics")]
             self.resolver_metrics.increment_outgoing_query(&protocol);
             let now = Instant::now();
-            let response = handle.send(request.clone()).await;
+            let mut responses = handle.send(request.clone());
+            let response = responses.next().await.unwrap_or(Err(NetError::Timeout));
             let rtt = now.elapsed();
 
             match response {
@@ -290,7 +291,7 @@ impl<P: ConnectionProvider> NameServer<P> {
         &self,
         policy: ConnectionPolicy,
         cx: &Arc<PoolContext>,
-    ) -> Result<ConnectedClient<P>, (NetError, Option<Protocol>)> {
+    ) -> Result<ConnectedClient, (NetError, Option<Protocol>)> {
         // Check for an existing usable connection (short lock)
         {
             let mut connections = self.connections.lock().await;
@@ -345,7 +346,7 @@ impl<P: ConnectionProvider> NameServer<P> {
             .connection_provider
             .new_connection(self.config.ip, config, cx)
             .map_err(handle_failure)?;
-        let handle = Box::pin(handle_fut).await.map_err(handle_failure)?;
+        let sender = Box::pin(handle_fut).await.map_err(handle_failure)?;
 
         if cx.opportunistic_encryption.is_enabled() && protocol.is_encrypted() {
             cx.transport_state()
@@ -354,7 +355,8 @@ impl<P: ConnectionProvider> NameServer<P> {
         }
 
         // Store the new connection (with lock)
-        let state = ConnectionState::new(handle.clone(), meta.clone(), protocol);
+        let state = ConnectionState::new(sender, meta.clone(), protocol);
+        let handle = state.handle.clone();
         self.connections.lock().await.push(state);
         Ok(ConnectedClient {
             handle,
@@ -610,13 +612,11 @@ impl<P: ConnectionProvider> ProbeRequest<P> {
             .await
             .complete_connection(ip, proto);
 
-        match conn
-            .send(DnsRequest::from_query(
-                Query::new(Name::root(), RecordType::NS),
-                DnsRequestOptions::default(),
-            ))
-            .await
-        {
+        let mut responses = conn.send(DnsRequest::from_query(
+            Query::new(Name::root(), RecordType::NS),
+            DnsRequestOptions::default(),
+        ));
+        match responses.next().await.unwrap_or(Err(NetError::Timeout)) {
             Ok(_) => {
                 debug!(?proto, "probe query succeeded");
                 #[cfg(all(feature = "metrics", any(feature = "__tls", feature = "__quic")))]
@@ -653,24 +653,28 @@ enum ConnectionReuse {
 }
 
 /// A connection selected by [`NameServer::connected_mut_client`] for sending a request.
-struct ConnectedClient<P: ConnectionProvider> {
-    handle: P::Conn,
+struct ConnectedClient {
+    handle: Arc<dyn DnsRequestSender>,
     meta: Arc<ConnectionMeta>,
     protocol: Protocol,
     reuse: ConnectionReuse,
 }
 
-struct ConnectionState<P: ConnectionProvider> {
+struct ConnectionState {
     protocol: Protocol,
-    handle: P::Conn,
+    handle: Arc<dyn DnsRequestSender>,
     meta: Arc<ConnectionMeta>,
 }
 
-impl<P: ConnectionProvider> ConnectionState<P> {
-    fn new(handle: P::Conn, meta: Arc<ConnectionMeta>, protocol: Protocol) -> Self {
+impl ConnectionState {
+    fn new(
+        sender: Arc<dyn DnsRequestSender>,
+        meta: Arc<ConnectionMeta>,
+        protocol: Protocol,
+    ) -> Self {
         Self {
             protocol,
-            handle,
+            handle: sender,
             meta,
         }
     }
@@ -896,13 +900,13 @@ impl ConnectionPolicy {
     ///
     /// This choice is made based on opportunistic encryption policy & probe history,
     /// protocol policy, and the SRTT performance metrics.
-    fn select_connection<'a, P: ConnectionProvider>(
+    fn select_connection<'a>(
         &self,
         ip: IpAddr,
         encrypted_transport_state: &NameServerTransportState,
         opportunistic_encryption: &OpportunisticEncryption,
-        connections: &'a [ConnectionState<P>],
-    ) -> Option<&'a ConnectionState<P>> {
+        connections: &'a [ConnectionState],
+    ) -> Option<&'a ConnectionState> {
         let selected = connections
             .iter()
             .filter(|conn| self.allows_protocol(conn.protocol))
@@ -967,11 +971,11 @@ impl ConnectionPolicy {
 
     /// Compare two connections according to policy, protocol, and performance.
     /// If opportunistic encryption is enabled we make an effort to select an encrypted connection.
-    fn compare_connections<P: ConnectionProvider>(
+    fn compare_connections(
         &self,
         opportunistic_encryption: bool,
-        a: &ConnectionState<P>,
-        b: &ConnectionState<P>,
+        a: &ConnectionState,
+        b: &ConnectionState,
     ) -> cmp::Ordering {
         // When opportunistic encryption is in-play, we want to consider encrypted
         // connections with the greatest priority.
@@ -1335,7 +1339,7 @@ mod opportunistic_enc_tests {
     #[cfg(feature = "metrics")]
     use metrics_util::debugging::DebuggingRecorder;
     use mock_provider::{MockClientHandle, MockProvider};
-    use test_support::subscribe;
+    use test_support::{HandleSender, subscribe};
     #[cfg(feature = "metrics")]
     use test_support::{assert_counter_eq, assert_gauge_eq, assert_histogram_sample_count_eq};
 
@@ -1855,9 +1859,9 @@ mod opportunistic_enc_tests {
         assert_eq!(protocol.to_protocol(), Protocol::Udp);
     }
 
-    fn mock_connection(protocol: Protocol) -> ConnectionState<MockProvider> {
+    fn mock_connection(protocol: Protocol) -> ConnectionState {
         ConnectionState::new(
-            MockClientHandle::default(),
+            Arc::new(HandleSender::new(MockClientHandle::default())),
             Arc::new(ConnectionMeta::default()),
             protocol,
         )
@@ -2627,12 +2631,14 @@ pub(crate) mod mock_provider {
     use std::task::{Context, Poll};
 
     use futures_util::future;
+    use test_support::HandleSender;
     use tokio::net::UdpSocket;
 
     use super::*;
     use crate::config::ProtocolConfig;
     use crate::net::runtime::TokioTime;
     use crate::net::runtime::iocompat::AsyncIoTokioAsStd;
+    use crate::net::xfer::DnsHandle;
     use crate::proto::op::Message;
     use crate::proto::rr::{RData, Record, rdata::A};
 
@@ -2660,8 +2666,8 @@ pub(crate) mod mock_provider {
     }
 
     impl ConnectionProvider for MockProvider {
-        type Conn = MockClientHandle;
-        type FutureConn = Pin<Box<dyn Send + Future<Output = Result<Self::Conn, NetError>>>>;
+        type FutureConn =
+            Pin<Box<dyn Send + Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>>>>;
         type RuntimeProvider = MockSyncRuntimeProvider;
 
         fn new_connection(
@@ -2676,9 +2682,9 @@ pub(crate) mod mock_provider {
 
             Ok(Box::pin(future::ready(match &self.new_connection_error {
                 Some(err) => Err(err.clone()),
-                None => Ok(MockClientHandle {
+                None => Ok(Arc::new(HandleSender::new(MockClientHandle {
                     send_outcomes: self.send_outcomes.clone(),
-                }),
+                })) as Arc<dyn DnsRequestSender>),
             })))
         }
 

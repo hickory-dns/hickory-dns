@@ -11,7 +11,6 @@ use std::net::{IpAddr, SocketAddr};
 #[cfg(feature = "__quic")]
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::pin::Pin;
-#[cfg(any(feature = "__tls", feature = "__https"))]
 use std::sync::Arc;
 
 #[cfg(feature = "__https")]
@@ -37,21 +36,20 @@ use crate::{
     config::{ConnectionConfig, ProtocolConfig},
     name_server_pool::PoolContext,
     net::{
-        NetError,
-        runtime::RuntimeProvider,
-        tcp::TcpClientStream,
-        udp::UdpClientStream,
-        xfer::{DnsExchange, DnsHandle},
+        NetError, runtime::RuntimeProvider, tcp::TcpClientStream, udp::UdpClientStream,
+        xfer::DnsRequestSender,
     },
 };
 
-/// Create `DnsHandle` with the help of `RuntimeProvider`.
+/// Create [`DnsRequestSender`] connections with the help of a [`RuntimeProvider`].
 /// This trait is designed for customization.
+///
+/// Connections that need to be driven (implementing
+/// [`DnsExchangeStream`](crate::net::xfer::DnsExchangeStream)) can be wrapped in a
+/// [`DnsExchange`](crate::net::xfer::DnsExchange) with its background task spawned.
 pub trait ConnectionProvider: 'static + Clone + Send + Sync + Unpin {
-    /// The handle to the connection for sending DNS requests.
-    type Conn: DnsHandle + Clone + Send + Sync + 'static;
     /// Ths future is responsible for spawning any background tasks as necessary.
-    type FutureConn: Future<Output = Result<Self::Conn, NetError>> + Send + 'static;
+    type FutureConn: Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>> + Send + 'static;
     /// Provider that handles the underlying I/O and timing.
     type RuntimeProvider: RuntimeProvider;
 
@@ -68,8 +66,8 @@ pub trait ConnectionProvider: 'static + Clone + Send + Sync + Unpin {
 }
 
 impl<P: RuntimeProvider> ConnectionProvider for P {
-    type Conn = DnsExchange<P>;
-    type FutureConn = Pin<Box<dyn Future<Output = Result<Self::Conn, NetError>> + Send + 'static>>;
+    type FutureConn =
+        Pin<Box<dyn Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>> + Send + 'static>>;
     type RuntimeProvider = P;
 
     fn new_connection(
@@ -90,22 +88,29 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 );
 
                 Ok(Box::pin(async move {
-                    Ok(UdpClientStream::builder(remote_addr, provider)
+                    let stream = UdpClientStream::builder(remote_addr, provider)
                         .with_timeout(Some(timeout))
                         .with_os_port_selection(os_port_selection)
                         .avoid_local_ports(avoid_local_udp_ports)
                         .with_bind_addr(bind_addr)
-                        .exchange())
+                        .build();
+                    Ok(Arc::new(stream) as Arc<dyn DnsRequestSender>)
                 }))
             }
-            (ProtocolConfig::Tcp, _) => Ok(Box::pin(TcpClientStream::exchange(
-                remote_addr,
-                config.bind_addr,
-                cx.options.connect_timeout,
-                cx.options.timeout,
-                Some(cx.options.max_active_requests),
-                self.clone(),
-            ))),
+            (ProtocolConfig::Tcp, _) => {
+                let exchange = TcpClientStream::exchange(
+                    remote_addr,
+                    config.bind_addr,
+                    cx.options.connect_timeout,
+                    cx.options.timeout,
+                    Some(cx.options.max_active_requests),
+                    self.clone(),
+                );
+
+                Ok(Box::pin(async move {
+                    Ok(Arc::new(exchange.await?) as Arc<dyn DnsRequestSender>)
+                }))
+            }
             #[cfg(feature = "__tls")]
             (
                 ProtocolConfig::Tls {
@@ -120,17 +125,20 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     )));
                 };
 
-                let server_name = server_name.to_owned();
-                Ok(Box::pin(tls_exchange(
+                let exchange = tls_exchange(
                     remote_addr,
                     config.bind_addr,
-                    server_name,
+                    server_name.to_owned(),
                     tls_config(cx, *disable_sni),
                     cx.options.timeout,
                     cx.options.connect_timeout,
                     Some(cx.options.max_active_requests),
                     self.clone(),
-                )))
+                );
+
+                Ok(Box::pin(async move {
+                    Ok(Arc::new(exchange.await?) as Arc<dyn DnsRequestSender>)
+                }))
             }
             #[cfg(feature = "__https")]
             (
@@ -149,11 +157,10 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 if let Some(bind_addr) = config.bind_addr {
                     builder.bind_addr(bind_addr);
                 }
-                Ok(Box::pin(builder.exchange(
-                    remote_addr,
-                    server_name.clone(),
-                    path.clone(),
-                )))
+                let connect = builder.build(remote_addr, server_name.clone(), path.clone());
+                Ok(Box::pin(async move {
+                    Ok(Arc::new(connect.await?) as Arc<dyn DnsRequestSender>)
+                }))
             }
 
             #[cfg(feature = "__quic")]
@@ -169,17 +176,18 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     SocketAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
                 });
 
-                Ok(Box::pin(
-                    QuicClientStream::builder()
-                        .crypto_config(tls_config(cx, *disable_sni))
-                        .connect_timeout(cx.options.connect_timeout)
-                        .exchange(
-                            binder.bind_quic(bind_addr, remote_addr)?,
-                            remote_addr,
-                            server_name.clone(),
-                            self.clone(),
-                        ),
-                ))
+                let connect = QuicClientStream::builder()
+                    .crypto_config(tls_config(cx, *disable_sni))
+                    .connect_timeout(cx.options.connect_timeout)
+                    .build_with_future(
+                        binder.bind_quic(bind_addr, remote_addr)?,
+                        remote_addr,
+                        server_name.clone(),
+                    );
+
+                Ok(Box::pin(async move {
+                    Ok(Arc::new(connect.await?) as Arc<dyn DnsRequestSender>)
+                }))
             }
             #[cfg(feature = "__h3")]
             (
@@ -196,19 +204,20 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     SocketAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
                 });
 
-                Ok(Box::pin(
-                    H3ClientStream::builder()
-                        .crypto_config(tls_config(cx, *disable_sni))
-                        .disable_grease(*disable_grease)
-                        .connect_timeout(cx.options.connect_timeout)
-                        .exchange(
-                            binder.bind_quic(bind_addr, remote_addr)?,
-                            remote_addr,
-                            server_name.clone(),
-                            path.clone(),
-                            self.clone(),
-                        ),
-                ))
+                let connect = H3ClientStream::builder()
+                    .crypto_config(tls_config(cx, *disable_sni))
+                    .disable_grease(*disable_grease)
+                    .connect_timeout(cx.options.connect_timeout)
+                    .build_with_future(
+                        binder.bind_quic(bind_addr, remote_addr)?,
+                        remote_addr,
+                        server_name.clone(),
+                        path.clone(),
+                    );
+
+                Ok(Box::pin(async move {
+                    Ok(Arc::new(connect.await?) as Arc<dyn DnsRequestSender>)
+                }))
             }
             #[cfg(feature = "__quic")]
             (ProtocolConfig::Quic { .. }, None) => {

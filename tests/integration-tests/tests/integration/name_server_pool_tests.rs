@@ -13,7 +13,7 @@ use std::task::Poll;
 use futures::{executor::block_on, future::BoxFuture};
 
 use hickory_integration::mock_client::*;
-use hickory_net::xfer::DnsHandle;
+use hickory_net::xfer::{DnsHandle, DnsRequestSender};
 use hickory_net::{DnsError, NetError, NoRecords};
 use hickory_proto::op::{DnsResponse, Query, ResponseCode};
 use hickory_proto::rr::{Name, RecordType};
@@ -106,7 +106,8 @@ fn mock_nameserver_on_send_nx<O: OnSend + Unpin>(
         configs.push(ConnectionConfig::new(protocol));
         conns.push((
             proto,
-            MockClientHandle::mock_on_send(messages, on_send.clone()),
+            Arc::new(MockClientHandle::mock_on_send(messages, on_send.clone()))
+                as Arc<dyn DnsRequestSender>,
         ));
     }
 

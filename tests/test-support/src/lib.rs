@@ -18,10 +18,10 @@ use futures_util::{AsyncRead, AsyncWrite};
 use hickory_net::{
     runtime::{DnsTcpStream, DnsUdpSocket, RuntimeProvider, TokioHandle, TokioTime},
     tls::default_provider,
-    xfer::Protocol,
+    xfer::{DnsHandle, DnsRequestSender, DnsResponseStream, Protocol},
 };
 use hickory_proto::{
-    op::{Message, OpCode, Query, ResponseCode},
+    op::{DnsRequest, Message, OpCode, Query, ResponseCode},
     rr::{
         Name, RData, Record, RecordType,
         rdata::{A, CNAME, NS, SOA, TXT},
@@ -636,6 +636,22 @@ impl AsyncWrite for MockTcpStream {
 
     fn poll_close(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Poll::Ready(Ok(()))
+    }
+}
+
+/// Adapts a [`DnsHandle`] into a [`DnsRequestSender`], for use as a mock connection
+pub struct HandleSender<H>(H);
+
+impl<H: DnsHandle> HandleSender<H> {
+    pub fn new(handle: H) -> Self {
+        Self(handle)
+    }
+}
+
+impl<H: DnsHandle> DnsRequestSender for HandleSender<H> {
+    fn send(&self, request: DnsRequest) -> DnsResponseStream {
+        let handle = self.0.clone();
+        Box::pin(async move { handle.send(request).await }).into()
     }
 }
 
