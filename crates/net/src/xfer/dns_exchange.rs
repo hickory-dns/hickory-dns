@@ -22,7 +22,7 @@ use crate::runtime::RuntimeProvider;
 use crate::runtime::Time;
 use crate::xfer::dns_handle::DnsHandle;
 use crate::xfer::{
-    BufDnsRequestStreamHandle, DEFAULT_STREAM_BUFFER_SIZE, DnsRequestSender, DnsResponseReceiver,
+    BufDnsRequestStreamHandle, DEFAULT_STREAM_BUFFER_SIZE, DnsRequestSender, DnsResponseStream,
     OneshotDnsRequest,
 };
 
@@ -104,7 +104,7 @@ impl<P: RuntimeProvider> DnsHandle for DnsExchange<P> {
 /// A Stream that will resolve to Responses after sending the request
 #[must_use = "futures do nothing unless polled"]
 pub struct DnsExchangeSend<P> {
-    result: DnsResponseReceiver,
+    result: DnsResponseStream,
     _sender: BufDnsRequestStreamHandle<P>,
 }
 

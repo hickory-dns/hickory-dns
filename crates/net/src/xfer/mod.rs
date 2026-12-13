@@ -65,32 +65,42 @@ impl Stream for DnsResponseStream {
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         use DnsResponseStreamInner::*;
 
-        // if the standard futures are done, don't poll again
-        if self.done {
-            return Poll::Ready(None);
+        let this = self.get_mut();
+        loop {
+            // if the standard futures are done, don't poll again
+            if this.done {
+                return Poll::Ready(None);
+            }
+
+            let result = match &mut this.inner {
+                Pending(receiver) => match ready!(Pin::new(receiver).poll(cx)) {
+                    Ok(stream) => {
+                        *this = stream;
+                        continue;
+                    }
+                    Err(_) => {
+                        this.done = true;
+                        Err(NetError::ConnectionClosed)
+                    }
+                },
+                Receiver(fut) => match ready!(Pin::new(fut).poll_next(cx)) {
+                    Some(Ok(x)) => Ok(x),
+                    Some(Err(e)) => Err(e),
+                    None => return Poll::Ready(None),
+                },
+                Error(err) => {
+                    this.done = true;
+                    Err(err.take().expect("cannot poll after complete"))
+                }
+                Boxed(fut) => {
+                    let x = ready!(fut.as_mut().poll(cx));
+                    this.done = true;
+                    x
+                }
+            };
+
+            return Poll::Ready(Some(result));
         }
-
-        // split mutable refs to Self
-        let Self { inner, done } = self.get_mut();
-
-        let result = match inner {
-            Receiver(fut) => match ready!(Pin::new(fut).poll_next(cx)) {
-                Some(Ok(x)) => Ok(x),
-                Some(Err(e)) => Err(e),
-                None => return Poll::Ready(None),
-            },
-            Error(err) => {
-                *done = true;
-                Err(err.take().expect("cannot poll after complete"))
-            }
-            Boxed(fut) => {
-                let x = ready!(fut.as_mut().poll(cx));
-                *done = true;
-                x
-            }
-        };
-
-        Poll::Ready(Some(result))
     }
 }
 
@@ -116,6 +126,8 @@ where
 }
 
 enum DnsResponseStreamInner {
+    /// Waiting for a background task to hand over the stream for an enqueued request
+    Pending(oneshot::Receiver<DnsResponseStream>),
     Receiver(mpsc::Receiver<Result<DnsResponse, NetError>>),
     Error(Option<NetError>),
     Boxed(BoxFuture<'static, Result<DnsResponse, NetError>>),
@@ -241,7 +253,7 @@ pub struct BufDnsRequestStreamHandle<P> {
 
 impl<P> BufDnsRequestStreamHandle<P> {
     /// Enqueue a request for the background task, returning a stream of responses
-    pub(crate) fn send(&self, request: DnsRequest) -> DnsResponseReceiver {
+    pub(crate) fn send(&self, request: DnsRequest) -> DnsResponseStream {
         debug!(
             "enqueueing message:{}:{:?}",
             request.op_code, request.queries
@@ -258,11 +270,9 @@ impl<P> BufDnsRequestStreamHandle<P> {
         });
 
         match try_send {
-            Ok(val) => val,
-            Err(err) => return DnsResponseReceiver::Err(Some(err)),
+            Ok(()) => DnsResponseStream::new(DnsResponseStreamInner::Pending(oneshot)),
+            Err(err) => DnsResponseStream::from(err),
         }
-
-        DnsResponseReceiver::Receiver(oneshot)
     }
 }
 
@@ -277,37 +287,6 @@ impl OneshotDnsRequest {
     fn oneshot(request: DnsRequest) -> (Self, oneshot::Receiver<DnsResponseStream>) {
         let (sender, receiver) = oneshot::channel();
         (Self { request, sender }, receiver)
-    }
-}
-
-/// A Stream that wraps a [`oneshot::Receiver<Stream>`] and resolves to items in the inner Stream
-#[non_exhaustive]
-pub enum DnsResponseReceiver {
-    /// The receiver
-    Receiver(oneshot::Receiver<DnsResponseStream>),
-    /// The stream once received
-    Received(DnsResponseStream),
-    /// Error during the send operation
-    Err(Option<NetError>),
-}
-
-impl Stream for DnsResponseReceiver {
-    type Item = Result<DnsResponse, NetError>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        loop {
-            *self = match &mut *self {
-                Self::Receiver(receiver) => {
-                    let receiver = Pin::new(receiver);
-                    let future = ready!(receiver.poll(cx).map_err(|_| NetError::ConnectionClosed))?;
-                    Self::Received(future)
-                }
-                Self::Received(stream) => {
-                    return stream.poll_next_unpin(cx);
-                }
-                Self::Err(err) => return Poll::Ready(err.take().map(Err)),
-            };
-        }
     }
 }
 
@@ -447,7 +426,7 @@ mod tests {
     #[tokio::test]
     async fn a_dropped_request_reports_a_closed_connection() {
         let (sender, receiver) = oneshot::channel();
-        let mut response = DnsResponseReceiver::Receiver(receiver);
+        let mut response = DnsResponseStream::new(DnsResponseStreamInner::Pending(receiver));
         drop(sender);
 
         let err = response
