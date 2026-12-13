@@ -94,7 +94,7 @@ async fn test_quic_stream() {
 
     println!("starting quic connect");
     let builder = QuicClientStreamBuilder::default().crypto_config(client_config);
-    let mut client_stream = builder
+    let client_stream = builder
         .build(server_addr, Arc::from("ns.example.com"))
         .await
         .expect("failed to connect");

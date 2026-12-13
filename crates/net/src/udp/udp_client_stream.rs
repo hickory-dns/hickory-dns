@@ -23,7 +23,7 @@ use crate::proto::rr::TSigner;
 use crate::runtime::{DnsUdpSocket, RuntimeProvider, Spawn, Time};
 use crate::udp::MAX_RECEIVE_BUFFER_SIZE;
 use crate::udp::udp_stream::NextRandomUdpSocket;
-use crate::xfer::{DnsExchange, DnsRequestSender, DnsResponseStream};
+use crate::xfer::{DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseStream};
 
 /// A UDP client stream of DNS binary packets.
 ///
@@ -72,7 +72,7 @@ impl<P> Display for UdpClientStream<P> {
 }
 
 impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
-    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }
@@ -100,6 +100,12 @@ impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
             }
         })
         .into()
+    }
+}
+
+impl<P: RuntimeProvider> DnsExchangeStream for UdpClientStream<P> {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
+        DnsRequestSender::send(self, request)
     }
 
     fn shutdown(&mut self) {
@@ -722,7 +728,7 @@ mod tests {
         });
 
         // Set up client.
-        let mut stream = UdpClientStream::builder(server_addr, provider)
+        let stream = UdpClientStream::builder(server_addr, provider)
             .with_timeout(Some(Duration::from_millis(500)))
             .build();
 
@@ -787,7 +793,7 @@ mod tests {
         });
 
         // Set up client.
-        let mut stream = UdpClientStream::builder(server_addr, provider)
+        let stream = UdpClientStream::builder(server_addr, provider)
             .with_timeout(Some(Duration::from_millis(500)))
             .build();
 

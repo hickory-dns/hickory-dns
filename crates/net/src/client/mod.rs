@@ -42,7 +42,7 @@ use crate::{
     runtime::RuntimeProvider,
     xfer::{
         BufDnsStreamHandle, DnsClientStream, DnsExchange, DnsExchangeBackground, DnsExchangeSend,
-        DnsHandle, DnsMultiplexer, DnsRequestSender,
+        DnsExchangeStream, DnsHandle, DnsMultiplexer,
     },
 };
 
@@ -99,8 +99,8 @@ impl<P: RuntimeProvider> Client<P> {
         Self::from_sender(DnsMultiplexer::new(stream, stream_handle).with_timeout(timeout_duration))
     }
 
-    /// Creates a Client from an existing DnsRequestSender
-    pub fn from_sender<S: DnsRequestSender>(
+    /// Creates a Client from an existing [`DnsExchangeStream`]
+    pub fn from_sender<S: DnsExchangeStream>(
         sender: S,
     ) -> (Self, DnsExchangeBackground<S, P::Timer>) {
         let (exchange, bg) = DnsExchange::from_stream(sender);

@@ -25,7 +25,7 @@ use rand::RngExt;
 use tracing::debug;
 
 use super::{
-    BufDnsStreamHandle, DnsClientStream, DnsRequestSender, DnsResponseStream, ignore_send,
+    BufDnsStreamHandle, DnsClientStream, DnsExchangeStream, DnsResponseStream, ignore_send,
 };
 use crate::proto::op::{DnsRequest, DnsResponse, SerialMessage};
 #[cfg(feature = "__dnssec")]
@@ -199,7 +199,7 @@ impl<S: DnsClientStream> DnsMultiplexer<S> {
     }
 }
 
-impl<S: DnsClientStream> DnsRequestSender for DnsMultiplexer<S> {
+impl<S: DnsClientStream> DnsExchangeStream for DnsMultiplexer<S> {
     fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")

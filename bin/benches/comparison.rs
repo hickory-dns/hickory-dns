@@ -18,7 +18,7 @@ use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStream;
 use hickory_net::udp::UdpClientStream;
-use hickory_net::xfer::{DnsMultiplexer, DnsRequestSender};
+use hickory_net::xfer::{DnsExchangeStream, DnsMultiplexer};
 use hickory_proto::op::ResponseCode;
 use hickory_proto::rr::rdata::A;
 use hickory_proto::rr::{DNSClass, Name, RData, RecordType};
@@ -100,7 +100,7 @@ fn hickory_process() -> (NamedProcess, u16) {
 }
 
 /// Runs the bench tesk using the specified client
-fn bench<S: DnsRequestSender>(b: &mut Bencher, sender: S) {
+fn bench<S: DnsExchangeStream>(b: &mut Bencher, sender: S) {
     let io_loop = Runtime::new().unwrap();
     let (mut client, bg) = Client::<TokioRuntimeProvider>::from_sender(sender);
     io_loop.spawn(bg);

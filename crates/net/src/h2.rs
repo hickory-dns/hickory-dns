@@ -31,7 +31,9 @@ use crate::http::{HttpSender, RequestContext, SetHeaders, Version, fetch_body};
 use crate::proto::op::DnsRequest;
 use crate::runtime::iocompat::AsyncIoStdAsTokio;
 use crate::runtime::{DnsTcpStream, RuntimeProvider, Spawn};
-use crate::xfer::{CONNECT_TIMEOUT, DnsExchange, DnsRequestSender, DnsResponseStream};
+use crate::xfer::{
+    CONNECT_TIMEOUT, DnsExchange, DnsExchangeStream, DnsRequestSender, DnsResponseStream,
+};
 
 /// A DNS client connection for DNS-over-HTTPS
 #[derive(Clone)]
@@ -85,11 +87,17 @@ impl HttpSender for HttpsClientStream {
 }
 
 impl DnsRequestSender for HttpsClientStream {
-    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
+    fn send(&self, request: DnsRequest) -> DnsResponseStream {
         if self.is_shutdown {
             panic!("can not send messages after stream is shutdown")
         }
         self.send_request(request)
+    }
+}
+
+impl DnsExchangeStream for HttpsClientStream {
+    fn send(&mut self, request: DnsRequest) -> DnsResponseStream {
+        DnsRequestSender::send(self, request)
     }
 
     fn shutdown(&mut self) {
@@ -293,7 +301,7 @@ mod tests {
         let https_builder = HttpsClientStream::builder(Arc::new(client_config), provider);
         let connect = https_builder.build(google, Arc::from("dns.google"), Arc::from("/dns-query"));
 
-        let mut https = connect.await.expect("https connect failed");
+        let https = connect.await.expect("https connect failed");
 
         let response = https
             .send(request)
@@ -366,7 +374,7 @@ mod tests {
             Arc::from("/dns-query"),
         );
 
-        let mut https = connect.await.expect("https connect failed");
+        let https = connect.await.expect("https connect failed");
 
         let response = https
             .send(request)
@@ -438,7 +446,7 @@ mod tests {
             Arc::from("/dns-query"),
         );
 
-        let mut https = connect.await.expect("https connect failed");
+        let https = connect.await.expect("https connect failed");
 
         let response = https
             .send(request)
