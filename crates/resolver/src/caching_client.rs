@@ -347,9 +347,9 @@ where
             // TODO: this needs to be enhanced for SRV
             let mut found_name = false;
             let mut found_cname_target = false;
-            // Scan through all sections to determine what we found.
+            // Scan the answer section to determine what we found.
             // We need this first pass to decide our strategy: return complete message vs filter
-            for r in message.all_sections() {
+            for r in &message.answers {
                 // restrict to the RData type requested
                 if query.query_class != r.dns_class {
                     continue;
@@ -382,7 +382,7 @@ where
                 if needs_filtering {
                     // Filter records that belong in ANSWER section only
                     // Don't include records from ADDITIONAL/AUTHORITY here - they're preserved as-is below
-                    preserved_records.extend(message.all_sections().filter_map(|r| {
+                    preserved_records.extend(message.answers.iter().filter_map(|r| {
                         // because this resolved potentially recursively, we want the min TTL from the chain
                         let ttl = cname_ttl.min(r.ttl);
                         let mut r = r.clone();
@@ -426,7 +426,7 @@ where
             // We didn't find the answer - need to continue following CNAME chain
             // Only accumulate ANSWER-section records (CNAMEs) for next hop
             // AUTHORITY and ADDITIONAL records stay with their original message and are not carried forward
-            preserved_records.extend(message.take_all_sections().filter_map(|mut r| {
+            preserved_records.extend(message.answers.drain(..).filter_map(|mut r| {
                 // because this resolved potentially recursively, we want the min TTL from the chain
                 r.ttl = cname_ttl.min(r.ttl);
 
@@ -856,6 +856,64 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(additionals.contains(&RData::A(A::new(127, 0, 0, 1))));
         assert!(additionals.contains(&RData::AAAA(AAAA::new(0, 0, 0, 0, 0, 0, 0, 1))));
+    }
+
+    #[test]
+    fn test_additional_section_is_not_used_as_answer() {
+        subscribe();
+
+        // Response to `www.example.com. A` that returns the CNAME in the answer section, and
+        // places an address for the CNAME target in the additional section.
+        let mut message = Message::response(0, OpCode::Query);
+        message.add_query(Query::new(
+            Name::from_str("www.example.com.").unwrap(),
+            RecordType::A,
+        ));
+        message.insert_answers(vec![Record::from_rdata(
+            Name::from_str("www.example.com.").unwrap(),
+            86400,
+            RData::CNAME(CNAME(Name::from_str("actual.example.com.").unwrap())),
+        )]);
+        message.insert_additionals(vec![Record::from_rdata(
+            Name::from_str("actual.example.com.").unwrap(),
+            86400,
+            RData::A(A::new(192, 0, 2, 1)),
+        )]);
+
+        // Response to the follow-up query for the CNAME target.
+        let mut target_message = Message::response(0, OpCode::Query);
+        target_message.add_query(Query::new(
+            Name::from_str("actual.example.com.").unwrap(),
+            RecordType::A,
+        ));
+        target_message.insert_answers(vec![Record::from_rdata(
+            Name::from_str("actual.example.com.").unwrap(),
+            86400,
+            RData::A(A::new(198, 51, 100, 1)),
+        )]);
+
+        let cache = ResponseCache::new(2, TtlConfig::default());
+        let client = mock(vec![
+            Ok(DnsResponse::from_message(target_message).unwrap()),
+            Ok(DnsResponse::from_message(message).unwrap()),
+        ]);
+        let client = CachingClient::with_cache(cache, client, false);
+
+        let lookup = block_on(CachingClient::inner_lookup(
+            Query::new(Name::from_str("www.example.com.").unwrap(), RecordType::A),
+            DnsRequestOptions::default(),
+            client,
+            vec![],
+            DepthTracker::default(),
+        ))
+        .expect("lookup failed");
+
+        let answers = lookup
+            .answers()
+            .iter()
+            .map(|r| r.data.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(answers, vec![RData::A(A::new(198, 51, 100, 1))]);
     }
 
     #[test]
@@ -1920,16 +1978,18 @@ mod tests {
         let mut client = CachingClient::with_cache(lru, mock(vec![error()]), false);
 
         let mut message = Message::query();
-        message.insert_answers(vec![Record::from_rdata(
-            Name::from_str("ttl.example.com.").unwrap(),
-            first,
-            RData::CNAME(CNAME(Name::from_str("actual.example.com.").unwrap())),
-        )]);
-        message.insert_additionals(vec![Record::from_rdata(
-            Name::from_str("actual.example.com.").unwrap(),
-            second,
-            RData::A(A::new(127, 0, 0, 1)),
-        )]);
+        message.insert_answers(vec![
+            Record::from_rdata(
+                Name::from_str("ttl.example.com.").unwrap(),
+                first,
+                RData::CNAME(CNAME(Name::from_str("actual.example.com.").unwrap())),
+            ),
+            Record::from_rdata(
+                Name::from_str("actual.example.com.").unwrap(),
+                second,
+                RData::A(A::new(127, 0, 0, 1)),
+            ),
+        ]);
 
         let records = CachingClient::handle_noerror(
             &mut client,
