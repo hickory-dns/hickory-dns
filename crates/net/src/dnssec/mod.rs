@@ -756,8 +756,10 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             }
 
             // Make an un-verified request for the NS RRset at this ancestor name.
-            let query = Query::new(ancestor.clone(), RecordType::NS);
-            let result = self.handle.lookup(query.clone(), options).await;
+            let result = self
+                .handle
+                .lookup(Query::new(ancestor.clone(), RecordType::NS), options)
+                .await;
             match result {
                 Ok(response) => {
                     if response.all_sections().any(|record| {
@@ -767,12 +769,7 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
                     }
                 }
                 Err(e) if e.is_no_records_found() || e.is_nx_domain() => {}
-                Err(net) => {
-                    return Err(ProofError::new(
-                        Proof::Bogus,
-                        ProofErrorKind::Net { query, net },
-                    ));
-                }
+                Err(error) => debug!(%ancestor, %error, "NS lookup failed, trying parent"),
             }
 
             ancestor = ancestor.base_name();
