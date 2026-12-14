@@ -30,7 +30,7 @@ use crate::{
     net::{DnsError, DnsHandle, NetError, NoRecords},
     proto::{
         access_control::{AccessControlSet, AccessControlSetBuilder},
-        op::{DnsRequestOptions, Message, Query},
+        op::{DnsRequestOptions, Message, Query, ResponseCode},
         rr::{
             Name, RData,
             RData::CNAME,
@@ -910,11 +910,12 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         for ns in nameservers {
             let record_name = ns.0.clone();
 
+            let is_in_bailiwick = is_subzone(zone, &record_name);
             // For child nameservers of zone, we can reuse the pool that was passed in as
             // nameserver_pool, but for a non-child nameservers we need to get an appropriate pool.
             // To avoid incrementing the depth counter for each nameserver, we'll use the passed in
             // depth as a fixed base for the nameserver lookups
-            let nameserver_pool = if !is_subzone(zone, &record_name) {
+            let nameserver_pool = if !is_in_bailiwick {
                 match Box::pin(self.ns_pool_for_name(
                     record_name.clone(),
                     request_time,
@@ -937,58 +938,83 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
                 nameserver_pool.clone()
             };
 
-            pool_queries.push((nameserver_pool, record_name));
+            pool_queries.push((nameserver_pool, record_name, is_in_bailiwick));
         }
 
         let mut futures = FuturesUnordered::new();
 
-        for (pool, query_name) in pool_queries.iter() {
+        for (pool, query_name, is_in_bailiwick) in pool_queries.iter() {
             for rec_type in [RecordType::A, RecordType::AAAA] {
                 let query = Query::new(query_name.clone(), rec_type);
                 limits.try_charge_query(&query)?;
-                futures.push(pool.lookup(query, self.request_options));
+                let expected_name = query_name.clone();
+                let in_bailiwick = *is_in_bailiwick;
+                let lookup = pool.lookup(query, self.request_options);
+                futures.push(async move { (expected_name, rec_type, in_bailiwick, lookup.await) });
             }
         }
 
         let mut ttl = u32::MAX;
 
-        while let Some(next) = futures.next().await {
+        while let Some((query_name, rec_type, is_in_bailiwick, next)) = futures.next().await {
             let response = match next {
                 Ok(response) => response,
                 Err(e) => {
-                    warn!("append_ips_from_lookup: resolution failed failed: {e}");
+                    warn!("append_ips_from_lookup: resolution failed: {e}");
                     continue;
                 }
             };
 
             debug!("append_ips_from_lookup: A or AAAA response: {response:?}");
-            config.extend(
-                response
-                    .into_message()
-                    .answers
-                    .into_iter()
-                    .filter_map(|answer| {
-                        let ip = answer.data.ip_addr()?;
+            let message = response.into_message();
+            let is_parent_referral = is_in_bailiwick
+                && message.response_code == ResponseCode::NoError
+                && !message.authoritative
+                && message.answers.is_empty()
+                && message
+                    .authorities
+                    .iter()
+                    .all(|record| record.record_type() != RecordType::SOA)
+                && message.authorities.iter().any(|record| {
+                    matches!(&record.data, RData::NS(ns) if ns.0 == query_name)
+                        && is_subzone(zone, &record.name)
+                        && is_subzone(&record.name, &query_name)
+                });
 
-                        if self.name_server_filter.denied(ip) {
-                            debug!(
-                                %ip,
-                                "append_ips_from_lookup: ignoring address due to \
-                                do_not_query"
-                            );
-                            return None;
-                        }
+            let records = if !message.answers.is_empty() {
+                message.answers
+            } else if is_parent_referral {
+                // Parent zone queries for in-bailiwick child nameservers return referrals with glue
+                // in the additional section.
+                let mut additionals = message.additionals;
+                additionals
+                    .retain(|record| record.name == query_name && record.record_type() == rec_type);
+                additionals
+            } else {
+                Vec::new()
+            };
 
-                        if answer.ttl < ttl {
-                            ttl = answer.ttl;
-                        }
+            config.extend(records.into_iter().filter_map(|record| {
+                let ip = record.data.ip_addr()?;
 
-                        Some(name_server_config(
-                            ip,
-                            &self.pool_context.opportunistic_encryption,
-                        ))
-                    }),
-            );
+                if self.name_server_filter.denied(ip) {
+                    debug!(
+                        %ip,
+                        "append_ips_from_lookup: ignoring address due to \
+                        do_not_query"
+                    );
+                    return None;
+                }
+
+                if record.ttl < ttl {
+                    ttl = record.ttl;
+                }
+
+                Some(name_server_config(
+                    ip,
+                    &self.pool_context.opportunistic_encryption,
+                ))
+            }));
         }
 
         Ok((ttl, depth))

@@ -1605,6 +1605,316 @@ async fn cname_chain_answer_order_for_cname_query() -> Result<(), NetError> {
     Ok(())
 }
 
+#[tokio::test]
+async fn in_bailiwick_ns_cache_eviction_after_authoritative_ns_lookup() -> Result<(), NetError> {
+    subscribe();
+
+    let tld_zone = Name::from_ascii("testing.")?;
+    let tld_ns = Name::from_ascii("testing.testing.")?;
+    let leaf_zone = Name::from_ascii("alibabadns.testing.")?;
+    let leaf_ns = Name::from_ascii("ns1.alibabadns.testing.")?;
+    let host1 = Name::from_ascii("host1.alibabadns.testing.")?;
+    let host2 = Name::from_ascii("host2.alibabadns.testing.")?;
+    let host1_ip = Ipv4Addr::new(192, 0, 2, 1);
+    let host2_ip = Ipv4Addr::new(192, 0, 2, 2);
+
+    let other1_zone = Name::from_ascii("other1.testing.")?;
+    let other1_ns = Name::from_ascii("ns.other1.testing.")?;
+    let other1_host = Name::from_ascii("www.other1.testing.")?;
+    let other1_ip = Ipv4Addr::new(10, 0, 6, 1);
+
+    let other2_zone = Name::from_ascii("other2.testing.")?;
+    let other2_ns = Name::from_ascii("ns.other2.testing.")?;
+    let other2_host = Name::from_ascii("www.other2.testing.")?;
+    let other2_ip = Ipv4Addr::new(10, 0, 7, 1);
+
+    let responses = vec![
+        MockResponse::new(ROOT_IP, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, TLD_IP)
+            .with_aa(false),
+        // Parent TLD returns standard referral + glue for NS, A, and AAAA queries under leaf_zone
+        MockResponse::new(TLD_IP, &leaf_zone, RecordType::NS)
+            .with_ttl(172800)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .a_glue(&leaf_ns, LEAF_IP)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_ns, RecordType::A)
+            .with_ttl(172800)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .a_glue(&leaf_ns, LEAF_IP)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_ns, RecordType::AAAA)
+            .with_ttl(172800)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .a_glue(&leaf_ns, LEAF_IP)
+            .with_aa(false),
+        // Authoritative leaf server answers NS authoritatively WITHOUT glue (like alibabadns.com)
+        MockResponse::new(LEAF_IP, &leaf_zone, RecordType::NS)
+            .with_ttl(86400)
+            .ns_answer(&leaf_zone, &leaf_ns)
+            .with_aa(true),
+        MockResponse::new(LEAF_IP, &host1, RecordType::NS)
+            .soa_authority(&leaf_zone, &leaf_ns, &leaf_zone),
+        MockResponse::new(LEAF_IP, &host1, RecordType::A).a(&host1, host1_ip),
+        MockResponse::new(LEAF_IP, &host2, RecordType::NS)
+            .soa_authority(&leaf_zone, &leaf_ns, &leaf_zone),
+        MockResponse::new(LEAF_IP, &host2, RecordType::A).a(&host2, host2_ip),
+        // Two unrelated zones to evict leaf_zone from the small name_server_cache
+        MockResponse::new(TLD_IP, &other1_zone, RecordType::NS)
+            .ns_referral(&other1_zone, &other1_ns)
+            .a_glue(&other1_ns, other1_ip)
+            .with_aa(false),
+        MockResponse::new(other1_ip, &other1_host, RecordType::NS).soa_authority(
+            &other1_zone,
+            &other1_ns,
+            &other1_zone,
+        ),
+        MockResponse::new(other1_ip, &other1_host, RecordType::A).a(&other1_host, other1_ip),
+        MockResponse::new(TLD_IP, &other2_zone, RecordType::NS)
+            .ns_referral(&other2_zone, &other2_ns)
+            .a_glue(&other2_ns, other2_ip)
+            .with_aa(false),
+        MockResponse::new(other2_ip, &other2_host, RecordType::NS).soa_authority(
+            &other2_zone,
+            &other2_ns,
+            &other2_zone,
+        ),
+        MockResponse::new(other2_ip, &other2_host, RecordType::A).a(&other2_host, other2_ip),
+    ];
+
+    let provider = MockProvider::new(MockNetworkHandler::new(responses));
+    let recursor = Recursor::with_options(
+        &[ROOT_IP.into()],
+        RecursorOptions {
+            ns_cache_size: 2,
+            response_cache_size: 64,
+            deny_server: Vec::new(),
+            ..RecursorOptions::default()
+        },
+        provider,
+    )?;
+
+    let now = Instant::now();
+
+    let response = recursor
+        .resolve(Query::new(host1.clone(), RecordType::A), now, false)
+        .await?;
+    assert_eq!(response.response_code, ResponseCode::NoError);
+
+    let response = recursor
+        .resolve(Query::new(leaf_zone.clone(), RecordType::NS), now, false)
+        .await?;
+    assert_eq!(response.response_code, ResponseCode::NoError);
+
+    recursor
+        .resolve(Query::new(other1_host, RecordType::A), now, false)
+        .await?;
+    recursor
+        .resolve(Query::new(other2_host, RecordType::A), now, false)
+        .await?;
+
+    let response = recursor
+        .resolve(Query::new(host2.clone(), RecordType::A), now, false)
+        .await?;
+    assert_eq!(response.response_code, ResponseCode::NoError);
+    assert!(
+        response
+            .answers
+            .iter()
+            .any(|record| record.data.ip_addr() == Some(host2_ip.into()))
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn in_bailiwick_glueless_ns_referral_fetches_parent_glue_from_additionals()
+-> Result<(), NetError> {
+    subscribe();
+
+    let tld_zone = Name::from_ascii("testing.")?;
+    let tld_ns = Name::from_ascii("testing.testing.")?;
+    let leaf_zone = Name::from_ascii("hickory-dns.testing.")?;
+    let leaf_ns = Name::from_ascii("ns1.hickory-dns.testing.")?;
+    let unrelated_ns = Name::from_ascii("evil.unrelated.testing.")?;
+    let unrelated_ip = Ipv4Addr::new(198, 51, 100, 99);
+    let host = Name::from_ascii("www.hickory-dns.testing.")?;
+    let host_ip = Ipv4Addr::new(192, 0, 2, 42);
+
+    let responses = vec![
+        MockResponse::new(ROOT_IP, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, TLD_IP)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_zone, RecordType::NS)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_ns, RecordType::A)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .a_glue(&leaf_ns, LEAF_IP)
+            .a_glue(&unrelated_ns, unrelated_ip)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_ns, RecordType::AAAA)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .a_glue(&leaf_ns, LEAF_IP)
+            .with_aa(false),
+        MockResponse::new(LEAF_IP, &host, RecordType::NS)
+            .soa_authority(&leaf_zone, &leaf_ns, &leaf_zone),
+        MockResponse::new(LEAF_IP, &host, RecordType::A).a(&host, host_ip),
+    ];
+
+    let provider = MockProvider::new(MockNetworkHandler::new(responses));
+    let recursor = Recursor::with_options(
+        &[ROOT_IP.into()],
+        RecursorOptions {
+            deny_server: Vec::new(),
+            ..RecursorOptions::default()
+        },
+        provider.clone(),
+    )?;
+
+    let response = recursor
+        .resolve(Query::new(host, RecordType::A), Instant::now(), false)
+        .await?;
+    assert_eq!(response.response_code, ResponseCode::NoError);
+    assert!(
+        response
+            .answers
+            .iter()
+            .any(|record| record.data.ip_addr() == Some(host_ip.into()))
+    );
+    assert!(
+        provider.queries(&unrelated_ip.into()).is_empty(),
+        "unrelated additional glue record must not be added to the nameserver pool"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn out_of_bailiwick_ns_lookup_ignores_referral_additionals() -> Result<(), NetError> {
+    subscribe();
+
+    let tld_zone = Name::from_ascii("testing.")?;
+    let tld_ns = Name::from_ascii("testing.testing.")?;
+    let leaf_zone = Name::from_ascii("victim.testing.")?;
+    let ns_zone = Name::from_ascii("ns-host.testing.")?;
+    let ns_zone_ns = Name::from_ascii("ns.ns-host.testing.")?;
+    let ns_zone_ip = Ipv4Addr::new(10, 0, 8, 1);
+    let oob_ns = Name::from_ascii("dns1.ns-host.testing.")?;
+    let forged_ip = Ipv4Addr::new(198, 51, 100, 77);
+    let host = Name::from_ascii("www.victim.testing.")?;
+
+    let responses = vec![
+        MockResponse::new(ROOT_IP, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, TLD_IP)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_zone, RecordType::NS)
+            .ns_referral(&leaf_zone, &oob_ns)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &ns_zone, RecordType::NS)
+            .ns_referral(&ns_zone, &ns_zone_ns)
+            .a_glue(&ns_zone_ns, ns_zone_ip)
+            .with_aa(false),
+        MockResponse::new(ns_zone_ip, &oob_ns, RecordType::NS).soa_authority(
+            &ns_zone,
+            &ns_zone_ns,
+            &ns_zone,
+        ),
+        MockResponse::new(ns_zone_ip, &oob_ns, RecordType::A)
+            .ns_referral(&ns_zone, &oob_ns)
+            .a_glue(&oob_ns, forged_ip)
+            .with_aa(false),
+        MockResponse::new(ns_zone_ip, &oob_ns, RecordType::AAAA).soa_authority(
+            &ns_zone,
+            &ns_zone_ns,
+            &ns_zone,
+        ),
+    ];
+
+    let provider = MockProvider::new(MockNetworkHandler::new(responses));
+    let recursor = Recursor::with_options(
+        &[ROOT_IP.into()],
+        RecursorOptions {
+            deny_server: Vec::new(),
+            ..RecursorOptions::default()
+        },
+        provider.clone(),
+    )?;
+
+    let response = recursor
+        .resolve(Query::new(host, RecordType::A), Instant::now(), false)
+        .await;
+    assert!(
+        response.is_err(),
+        "out-of-bailiwick NS lookup must not accept additional-section glue: {response:?}"
+    );
+    assert!(
+        provider.queries(&forged_ip.into()).is_empty(),
+        "forged additional IP must never be queried"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn in_bailiwick_stale_ns_not_in_parent_referral_is_rejected() -> Result<(), NetError> {
+    subscribe();
+
+    let tld_zone = Name::from_ascii("testing.")?;
+    let tld_ns = Name::from_ascii("testing.testing.")?;
+    let leaf_zone = Name::from_ascii("migrated.testing.")?;
+    let stale_ns = Name::from_ascii("ns-old.migrated.testing.")?;
+    let current_ns = Name::from_ascii("ns-new.migrated.testing.")?;
+    let stale_ip = Ipv4Addr::new(198, 51, 100, 88);
+    let host = Name::from_ascii("www.migrated.testing.")?;
+
+    let responses = vec![
+        MockResponse::new(ROOT_IP, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, TLD_IP)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_zone, RecordType::NS)
+            .ns_referral(&leaf_zone, &stale_ns)
+            .with_aa(false),
+        // Parent's live referral now delegates only to current_ns, not stale_ns, even though
+        // stale_ns glue is still present in additionals.
+        MockResponse::new(TLD_IP, &stale_ns, RecordType::A)
+            .ns_referral(&leaf_zone, &current_ns)
+            .a_glue(&stale_ns, stale_ip)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &stale_ns, RecordType::AAAA)
+            .ns_referral(&leaf_zone, &current_ns)
+            .with_aa(false),
+    ];
+
+    let provider = MockProvider::new(MockNetworkHandler::new(responses));
+    let recursor = Recursor::with_options(
+        &[ROOT_IP.into()],
+        RecursorOptions {
+            deny_server: Vec::new(),
+            ..RecursorOptions::default()
+        },
+        provider.clone(),
+    )?;
+
+    let response = recursor
+        .resolve(Query::new(host, RecordType::A), Instant::now(), false)
+        .await;
+    assert!(
+        response.is_err(),
+        "additional glue for an NS not delegated in parent authorities must be rejected: {response:?}"
+    );
+    assert!(
+        provider.queries(&stale_ip.into()).is_empty(),
+        "stale NS IP must never be queried"
+    );
+
+    Ok(())
+}
+
 mod ghost_domain;
 
 const ROOT_IP: Ipv4Addr = Ipv4Addr::new(10, 0, 1, 1);
