@@ -468,7 +468,7 @@ impl ProtocolConfig {
 /// Clone the pool's TLS client configuration, turning off SNI if requested.
 #[cfg(feature = "__tls")]
 fn tls_config(cx: &PoolContext, disable_sni: bool) -> rustls::ClientConfig {
-    let mut config = cx.network.config.clone();
+    let mut config = cx.network.tls.clone();
     if disable_sni {
         config.enable_sni = false;
     }
@@ -481,7 +481,7 @@ fn tls_config(cx: &PoolContext, disable_sni: bool) -> rustls::ClientConfig {
 pub struct NetworkContext {
     /// The TLS configuration to use for secure connections.
     #[cfg(feature = "__tls")]
-    pub config: rustls::ClientConfig,
+    pub tls: rustls::ClientConfig,
 }
 
 impl NetworkContext {
@@ -489,7 +489,7 @@ impl NetworkContext {
     pub fn new() -> Result<Self, NetError> {
         Ok(Self {
             #[cfg(feature = "__tls")]
-            config: client_config()?,
+            tls: client_config()?,
         })
     }
 
@@ -499,7 +499,7 @@ impl NetworkContext {
     /// encryption which requires the peer certificate not be verified.
     #[cfg(feature = "__tls")]
     pub fn insecure_skip_verify(&mut self) {
-        self.config
+        self.tls
             .dangerous()
             .set_certificate_verifier(Arc::new(NoCertificateVerification::default()))
     }
