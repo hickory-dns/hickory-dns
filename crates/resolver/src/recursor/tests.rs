@@ -1170,14 +1170,17 @@ mod metrics {
         BOGUS_ANSWERS_TOTAL, INDETERMINATE_ANSWERS_TOTAL, INSECURE_ANSWERS_TOTAL,
         SECURE_ANSWERS_TOTAL, VALIDATED_RESPONSE_CACHE_SIZE,
     };
-    use crate::metrics::recursor::{
-        CACHE_HIT_DURATION, CACHE_HIT_TOTAL, CACHE_MISS_DURATION, CACHE_MISS_TOTAL,
-        CONNECTION_CACHE_SIZE, IN_FLIGHT_QUERIES, NAME_SERVER_CACHE_SIZE, OUTGOING_QUERIES_TOTAL,
-        RESPONSE_CACHE_SIZE,
-    };
     #[cfg(feature = "__dnssec")]
     use crate::recursor::DnssecConfig;
     use crate::recursor::DnssecPolicy;
+    use crate::{
+        config::NetworkConfig,
+        metrics::recursor::{
+            CACHE_HIT_DURATION, CACHE_HIT_TOTAL, CACHE_MISS_DURATION, CACHE_MISS_TOTAL,
+            CONNECTION_CACHE_SIZE, IN_FLIGHT_QUERIES, NAME_SERVER_CACHE_SIZE,
+            OUTGOING_QUERIES_TOTAL, RESPONSE_CACHE_SIZE,
+        },
+    };
 
     #[test]
     fn test_recursor_metrics() {
@@ -1222,6 +1225,7 @@ mod metrics {
                     deny_server: Vec::new(),
                     ..RecursorOptions::default()
                 },
+                NetworkConfig::default(),
                 provider,
             )
             .unwrap();

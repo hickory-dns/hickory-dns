@@ -14,11 +14,11 @@ use ipconfig::computer::{get_domain, get_search_list};
 use ipconfig::get_adapters;
 
 use super::sanitize::parse_search_domains;
-use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
+use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ResolverOpts};
 use crate::proto::ProtoError;
 use crate::proto::rr::Name;
 
-pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts), ProtoError> {
+pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), ProtoError> {
     let adapters = get_adapters().map_err(|e| format!("ipconfig::get_adapters() failed: {e}"))?;
 
     let servers = adapters
@@ -52,6 +52,7 @@ pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts), ProtoError> 
     Ok((
         ResolverConfig::from_parts(Some(domain), search_list, name_servers),
         ResolverOpts::default(),
+        NetworkConfig::default(),
     ))
 }
 

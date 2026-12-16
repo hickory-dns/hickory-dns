@@ -41,7 +41,10 @@ use test_support::{
     MockNetworkHandler, MockProvider, MockResponse, MockTcpStream, MockUdpSocket, subscribe,
 };
 
-use crate::recursor::{DnssecPolicy, Recursor, RecursorOptions};
+use crate::{
+    config::NetworkConfig,
+    recursor::{DnssecPolicy, Recursor, RecursorOptions},
+};
 
 #[tokio::test]
 async fn test_ghost_domain() {
@@ -154,6 +157,7 @@ async fn test_ghost_domain() {
             deny_server: Vec::new(),
             ..Default::default()
         },
+        NetworkConfig::default(),
         provider,
     )
     .unwrap();

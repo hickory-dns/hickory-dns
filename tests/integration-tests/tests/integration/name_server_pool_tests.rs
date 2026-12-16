@@ -17,9 +17,12 @@ use hickory_net::xfer::{DnsHandle, DnsRequestSender};
 use hickory_net::{DnsError, NetError, NoRecords};
 use hickory_proto::op::{DnsResponse, Query, ResponseCode};
 use hickory_proto::rr::{Name, RecordType};
-use hickory_resolver::config::{NameServerConfig, ResolverOpts, ServerOrderingStrategy};
-use hickory_resolver::{ConnectionConfig, ProtocolConfig};
-use hickory_resolver::{NameServer, NameServerPool, NetworkContext, PoolContext};
+use hickory_resolver::config::{
+    NameServerConfig, NetworkConfig, ResolverOpts, ServerOrderingStrategy,
+};
+use hickory_resolver::{
+    ConnectionConfig, NameServer, NameServerPool, NetworkContext, PoolContext, ProtocolConfig,
+};
 use test_support::subscribe;
 
 const DEFAULT_SERVER_ADDR: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -131,7 +134,10 @@ fn mock_nameserver_pool_on_send<O: OnSend + Unpin>(
 ) -> MockedNameServerPool<O> {
     NameServerPool::from_nameservers(
         servers,
-        Arc::new(PoolContext::new(options, NetworkContext::new().unwrap())),
+        Arc::new(PoolContext::new(
+            options,
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
+        )),
     )
 }
 

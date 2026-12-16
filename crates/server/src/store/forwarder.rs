@@ -24,7 +24,7 @@ use crate::{
     proto::rr::{LowerName, Name, RecordType},
     resolver::{
         ConnectionProvider, Resolver,
-        config::{NameServerConfig, ResolveHosts, ResolverConfig, ResolverOpts},
+        config::{NameServerConfig, NetworkConfig, ResolveHosts, ResolverConfig, ResolverOpts},
     },
     server::Request,
     zone_handler::{
@@ -98,6 +98,7 @@ impl<P: ConnectionProvider> ForwardZoneHandlerBuilder<P> {
 
         let name_servers = config.name_servers;
         let mut options = config.options.unwrap_or_default();
+        let network = config.network;
 
         // See RFC 1034, Section 4.3.2:
         // "If the data at the node is a CNAME, and QTYPE doesn't match
@@ -126,7 +127,8 @@ impl<P: ConnectionProvider> ForwardZoneHandlerBuilder<P> {
 
         let config = ResolverConfig::from_parts(domain, search, name_servers);
 
-        let mut resolver_builder = Resolver::builder_with_config(config, runtime);
+        let mut resolver_builder =
+            Resolver::builder_with_config(config, runtime).with_network(network);
 
         #[cfg(feature = "__dnssec")]
         match (trust_anchor, &options.trust_anchor) {
@@ -164,11 +166,12 @@ impl<P: ConnectionProvider> ForwardZoneHandler<P> {
     /// Construct a new [`ForwardZoneHandler`] via [`ForwardZoneHandlerBuilder`], using the operating
     /// system's resolver configuration.
     pub fn builder(runtime: P) -> anyhow::Result<ForwardZoneHandlerBuilder<P>> {
-        let (resolver_config, options) = hickory_resolver::system_conf::read_system_conf()
+        let (resolver_config, options, network) = hickory_resolver::system_conf::read_system_conf()
             .context("error reading system configuration")?;
         let forward_config = ForwardConfig {
             name_servers: resolver_config.name_servers().to_owned(),
             options: Some(options),
+            network,
         };
         let mut builder = Self::builder_with_config(forward_config, runtime);
         if let Some(domain) = resolver_config.domain() {
@@ -298,4 +301,7 @@ pub struct ForwardConfig {
     pub name_servers: Vec<NameServerConfig>,
     /// Resolver options
     pub options: Option<ResolverOpts>,
+    /// Network configuration for connections to the upstream name servers
+    #[serde(default)]
+    pub network: NetworkConfig,
 }

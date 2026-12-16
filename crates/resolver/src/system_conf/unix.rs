@@ -23,17 +23,19 @@ use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ResolverOpt
 use crate::net::NetError;
 use crate::proto::rr::Name;
 
-pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts), NetError> {
+pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {
     read_resolv_conf("/etc/resolv.conf")
 }
 
-fn read_resolv_conf<P: AsRef<Path>>(path: P) -> Result<(ResolverConfig, ResolverOpts), NetError> {
+fn read_resolv_conf<P: AsRef<Path>>(
+    path: P,
+) -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {
     parse_resolv_conf(fs::read(path)?)
 }
 
 pub fn parse_resolv_conf(
     data: impl AsRef<[u8]>,
-) -> Result<(ResolverConfig, ResolverOpts), NetError> {
+) -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {
     let (parsed_conf, errors) = resolv_conf::Config::parse_with_errors(data.as_ref());
     for error in errors {
         warn!(%error, "error parsing resolv.conf");
@@ -44,7 +46,7 @@ pub fn parse_resolv_conf(
 // TODO: use a custom parsing error type maybe?
 fn into_resolver_config(
     parsed_config: resolv_conf::Config,
-) -> Result<(ResolverConfig, ResolverOpts), NetError> {
+) -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {
     let domain = if let Some(domain) = parsed_config.get_system_domain() {
         // The system domain name maybe appear to be valid to the resolv_conf
         // crate but actually be invalid. For example, if the hostname is "matt.schulte's computer"
@@ -85,14 +87,15 @@ fn into_resolver_config(
         ndots: parsed_config.ndots as usize,
         attempts: parsed_config.attempts as usize,
         edns0: parsed_config.edns0,
-        network: NetworkConfig {
-            timeout: Duration::from_secs(u64::from(parsed_config.timeout)),
-            ..NetworkConfig::default()
-        },
         ..ResolverOpts::default()
     };
 
-    Ok((config, options))
+    let network = NetworkConfig {
+        timeout: Duration::from_secs(u64::from(parsed_config.timeout)),
+        ..NetworkConfig::default()
+    };
+
+    Ok((config, options, network))
 }
 
 #[cfg(test)]
@@ -123,7 +126,7 @@ mod tests {
         let parsed = parse_resolv_conf("nameserver 127.0.0.1").expect("failed");
         let cfg = empty_config(nameserver_config("127.0.0.1"));
         assert_eq!(cfg.name_servers()[0].ip, parsed.0.name_servers()[0].ip);
-        is_default_opts(parsed.1);
+        is_default_opts(parsed.1, parsed.2);
     }
 
     #[test]
@@ -132,7 +135,7 @@ mod tests {
         let mut cfg = empty_config(nameserver_config("127.0.0.1"));
         cfg.add_search(Name::from_str("localnet.").unwrap());
         assert_eq!(cfg.search(), parsed.0.search());
-        is_default_opts(parsed.1);
+        is_default_opts(parsed.1, parsed.2);
     }
 
     #[test]
@@ -144,7 +147,7 @@ mod tests {
 
         {
             assert_eq!(cfg.name_servers()[0].ip, parsed.0.name_servers()[0].ip);
-            is_default_opts(parsed.1);
+            is_default_opts(parsed.1, parsed.2);
         }
 
         // This is the important part, that the invalid `--` is skipped during parsing
@@ -161,7 +164,7 @@ mod tests {
         let mut cfg = empty_config(nameserver_config("127.0.0.1"));
         cfg.add_search(Name::from_str_relaxed("Speedport_000").unwrap());
         assert_eq!(cfg.search(), parsed.0.search());
-        is_default_opts(parsed.1);
+        is_default_opts(parsed.1, parsed.2);
     }
 
     #[test]
@@ -171,7 +174,7 @@ mod tests {
         cfg.set_domain(Name::from_str("example.com").unwrap());
         assert_eq!(cfg.name_servers()[0].ip, parsed.0.name_servers()[0].ip);
         assert_eq!(cfg.domain(), parsed.0.domain());
-        is_default_opts(parsed.1);
+        is_default_opts(parsed.1, parsed.2);
     }
 
     #[test]
@@ -182,9 +185,9 @@ mod tests {
     }
 
     /// Validate that all options set in `into_resolver_config()` are at default values
-    fn is_default_opts(opts: ResolverOpts) {
+    fn is_default_opts(opts: ResolverOpts, network: NetworkConfig) {
         assert_eq!(opts.ndots, 1);
-        assert_eq!(opts.network.timeout, Duration::from_secs(5));
+        assert_eq!(network.timeout, Duration::from_secs(5));
         assert_eq!(opts.attempts, 2);
     }
 }
