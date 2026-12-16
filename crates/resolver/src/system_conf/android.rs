@@ -5,7 +5,8 @@ use jni::objects::{IntoAuto as _, JByteArray, JList, JObject, JValue};
 use jni::{jni_sig, jni_str};
 use tracing::{trace, warn};
 
-use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ResolverOpts};
+use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
+use crate::connection_provider::NetworkConfig;
 use crate::net::NetError;
 
 pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {

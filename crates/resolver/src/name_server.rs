@@ -1050,8 +1050,9 @@ mod tests {
     use tokio::spawn;
 
     use super::*;
-    use crate::config::NetworkConfig;
-    use crate::connection_provider::{ConnectionConfig, NetworkContext, ProtocolConfig};
+    use crate::connection_provider::{
+        ConnectionConfig, NetworkConfig, NetworkContext, ProtocolConfig,
+    };
     use crate::net::runtime::TokioRuntimeProvider;
     use crate::proto::op::{DnsRequest, DnsRequestOptions, Message, Query, ResponseCode};
     use crate::proto::rr::rdata::NULL;
@@ -1352,10 +1353,9 @@ mod opportunistic_enc_tests {
     use test_support::{assert_counter_eq, assert_gauge_eq, assert_histogram_sample_count_eq};
 
     use crate::config::{
-        NameServerConfig, NetworkConfig, OpportunisticEncryption, OpportunisticEncryptionConfig,
-        ResolverOpts,
+        NameServerConfig, OpportunisticEncryption, OpportunisticEncryptionConfig, ResolverOpts,
     };
-    use crate::connection_provider::{NetworkContext, ProtocolConfig};
+    use crate::connection_provider::{NetworkConfig, NetworkContext, ProtocolConfig};
     #[cfg(feature = "metrics")]
     use crate::metrics::opportunistic_encryption::{
         PROBE_ATTEMPTS_TOTAL, PROBE_BUDGET_TOTAL, PROBE_DURATION_SECONDS, PROBE_ERRORS_TOTAL,
@@ -2160,8 +2160,7 @@ mod resolver_metrics_tests {
     use test_support::subscribe;
 
     use super::*;
-    use crate::config::NetworkConfig;
-    use crate::connection_provider::NetworkContext;
+    use crate::connection_provider::{NetworkConfig, NetworkContext};
     use crate::metrics::OUTGOING_QUERIES_TOTAL;
 
     #[test]
@@ -2602,8 +2601,8 @@ mod reconnect_tests {
 
     use super::mock_provider::MockProvider;
     use super::{ConnectionPolicy, NameServer};
-    use crate::config::{NameServerConfig, NetworkConfig, ResolverOpts};
-    use crate::connection_provider::NetworkContext;
+    use crate::config::{NameServerConfig, ResolverOpts};
+    use crate::connection_provider::{NetworkConfig, NetworkContext};
     use crate::name_server_pool::PoolContext;
     use crate::net::NetError;
     use crate::proto::op::{DnsRequest, DnsRequestOptions, Query};

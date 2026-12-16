@@ -27,8 +27,8 @@ use crate::net::runtime::TokioRuntimeProvider;
 use crate::{
     cache::{MAX_TTL, ResponseCache, TtlConfig},
     caching_client::CachingClient,
-    config::{NetworkConfig, OpportunisticEncryption, ResolveHosts, ResolverConfig, ResolverOpts},
-    connection_provider::{ConnectionProvider, NetworkContext},
+    config::{OpportunisticEncryption, ResolveHosts, ResolverConfig, ResolverOpts},
+    connection_provider::{ConnectionProvider, NetworkConfig, NetworkContext},
     hosts::Hosts,
     lookup::Lookup,
     lookup_ip::{LookupIp, LookupIpFuture},

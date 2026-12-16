@@ -34,14 +34,6 @@ use crate::proto::{
     rr::{RData, RecordSet},
     serialize::txt::{ParseError, Parser},
 };
-use crate::{
-    ConnectionProvider, NameServerTransportState, NetworkContext, PoolContext, TtlConfig,
-    config::{NetworkConfig, OpportunisticEncryption},
-    proto::{
-        op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query},
-        rr::Name,
-    },
-};
 #[cfg(feature = "__dnssec")]
 use crate::{
     ResponseCache,
@@ -50,6 +42,16 @@ use crate::{
         dnssec::TrustAnchors,
         op::{DnsRequestOptions, ResponseCode},
         rr::RecordType,
+    },
+};
+use crate::{
+    TtlConfig,
+    config::OpportunisticEncryption,
+    connection_provider::{ConnectionProvider, NetworkConfig, NetworkContext},
+    name_server_pool::{NameServerTransportState, PoolContext},
+    proto::{
+        op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query},
+        rr::Name,
     },
 };
 

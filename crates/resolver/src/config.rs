@@ -8,9 +8,9 @@
 //! Configuration for a resolver
 #![allow(clippy::use_self)]
 
-use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
+#[cfg(feature = "__tls")]
 use std::sync::Arc;
 use std::time::Duration;
 #[cfg(all(
@@ -41,7 +41,6 @@ use crate::connection_provider::ConnectionConfig;
     any(feature = "__tls", feature = "__quic")
 ))]
 use crate::name_server_pool::{NameServerTransportState, StatePersistenceError};
-use crate::net::xfer::CONNECT_TIMEOUT;
 use crate::proto::access_control::{AccessControlSet, AccessControlSetBuilder};
 use crate::proto::op::DEFAULT_MAX_PAYLOAD_LEN;
 use crate::proto::rr::Name;
@@ -513,79 +512,6 @@ fn default_edns_payload_len() -> u16 {
     DEFAULT_MAX_PAYLOAD_LEN
 }
 
-/// Configuration for the [`ConnectionProvider`].
-#[derive(Debug, Clone)]
-#[cfg_attr(
-    feature = "serde",
-    derive(Serialize, Deserialize),
-    serde(default, deny_unknown_fields)
-)]
-#[non_exhaustive]
-pub struct NetworkConfig {
-    /// Specify the timeout for a request. Defaults to 5 seconds
-    #[cfg_attr(
-        feature = "serde",
-        serde(default = "default_timeout", with = "duration")
-    )]
-    pub timeout: Duration,
-    /// Maximum number of active (in-flight) requests per multiplexed connection.
-    ///
-    /// This limits how many DNS queries can be simultaneously pending on a single
-    /// connection to an upstream nameserver. When the limit is reached, new requests
-    /// will return a busy error.
-    ///
-    /// Defaults to 32. Higher values allow more parallelism but consume more memory.
-    #[cfg_attr(feature = "serde", serde(default = "default_max_active_requests"))]
-    pub max_active_requests: usize,
-    /// Local UDP ports to avoid when making outgoing queries
-    pub avoid_local_udp_ports: Arc<HashSet<u16>>,
-    /// Request UDP bind ephemeral ports directly from the OS
-    ///
-    /// Boolean parameter to specify whether to use the operating system's standard UDP port
-    /// selection logic instead of Hickory's logic to securely select a random source port. We do
-    /// not recommend using this option unless absolutely necessary, as the operating system may
-    /// select ephemeral ports from a smaller range than Hickory, which can make response poisoning
-    /// attacks easier to conduct. Some operating systems (notably, Windows) might display a
-    /// user-prompt to allow a Hickory-specified port to be used, and setting this option will
-    /// prevent those prompts from being displayed. If os_port_selection is true, avoid_local_udp_ports
-    /// will be ignored.
-    pub os_port_selection: bool,
-    /// Per-connection timeout for TCP/TLS/QUIC connect attempts.
-    ///
-    /// This controls how long a single connection attempt (TCP SYN + TLS/QUIC handshake) is
-    /// allowed to take before being abandoned, allowing the pool to move on to the next server.
-    /// Defaults to 2s.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default = "default_connect_timeout", with = "duration")
-    )]
-    pub connect_timeout: Duration,
-}
-
-impl Default for NetworkConfig {
-    fn default() -> Self {
-        Self {
-            timeout: default_timeout(),
-            max_active_requests: default_max_active_requests(),
-            avoid_local_udp_ports: Arc::new(HashSet::new()),
-            os_port_selection: false,
-            connect_timeout: default_connect_timeout(),
-        }
-    }
-}
-
-fn default_timeout() -> Duration {
-    Duration::from_secs(5)
-}
-
-fn default_max_active_requests() -> usize {
-    32
-}
-
-fn default_connect_timeout() -> Duration {
-    CONNECT_TIMEOUT
-}
-
 /// The lookup ip strategy
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[non_exhaustive]
@@ -1044,13 +970,6 @@ mod tests {
             code.enable_per_name_server_metrics,
             json.enable_per_name_server_metrics
         );
-
-        let network = NetworkConfig::default();
-        let json = serde_json::from_str::<NetworkConfig>("{}").unwrap();
-        assert_eq!(network.timeout, json.timeout);
-        assert_eq!(network.avoid_local_udp_ports, json.avoid_local_udp_ports);
-        assert_eq!(network.os_port_selection, json.os_port_selection);
-        assert_eq!(network.connect_timeout, json.connect_timeout);
     }
 
     #[test]

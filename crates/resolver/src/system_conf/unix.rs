@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use tracing::warn;
 
-use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ResolverOpts};
+use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
+use crate::connection_provider::NetworkConfig;
 use crate::net::NetError;
 use crate::proto::rr::Name;
 

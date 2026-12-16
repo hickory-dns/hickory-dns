@@ -1229,7 +1229,7 @@ mod tests {
     use ipnet::IpNet;
 
     use crate::{
-        config::NetworkConfig,
+        connection_provider::NetworkConfig,
         net::runtime::TokioRuntimeProvider,
         recursor::{DnssecPolicy, Recursor, RecursorMode, RecursorOptions},
     };

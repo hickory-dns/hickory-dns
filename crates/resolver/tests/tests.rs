@@ -19,8 +19,8 @@ use hickory_proto::{
     rr::{Name, RecordType},
 };
 use hickory_resolver::{
-    NameServer, NameServerPool, NetworkContext, PoolContext,
-    config::{NameServerConfig, NetworkConfig, ResolverOpts},
+    NameServer, NameServerPool, NetworkConfig, NetworkContext, PoolContext,
+    config::{NameServerConfig, ResolverOpts},
 };
 
 #[tokio::test]
