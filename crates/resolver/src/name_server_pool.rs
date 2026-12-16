@@ -1841,7 +1841,7 @@ mod tests {
         type FutureConn = <MockProvider as ConnectionProvider>::FutureConn;
         type RuntimeProvider = MockProvider;
 
-        fn new_connection(
+        fn connect(
             &self,
             ip: IpAddr,
             config: &ConnectionConfig,
@@ -1851,7 +1851,7 @@ mod tests {
                 return Ok(Box::pin(future::ready(Err(NetError::ConnectionClosed))));
             }
 
-            self.inner.new_connection(ip, config, cx)
+            self.inner.connect(ip, config, cx)
         }
 
         fn runtime_provider(&self) -> &Self::RuntimeProvider {
@@ -2907,7 +2907,7 @@ mod tests {
         type FutureConn = future::Ready<Result<Arc<dyn DnsRequestSender>, NetError>>;
         type RuntimeProvider = MockProvider;
 
-        fn new_connection(
+        fn connect(
             &self,
             _ip: IpAddr,
             _config: &ConnectionConfig,

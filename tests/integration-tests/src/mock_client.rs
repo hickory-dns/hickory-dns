@@ -131,7 +131,7 @@ impl<O: OnSend + Unpin> ConnectionProvider for MockConnProvider<O> {
         Pin<Box<dyn Send + Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>>>>;
     type RuntimeProvider = MockRuntimeProvider;
 
-    fn new_connection(
+    fn connect(
         &self,
         _: IpAddr,
         _config: &ConnectionConfig,

@@ -62,7 +62,7 @@ pub trait ConnectionProvider: 'static + Clone + Send + Sync + Unpin {
     type RuntimeProvider: RuntimeProvider;
 
     /// Create a new connection.
-    fn new_connection(
+    fn connect(
         &self,
         ip: IpAddr,
         config: &ConnectionConfig,
@@ -78,7 +78,7 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
         Pin<Box<dyn Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>> + Send + 'static>>;
     type RuntimeProvider = P;
 
-    fn new_connection(
+    fn connect(
         &self,
         ip: IpAddr,
         config: &ConnectionConfig,
@@ -917,7 +917,7 @@ mod sni_tests {
 
         // The server never completes the handshake, so the connection itself fails.
         let _ = TokioRuntimeProvider::default()
-            .new_connection(IpAddr::V4(Ipv4Addr::LOCALHOST), &config, &cx)
+            .connect(IpAddr::V4(Ipv4Addr::LOCALHOST), &config, &cx)
             .unwrap()
             .await;
 

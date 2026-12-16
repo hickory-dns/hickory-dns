@@ -341,7 +341,7 @@ impl<P: ConnectionProvider> NameServer<P> {
         };
         let handle_fut = self
             .connection_provider
-            .new_connection(self.config.ip, config, &cx.network)
+            .connect(self.config.ip, config, &cx.network)
             .map_err(handle_failure)?;
         let sender = Box::pin(handle_fut).await.map_err(handle_failure)?;
 
@@ -553,7 +553,7 @@ impl<P: ConnectionProvider> ProbeRequest<P> {
             proto: config.protocol.to_protocol(),
             connecting: ns
                 .connection_provider
-                .new_connection(ns.config.ip, config, &cx.network)?,
+                .connect(ns.config.ip, config, &cx.network)?,
             context: cx.clone(),
             #[cfg(all(feature = "metrics", any(feature = "__tls", feature = "__quic")))]
             metrics,
@@ -2732,7 +2732,7 @@ pub(crate) mod mock_provider {
             Pin<Box<dyn Send + Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>>>>;
         type RuntimeProvider = MockSyncRuntimeProvider;
 
-        fn new_connection(
+        fn connect(
             &self,
             ip: IpAddr,
             config: &ConnectionConfig,
