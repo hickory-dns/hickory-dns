@@ -72,7 +72,7 @@ rand = { workspace = true, features = ["std_rng"] }
 rustls = { workspace = true, optional = true, default-features = false }
 rustls-pki-types = { workspace = true, optional = true }
 rustls-platform-verifier = { workspace = true, optional = true }
-serde = { workspace = true, features = ["derive"], optional = true }
+serde = { workspace = true, features = ["derive", "rc"], optional = true }
 socket2 = { workspace = true, optional = true }
 thiserror.workspace = true
 time = { workspace = true, optional = true }
@@ -84,6 +84,7 @@ webpki-roots = { workspace = true, optional = true }
 
 [dev-dependencies]
 futures-executor = { workspace = true, default-features = false, features = ["std"] }
+serde_json = { workspace = true }
 test-support.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "macros", "test-util"] }
 

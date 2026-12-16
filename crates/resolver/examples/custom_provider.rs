@@ -5,8 +5,9 @@
 use hickory_resolver::config::CLOUDFLARE;
 #[cfg(any(feature = "webpki-roots", feature = "rustls-platform-verifier"))]
 use {
+    hickory_net::ConnectionProvider,
     hickory_resolver::{
-        ConnectionProvider, Resolver,
+        Resolver,
         config::{GOOGLE, ResolverConfig},
         net::runtime::{RuntimeProvider, TokioHandle, TokioTime, iocompat::AsyncIoTokioAsStd},
     },

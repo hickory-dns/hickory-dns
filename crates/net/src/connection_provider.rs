@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(feature = "__https")]
-use hickory_net::h2::HttpsClientStream;
+use crate::h2::HttpsClientStream;
 #[cfg(feature = "__tls")]
 use rustls::DigitallySignedStruct;
 #[cfg(feature = "__tls")]
@@ -34,14 +34,14 @@ use serde::{
 use tracing::warn;
 
 #[cfg(feature = "__h3")]
-use crate::net::h3::H3ClientStream;
+use crate::h3::H3ClientStream;
 #[cfg(any(feature = "__https", feature = "__h3"))]
-use crate::net::http::DEFAULT_QUERY_PATH;
+use crate::http::DEFAULT_QUERY_PATH;
 #[cfg(feature = "__quic")]
-use crate::net::quic::QuicClientStream;
+use crate::quic::QuicClientStream;
 #[cfg(feature = "__tls")]
-use crate::net::tls::{client_config, default_provider, tls_exchange};
-use crate::net::{
+use crate::tls::{client_config, default_provider, tls_exchange};
+use crate::{
     NetError,
     runtime::RuntimeProvider,
     tcp::TcpClientStream,
@@ -53,8 +53,8 @@ use crate::net::{
 /// This trait is designed for customization.
 ///
 /// Connections that need to be driven (implementing
-/// [`DnsExchangeStream`](crate::net::xfer::DnsExchangeStream)) can be wrapped in a
-/// [`DnsExchange`](crate::net::xfer::DnsExchange) with its background task spawned.
+/// [`DnsExchangeStream`](crate::xfer::DnsExchangeStream)) can be wrapped in a
+/// [`DnsExchange`](crate::xfer::DnsExchange) with its background task spawned.
 pub trait ConnectionProvider: 'static + Clone + Send + Sync + Unpin {
     /// Ths future is responsible for spawning any background tasks as necessary.
     type FutureConn: Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>> + Send + 'static;
@@ -483,6 +483,12 @@ impl NetworkContext {
         })
     }
 
+    /// Create a new `NetworkContext` with the specified TLS configuration.
+    #[cfg(feature = "__tls")]
+    pub fn with_tls(config: NetworkConfig, tls: rustls::ClientConfig) -> Self {
+        Self { config, tls }
+    }
+
     /// Disable certificate verification.
     ///
     /// This is typically unsafe and insecure, except in the context of RFC 9539 opportunistic
@@ -672,191 +678,10 @@ impl ServerCertVerifier for NoCertificateVerification {
     }
 }
 
-#[cfg(all(
-    test,
-    feature = "tokio",
-    any(feature = "webpki-roots", feature = "rustls-platform-verifier"),
-    any(
-        feature = "__tls",
-        feature = "__https",
-        feature = "__quic",
-        feature = "__h3"
-    )
-))]
+#[cfg(all(test, feature = "serde"))]
 mod tests {
-    #[cfg(feature = "__quic")]
-    use std::net::IpAddr;
+    use super::NetworkConfig;
 
-    use test_support::subscribe;
-
-    use super::*;
-
-    use crate::TokioResolver;
-    #[cfg(any(feature = "__tls", feature = "__https"))]
-    use crate::config::CLOUDFLARE;
-    #[cfg(any(
-        feature = "__tls",
-        feature = "__https",
-        feature = "__quic",
-        feature = "__h3"
-    ))]
-    use crate::config::GOOGLE;
-    use crate::config::ResolverConfig;
-    #[cfg(feature = "__quic")]
-    use crate::config::ServerGroup;
-    #[cfg(feature = "__quic")]
-    use crate::config::ServerOrderingStrategy;
-    use crate::net::runtime::TokioRuntimeProvider;
-    #[cfg(feature = "__quic")]
-    use crate::net::tls::client_config;
-
-    #[cfg(feature = "__h3")]
-    #[tokio::test]
-    async fn test_google_h3() {
-        subscribe();
-        h3_test(ResolverConfig::h3(&GOOGLE)).await
-    }
-
-    #[cfg(feature = "__h3")]
-    async fn h3_test(config: ResolverConfig) {
-        let mut builder =
-            TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-        // Prefer IPv4 addresses for this test.
-        builder.options_mut().server_ordering_strategy = ServerOrderingStrategy::UserProvidedOrder;
-        let resolver = builder.build().unwrap();
-
-        let response = resolver
-            .lookup_ip("www.example.com.")
-            .await
-            .expect("failed to run lookup");
-
-        assert_ne!(response.iter().count(), 0);
-
-        // check if there is another connection created
-        let response = resolver
-            .lookup_ip("www.example.com.")
-            .await
-            .expect("failed to run lookup");
-
-        assert_ne!(response.iter().count(), 0);
-    }
-
-    #[cfg(feature = "__quic")]
-    #[tokio::test]
-    async fn test_adguard_quic() {
-        subscribe();
-
-        // AdGuard requires SNI.
-        let config = client_config().unwrap();
-
-        let group = ServerGroup {
-            ips: &[
-                IpAddr::from([94, 140, 14, 140]),
-                IpAddr::from([94, 140, 14, 141]),
-                IpAddr::from([0x2a10, 0x50c0, 0, 0, 0, 0, 0x1, 0xff]),
-                IpAddr::from([0x2a10, 0x50c0, 0, 0, 0, 0, 0x2, 0xff]),
-            ],
-            server_name: "unfiltered.adguard-dns.com",
-            path: "/dns-query",
-        };
-
-        quic_test(ResolverConfig::quic(&group), config).await
-    }
-
-    #[cfg(feature = "__quic")]
-    async fn quic_test(config: ResolverConfig, tls_config: rustls::ClientConfig) {
-        let mut resolver_builder =
-            TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-        resolver_builder.options_mut().try_tcp_on_error = true;
-        // Prefer IPv4 addresses for this test.
-        resolver_builder.options_mut().server_ordering_strategy =
-            ServerOrderingStrategy::UserProvidedOrder;
-        resolver_builder = resolver_builder.with_tls_config(tls_config);
-        let resolver = resolver_builder.build().unwrap();
-
-        let response = resolver
-            .lookup_ip("www.example.com.")
-            .await
-            .expect("failed to run lookup");
-
-        assert_ne!(response.iter().count(), 0);
-
-        // check if there is another connection created
-        let response = resolver
-            .lookup_ip("www.example.com.")
-            .await
-            .expect("failed to run lookup");
-
-        assert_ne!(response.iter().count(), 0);
-    }
-
-    #[cfg(feature = "__https")]
-    #[tokio::test]
-    async fn test_google_https() {
-        subscribe();
-        https_test(ResolverConfig::https(&GOOGLE)).await
-    }
-
-    #[cfg(feature = "__https")]
-    #[tokio::test]
-    async fn test_cloudflare_https() {
-        subscribe();
-        https_test(ResolverConfig::https(&CLOUDFLARE)).await
-    }
-
-    #[cfg(feature = "__https")]
-    async fn https_test(config: ResolverConfig) {
-        let mut resolver_builder =
-            TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-        resolver_builder.options_mut().try_tcp_on_error = true;
-        let resolver = resolver_builder.build().unwrap();
-
-        let response = resolver
-            .lookup_ip("www.example.com.")
-            .await
-            .expect("failed to run lookup");
-
-        assert_ne!(response.iter().count(), 0);
-
-        // check if there is another connection created
-        let response = resolver
-            .lookup_ip("www.example.com.")
-            .await
-            .expect("failed to run lookup");
-
-        assert_ne!(response.iter().count(), 0);
-    }
-
-    #[cfg(feature = "__tls")]
-    #[tokio::test]
-    async fn test_google_tls() {
-        subscribe();
-        tls_test(ResolverConfig::tls(&GOOGLE)).await
-    }
-
-    #[cfg(feature = "__tls")]
-    #[tokio::test]
-    async fn test_cloudflare_tls() {
-        subscribe();
-        tls_test(ResolverConfig::tls(&CLOUDFLARE)).await
-    }
-
-    #[cfg(feature = "__tls")]
-    async fn tls_test(config: ResolverConfig) {
-        let mut resolver_builder =
-            TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-        resolver_builder.options_mut().try_tcp_on_error = true;
-        let resolver = resolver_builder.build().unwrap();
-
-        let response = resolver
-            .lookup_ip("www.example.com.")
-            .await
-            .expect("failed to run lookup");
-
-        assert_ne!(response.iter().count(), 0);
-    }
-
-    #[cfg(feature = "serde")]
     #[test]
     fn default_opts() {
         let network = NetworkConfig::default();
@@ -878,7 +703,7 @@ mod sni_tests {
     use tokio_rustls::LazyConfigAcceptor;
 
     use super::*;
-    use crate::net::runtime::TokioRuntimeProvider;
+    use crate::runtime::TokioRuntimeProvider;
 
     #[tokio::test]
     async fn tls_sends_sni_by_default() {

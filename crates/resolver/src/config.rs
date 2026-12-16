@@ -33,7 +33,6 @@ use tracing::warn;
 ))]
 use tracing::{debug, info};
 
-use crate::connection_provider::ConnectionConfig;
 #[cfg(all(
     feature = "recursor",
     feature = "toml",
@@ -41,6 +40,7 @@ use crate::connection_provider::ConnectionConfig;
     any(feature = "__tls", feature = "__quic")
 ))]
 use crate::name_server_pool::{NameServerTransportState, StatePersistenceError};
+use crate::net::ConnectionConfig;
 use crate::proto::access_control::{AccessControlSet, AccessControlSetBuilder};
 use crate::proto::op::DEFAULT_MAX_PAYLOAD_LEN;
 use crate::proto::rr::Name;
@@ -939,7 +939,7 @@ pub(crate) mod duration_opt {
 #[cfg(all(test, feature = "serde"))]
 mod tests {
     use super::*;
-    use crate::connection_provider::ProtocolConfig;
+    use crate::net::ProtocolConfig;
 
     #[cfg(feature = "serde")]
     #[test]

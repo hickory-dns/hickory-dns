@@ -30,10 +30,9 @@ use crate::metrics::opportunistic_encryption::ProbeMetrics;
 use crate::metrics::{NameServerAddr, ResolverMetrics};
 use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts, ServerOrderingStrategy},
-    connection_provider::{ConnectionConfig, ConnectionProvider},
     name_server_pool::{NameServerTransportState, PoolContext},
     net::{
-        DnsError, NetError, NoRecords,
+        ConnectionConfig, ConnectionProvider, DnsError, NetError, NoRecords,
         runtime::{RuntimeProvider, Spawn},
         xfer::{DnsRequestSender, Protocol},
     },
@@ -1050,10 +1049,8 @@ mod tests {
     use tokio::spawn;
 
     use super::*;
-    use crate::connection_provider::{
-        ConnectionConfig, NetworkConfig, NetworkContext, ProtocolConfig,
-    };
     use crate::net::runtime::TokioRuntimeProvider;
+    use crate::net::{ConnectionConfig, NetworkConfig, NetworkContext};
     use crate::proto::op::{DnsRequest, DnsRequestOptions, Message, Query, ResponseCode};
     use crate::proto::rr::rdata::NULL;
     use crate::proto::rr::{Name, RData, Record, RecordType};
@@ -1106,13 +1103,12 @@ mod tests {
             TokioRuntimeProvider::default(),
         ));
 
-        let network = NetworkContext::new(NetworkConfig {
-            timeout: Duration::from_millis(1), // this is going to fail, make it fail fast...
-            ..NetworkConfig::default()
-        })
-        .unwrap();
-
-        let cx = Arc::new(PoolContext::new(options, network));
+        let mut network = NetworkConfig::default();
+        network.timeout = Duration::from_millis(1); // this is going to fail, make it fail fast...
+        let cx = Arc::new(PoolContext::new(
+            options,
+            NetworkContext::new(network).unwrap(),
+        ));
         let name = Name::parse("www.example.com.", None).unwrap();
         assert!(
             name_server
@@ -1157,14 +1153,12 @@ mod tests {
             }
         });
 
+        let mut udp = ConnectionConfig::udp();
+        udp.port = server_addr.port();
         let config = NameServerConfig {
             ip: server_addr.ip(),
             trust_negative_responses: true,
-            connections: vec![ConnectionConfig {
-                port: server_addr.port(),
-                protocol: ProtocolConfig::Udp,
-                bind_addr: None,
-            }],
+            connections: vec![udp],
         };
 
         let resolver_opts = ResolverOpts {
@@ -1355,7 +1349,6 @@ mod opportunistic_enc_tests {
     use crate::config::{
         NameServerConfig, OpportunisticEncryption, OpportunisticEncryptionConfig, ResolverOpts,
     };
-    use crate::connection_provider::{NetworkConfig, NetworkContext, ProtocolConfig};
     #[cfg(feature = "metrics")]
     use crate::metrics::opportunistic_encryption::{
         PROBE_ATTEMPTS_TOTAL, PROBE_BUDGET_TOTAL, PROBE_DURATION_SECONDS, PROBE_ERRORS_TOTAL,
@@ -1365,8 +1358,8 @@ mod opportunistic_enc_tests {
         ConnectionMeta, ConnectionPolicy, ConnectionState, NameServer, mock_provider,
     };
     use crate::name_server_pool::{NameServerTransportState, PoolContext};
-    use crate::net::NetError;
     use crate::net::xfer::Protocol;
+    use crate::net::{NetError, NetworkConfig, NetworkContext, ProtocolConfig};
 
     #[tokio::test]
     async fn test_select_connection_opportunistic_enc_disabled() {
@@ -2160,8 +2153,8 @@ mod resolver_metrics_tests {
     use test_support::subscribe;
 
     use super::*;
-    use crate::connection_provider::{NetworkConfig, NetworkContext};
     use crate::metrics::OUTGOING_QUERIES_TOTAL;
+    use crate::net::{NetworkConfig, NetworkContext};
 
     #[test]
     fn test_outgoing_query_protocol_metrics_udp() {
@@ -2602,9 +2595,8 @@ mod reconnect_tests {
     use super::mock_provider::MockProvider;
     use super::{ConnectionPolicy, NameServer};
     use crate::config::{NameServerConfig, ResolverOpts};
-    use crate::connection_provider::{NetworkConfig, NetworkContext};
     use crate::name_server_pool::PoolContext;
-    use crate::net::NetError;
+    use crate::net::{NetError, NetworkConfig, NetworkContext};
     use crate::proto::op::{DnsRequest, DnsRequestOptions, Query};
     use crate::proto::rr::{Name, RecordType};
 
@@ -2697,10 +2689,10 @@ pub(crate) mod mock_provider {
     use tokio::net::UdpSocket;
 
     use super::*;
-    use crate::connection_provider::{NetworkContext, ProtocolConfig};
     use crate::net::runtime::TokioTime;
     use crate::net::runtime::iocompat::AsyncIoTokioAsStd;
     use crate::net::xfer::DnsHandle;
+    use crate::net::{NetworkContext, ProtocolConfig};
     use crate::proto::op::Message;
     use crate::proto::rr::{RData, Record, rdata::A};
 

@@ -20,8 +20,8 @@ use std::time::Duration;
 use tracing::warn;
 
 use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
-use crate::connection_provider::NetworkConfig;
 use crate::net::NetError;
+use crate::net::NetworkConfig;
 use crate::proto::rr::Name;
 
 pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {
@@ -91,10 +91,8 @@ fn into_resolver_config(
         ..ResolverOpts::default()
     };
 
-    let network = NetworkConfig {
-        timeout: Duration::from_secs(u64::from(parsed_config.timeout)),
-        ..NetworkConfig::default()
-    };
+    let mut network = NetworkConfig::default();
+    network.timeout = Duration::from_secs(u64::from(parsed_config.timeout));
 
     Ok((config, options, network))
 }

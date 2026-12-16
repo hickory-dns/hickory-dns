@@ -14,14 +14,14 @@ use futures::{executor::block_on, future::BoxFuture};
 
 use hickory_integration::mock_client::*;
 use hickory_net::xfer::{DnsHandle, DnsRequestSender};
+use hickory_net::{ConnectionConfig, NetworkContext};
 use hickory_net::{DnsError, NetError, NoRecords};
+#[cfg(test)]
+use hickory_net::{NetworkConfig, ProtocolConfig};
 use hickory_proto::op::{DnsResponse, Query, ResponseCode};
 use hickory_proto::rr::{Name, RecordType};
 use hickory_resolver::config::{NameServerConfig, ResolverOpts, ServerOrderingStrategy};
-use hickory_resolver::{
-    ConnectionConfig, NameServer, NameServerPool, NetworkConfig, NetworkContext, PoolContext,
-    ProtocolConfig,
-};
+use hickory_resolver::{NameServer, NameServerPool, PoolContext};
 use test_support::subscribe;
 
 const DEFAULT_SERVER_ADDR: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);

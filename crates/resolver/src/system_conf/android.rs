@@ -6,8 +6,8 @@ use jni::{jni_sig, jni_str};
 use tracing::{trace, warn};
 
 use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
-use crate::connection_provider::NetworkConfig;
 use crate::net::NetError;
+use crate::net::NetworkConfig;
 
 pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {
     let ctx = ndk_context::android_context();

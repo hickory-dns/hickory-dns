@@ -22,10 +22,10 @@ use console::style;
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
-use hickory_net::{DnsError, NetError, runtime::TokioRuntimeProvider};
+use hickory_net::{DnsError, NetError, ProtocolConfig, runtime::TokioRuntimeProvider};
 use hickory_proto::rr::{Record, RecordData, RecordType};
 use hickory_resolver::{
-    ProtocolConfig, TokioResolver,
+    TokioResolver,
     config::{CLOUDFLARE, GOOGLE, NameServerConfig, QUAD9, ResolverConfig},
     lookup::Lookup,
 };

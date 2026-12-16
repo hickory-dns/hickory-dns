@@ -39,10 +39,9 @@ use tracing::{debug, error};
 use crate::config::OpportunisticEncryptionConfig;
 use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts, ServerOrderingStrategy},
-    connection_provider::{ConnectionProvider, NetworkContext},
     name_server::{ConnectionPolicy, NameServer},
     net::{
-        DnsError, NetError, NoRecords,
+        ConnectionProvider, DnsError, NetError, NetworkContext, NoRecords,
         runtime::{RuntimeProvider, Time},
         xfer::{DnsHandle, Protocol},
     },
@@ -1149,9 +1148,9 @@ mod tests {
 
     use super::*;
     use crate::config::{NameServerConfig, ResolverConfig, ServerOrderingStrategy};
-    use crate::connection_provider::{ConnectionConfig, ConnectionProvider, NetworkConfig};
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
     use crate::net::xfer::{DnsHandle, DnsRequestSender, RetryDnsHandle};
+    use crate::net::{ConnectionConfig, ConnectionProvider, NetworkConfig};
     use crate::proto::op::{DnsRequestOptions, Message, Query};
     use crate::proto::rr::{DNSClass, Name, RecordType};
 
@@ -3040,16 +3039,16 @@ mod tests {
                         .with_response_code(ResponseCode::ServFail)
                 })
                 .collect();
+
             let provider = MockProvider::new(MockNetworkHandler::new(responses));
+            let mut network = NetworkConfig::default();
+            network.timeout = Duration::from_millis(100);
+
             let pool = NameServerPool::from_config(
                 ips[..count].iter().copied().map(NameServerConfig::udp),
                 Arc::new(PoolContext::new(
                     opts.clone(),
-                    NetworkContext::new(NetworkConfig {
-                        timeout: Duration::from_millis(100),
-                        ..NetworkConfig::default()
-                    })
-                    .unwrap(),
+                    NetworkContext::new(network).unwrap(),
                 )),
                 DelayedBindProvider::new(provider.clone(), Duration::from_millis(60)),
             );

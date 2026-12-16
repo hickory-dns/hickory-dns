@@ -24,10 +24,9 @@ use crate::proto::dnssec::rdata::DNSSECRData;
 use crate::{
     cache::{ResponseCache, TtlConfig},
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts},
-    connection_provider::{ConnectionProvider, NetworkContext},
     name_server::NameServer,
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
-    net::{DnsError, DnsHandle, NetError, NoRecords},
+    net::{ConnectionProvider, DnsError, DnsHandle, NetError, NetworkContext, NoRecords},
     proto::{
         access_control::{AccessControlSet, AccessControlSetBuilder},
         op::{DnsRequestOptions, Message, Query},
@@ -1229,8 +1228,7 @@ mod tests {
     use ipnet::IpNet;
 
     use crate::{
-        connection_provider::NetworkConfig,
-        net::runtime::TokioRuntimeProvider,
+        net::{NetworkConfig, runtime::TokioRuntimeProvider},
         recursor::{DnssecPolicy, Recursor, RecursorMode, RecursorOptions},
     };
 

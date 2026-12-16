@@ -12,14 +12,17 @@ use test_support::{
     DelayedBindProvider, MockNetworkHandler, MockProvider, MockResponse, subscribe,
 };
 
-use hickory_net::xfer::{DnsHandle, Protocol};
+use hickory_net::{
+    NetworkConfig, NetworkContext,
+    xfer::{DnsHandle, Protocol},
+};
 use hickory_proto::{
     ProtoError,
     op::{DnsRequestOptions, Message, Query, ResponseCode},
     rr::{Name, RecordType},
 };
 use hickory_resolver::{
-    NameServer, NameServerPool, NetworkConfig, NetworkContext, PoolContext,
+    NameServer, NameServerPool, PoolContext,
     config::{NameServerConfig, ResolverOpts},
 };
 

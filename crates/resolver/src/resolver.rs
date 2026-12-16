@@ -28,13 +28,12 @@ use crate::{
     cache::{MAX_TTL, ResponseCache, TtlConfig},
     caching_client::CachingClient,
     config::{OpportunisticEncryption, ResolveHosts, ResolverConfig, ResolverOpts},
-    connection_provider::{ConnectionProvider, NetworkConfig, NetworkContext},
     hosts::Hosts,
     lookup::Lookup,
     lookup_ip::{LookupIp, LookupIpFuture},
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
     net::{
-        NetError,
+        ConnectionProvider, NetError, NetworkConfig, NetworkContext,
         xfer::{DnsHandle, RetryDnsHandle},
     },
     proto::{
@@ -528,14 +527,17 @@ impl<P: ConnectionProvider> ResolverBuilder<P> {
             options.validate = true;
         }
 
-        let network = NetworkContext {
-            config: network,
-            #[cfg(feature = "__tls")]
-            tls: match tls {
+        #[cfg(not(feature = "__tls"))]
+        let network = NetworkContext::new(network)?;
+
+        #[cfg(feature = "__tls")]
+        let network = NetworkContext::with_tls(
+            network,
+            match tls {
                 Some(config) => config,
                 None => client_config()?,
             },
-        };
+        );
 
         let context = Arc::new(PoolContext {
             answer_address_filter: options.answer_address_filter(),
@@ -733,7 +735,7 @@ pub(crate) mod testing {
     use tokio::runtime::Runtime;
 
     use crate::config::{GOOGLE, LookupIpStrategy, NameServerConfig, ResolverConfig};
-    use crate::connection_provider::ConnectionProvider;
+    use crate::net::ConnectionProvider;
     use crate::net::runtime::TokioRuntimeProvider;
     use crate::proto::rr::Name;
     use crate::resolver::Resolver;
@@ -1620,5 +1622,164 @@ mod tests {
             error.to_string().contains("DNSSEC validation failed"),
             "{error}"
         );
+    }
+
+    #[cfg(all(
+        feature = "__tls",
+        any(feature = "webpki-roots", feature = "rustls-platform-verifier")
+    ))]
+    mod upstream {
+        use super::*;
+        #[cfg(feature = "__quic")]
+        use crate::config::ServerGroup;
+        #[cfg(any(feature = "__quic", feature = "__h3"))]
+        use crate::config::ServerOrderingStrategy;
+
+        #[cfg(feature = "__h3")]
+        #[tokio::test]
+        async fn test_google_h3() {
+            subscribe();
+            h3_test(ResolverConfig::h3(&GOOGLE)).await
+        }
+
+        #[cfg(feature = "__h3")]
+        async fn h3_test(config: ResolverConfig) {
+            let mut builder =
+                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
+            // Prefer IPv4 addresses for this test.
+            builder.options_mut().server_ordering_strategy =
+                ServerOrderingStrategy::UserProvidedOrder;
+            let resolver = builder.build().unwrap();
+
+            let response = resolver
+                .lookup_ip("www.example.com.")
+                .await
+                .expect("failed to run lookup");
+
+            assert_ne!(response.iter().count(), 0);
+
+            // check if there is another connection created
+            let response = resolver
+                .lookup_ip("www.example.com.")
+                .await
+                .expect("failed to run lookup");
+
+            assert_ne!(response.iter().count(), 0);
+        }
+
+        #[cfg(feature = "__quic")]
+        #[tokio::test]
+        async fn test_adguard_quic() {
+            subscribe();
+
+            // AdGuard requires SNI.
+            let config = client_config().unwrap();
+
+            let group = ServerGroup {
+                ips: &[
+                    IpAddr::from([94, 140, 14, 140]),
+                    IpAddr::from([94, 140, 14, 141]),
+                    IpAddr::from([0x2a10, 0x50c0, 0, 0, 0, 0, 0x1, 0xff]),
+                    IpAddr::from([0x2a10, 0x50c0, 0, 0, 0, 0, 0x2, 0xff]),
+                ],
+                server_name: "unfiltered.adguard-dns.com",
+                path: "/dns-query",
+            };
+
+            quic_test(ResolverConfig::quic(&group), config).await
+        }
+
+        #[cfg(feature = "__quic")]
+        async fn quic_test(config: ResolverConfig, tls_config: rustls::ClientConfig) {
+            let mut resolver_builder =
+                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
+            resolver_builder.options_mut().try_tcp_on_error = true;
+            // Prefer IPv4 addresses for this test.
+            resolver_builder.options_mut().server_ordering_strategy =
+                ServerOrderingStrategy::UserProvidedOrder;
+            resolver_builder = resolver_builder.with_tls_config(tls_config);
+            let resolver = resolver_builder.build().unwrap();
+
+            let response = resolver
+                .lookup_ip("www.example.com.")
+                .await
+                .expect("failed to run lookup");
+
+            assert_ne!(response.iter().count(), 0);
+
+            // check if there is another connection created
+            let response = resolver
+                .lookup_ip("www.example.com.")
+                .await
+                .expect("failed to run lookup");
+
+            assert_ne!(response.iter().count(), 0);
+        }
+
+        #[cfg(feature = "__https")]
+        #[tokio::test]
+        async fn test_google_https() {
+            subscribe();
+            https_test(ResolverConfig::https(&GOOGLE)).await
+        }
+
+        #[cfg(feature = "__https")]
+        #[tokio::test]
+        async fn test_cloudflare_https() {
+            subscribe();
+            https_test(ResolverConfig::https(&CLOUDFLARE)).await
+        }
+
+        #[cfg(feature = "__https")]
+        async fn https_test(config: ResolverConfig) {
+            let mut resolver_builder =
+                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
+            resolver_builder.options_mut().try_tcp_on_error = true;
+            let resolver = resolver_builder.build().unwrap();
+
+            let response = resolver
+                .lookup_ip("www.example.com.")
+                .await
+                .expect("failed to run lookup");
+
+            assert_ne!(response.iter().count(), 0);
+
+            // check if there is another connection created
+            let response = resolver
+                .lookup_ip("www.example.com.")
+                .await
+                .expect("failed to run lookup");
+
+            assert_ne!(response.iter().count(), 0);
+        }
+
+        #[cfg(feature = "__tls")]
+        #[tokio::test]
+        async fn test_google_tls() {
+            subscribe();
+            tls_test(ResolverConfig::tls(&GOOGLE)).await
+        }
+
+        #[cfg(feature = "__tls")]
+        #[tokio::test]
+        async fn test_cloudflare_tls() {
+            subscribe();
+            tls_test(ResolverConfig::tls(&CLOUDFLARE)).await
+        }
+
+        #[cfg(feature = "__tls")]
+        async fn tls_test(config: ResolverConfig) {
+            let mut resolver_builder =
+                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
+            resolver_builder.options_mut().try_tcp_on_error = true;
+            let resolver = resolver_builder.build().unwrap();
+
+            let response = resolver
+                .lookup_ip("www.example.com.")
+                .await
+                .expect("failed to run lookup");
+
+            assert_ne!(response.iter().count(), 0);
+        }
     }
 }

@@ -14,17 +14,18 @@ use std::io;
 use std::sync::Arc;
 
 use anyhow::Context;
+use hickory_net::NetworkConfig;
 use serde::Deserialize;
 use tracing::{debug, info};
 
 #[cfg(feature = "__dnssec")]
 use crate::{dnssec::NxProofKind, proto::dnssec::TrustAnchors, zone_handler::Nsec3QueryInfo};
 use crate::{
-    net::runtime::TokioRuntimeProvider,
+    net::{ConnectionProvider, runtime::TokioRuntimeProvider},
     proto::rr::{LowerName, Name, RecordType},
     resolver::{
-        ConnectionProvider, Resolver,
-        config::{NameServerConfig, NetworkConfig, ResolveHosts, ResolverConfig, ResolverOpts},
+        Resolver,
+        config::{NameServerConfig, ResolveHosts, ResolverConfig, ResolverOpts},
     },
     server::Request,
     zone_handler::{
