@@ -434,9 +434,6 @@ pub struct ResolverOpts {
     #[cfg_attr(feature = "serde", serde(default))]
     #[cfg(feature = "metrics")]
     pub enable_per_name_server_metrics: bool,
-    /// Network configuration for the [`ConnectionProvider`].
-    #[cfg_attr(feature = "serde", serde(default, flatten))]
-    pub network: NetworkConfig,
 }
 
 impl ResolverOpts {
@@ -484,7 +481,6 @@ impl Default for ResolverOpts {
             edns_payload_len: default_edns_payload_len(),
             #[cfg(feature = "metrics")]
             enable_per_name_server_metrics: false,
-            network: NetworkConfig::default(),
         }
     }
 }
@@ -1048,16 +1044,13 @@ mod tests {
             code.enable_per_name_server_metrics,
             json.enable_per_name_server_metrics
         );
-        assert_eq!(code.network.timeout, json.network.timeout);
-        assert_eq!(
-            code.network.avoid_local_udp_ports,
-            json.network.avoid_local_udp_ports
-        );
-        assert_eq!(
-            code.network.os_port_selection,
-            json.network.os_port_selection
-        );
-        assert_eq!(code.network.connect_timeout, json.network.connect_timeout);
+
+        let network = NetworkConfig::default();
+        let json = serde_json::from_str::<NetworkConfig>("{}").unwrap();
+        assert_eq!(network.timeout, json.timeout);
+        assert_eq!(network.avoid_local_udp_ports, json.avoid_local_udp_ports);
+        assert_eq!(network.os_port_selection, json.os_port_selection);
+        assert_eq!(network.connect_timeout, json.connect_timeout);
     }
 
     #[test]

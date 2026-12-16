@@ -1070,7 +1070,10 @@ mod tests {
             TokioRuntimeProvider::default(),
         ));
 
-        let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+        let cx = Arc::new(PoolContext::new(
+            options,
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
+        ));
         let name = Name::parse("www.example.com.", None).unwrap();
         let response = name_server
             .send(
@@ -1091,10 +1094,6 @@ mod tests {
         subscribe();
 
         let options = ResolverOpts {
-            network: NetworkConfig {
-                timeout: Duration::from_millis(1), // this is going to fail, make it fail fast...
-                ..NetworkConfig::default()
-            },
             ..ResolverOpts::default()
         };
 
@@ -1106,7 +1105,13 @@ mod tests {
             TokioRuntimeProvider::default(),
         ));
 
-        let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+        let network = NetworkContext::new(NetworkConfig {
+            timeout: Duration::from_millis(1), // this is going to fail, make it fail fast...
+            ..NetworkConfig::default()
+        })
+        .unwrap();
+
+        let cx = Arc::new(PoolContext::new(options, network));
         let name = Name::parse("www.example.com.", None).unwrap();
         assert!(
             name_server
@@ -1168,7 +1173,7 @@ mod tests {
 
         let cx = Arc::new(PoolContext::new(
             resolver_opts,
-            NetworkContext::new().unwrap(),
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
         ));
         let mut request_options = DnsRequestOptions::default();
         request_options.case_randomization = true;
@@ -1347,7 +1352,8 @@ mod opportunistic_enc_tests {
     use test_support::{assert_counter_eq, assert_gauge_eq, assert_histogram_sample_count_eq};
 
     use crate::config::{
-        NameServerConfig, OpportunisticEncryption, OpportunisticEncryptionConfig, ResolverOpts,
+        NameServerConfig, NetworkConfig, OpportunisticEncryption, OpportunisticEncryptionConfig,
+        ResolverOpts,
     };
     use crate::connection_provider::{NetworkContext, ProtocolConfig};
     #[cfg(feature = "metrics")]
@@ -1706,9 +1712,12 @@ mod opportunistic_enc_tests {
         subscribe();
 
         // Enable opportunistic encryption
-        let cx = PoolContext::new(ResolverOpts::default(), NetworkContext::new().unwrap())
-            .with_opportunistic_encryption()
-            .with_probe_budget(10);
+        let cx = PoolContext::new(
+            ResolverOpts::default(),
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
+        )
+        .with_opportunistic_encryption()
+        .with_probe_budget(10);
 
         let ns_ip = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
         let mock_provider = MockProvider::default();
@@ -1739,9 +1748,12 @@ mod opportunistic_enc_tests {
         subscribe();
 
         let ns_ip = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
-        let cx = PoolContext::new(ResolverOpts::default(), NetworkContext::new().unwrap())
-            .with_opportunistic_encryption()
-            .with_probe_budget(10);
+        let cx = PoolContext::new(
+            ResolverOpts::default(),
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
+        )
+        .with_opportunistic_encryption()
+        .with_probe_budget(10);
 
         // Set up state to show an in-flight connection already initiated
         cx.transport_state()
@@ -1768,9 +1780,12 @@ mod opportunistic_enc_tests {
         subscribe();
 
         let ns_ip = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
-        let cx = PoolContext::new(ResolverOpts::default(), NetworkContext::new().unwrap())
-            .with_opportunistic_encryption()
-            .with_probe_budget(10);
+        let cx = PoolContext::new(
+            ResolverOpts::default(),
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
+        )
+        .with_opportunistic_encryption()
+        .with_probe_budget(10);
 
         // Set up state to show a recent failure within the damping period
         cx.transport_state().await.error_received(
@@ -1802,8 +1817,11 @@ mod opportunistic_enc_tests {
         subscribe();
 
         let ns_ip = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
-        let mut cx = PoolContext::new(ResolverOpts::default(), NetworkContext::new().unwrap())
-            .with_probe_budget(10);
+        let mut cx = PoolContext::new(
+            ResolverOpts::default(),
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
+        )
+        .with_probe_budget(10);
         let opp_enc_config = OpportunisticEncryptionConfig {
             damping_period: Duration::from_secs(5),
             ..OpportunisticEncryptionConfig::default()
@@ -1843,8 +1861,11 @@ mod opportunistic_enc_tests {
         subscribe();
 
         let ns_ip = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
-        let cx = PoolContext::new(ResolverOpts::default(), NetworkContext::new().unwrap())
-            .with_opportunistic_encryption();
+        let cx = PoolContext::new(
+            ResolverOpts::default(),
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
+        )
+        .with_opportunistic_encryption();
         let mock_provider = MockProvider::default();
         // Set budget to 0 to simulate exhausted probe budget
         assert!(
@@ -1890,7 +1911,7 @@ mod opportunistic_enc_tests {
                         Arc::new(
                             PoolContext::new(
                                 ResolverOpts::default(),
-                                NetworkContext::new().unwrap()
+                                NetworkContext::new(NetworkConfig::default()).unwrap()
                             )
                             .with_opportunistic_encryption()
                             .with_probe_budget(initial_budget),
@@ -1948,7 +1969,7 @@ mod opportunistic_enc_tests {
                         Arc::new(
                             PoolContext::new(
                                 ResolverOpts::default(),
-                                NetworkContext::new().unwrap()
+                                NetworkContext::new(NetworkConfig::default()).unwrap()
                             )
                             .with_opportunistic_encryption(),
                         ),
@@ -1991,9 +2012,12 @@ mod opportunistic_enc_tests {
                 let _ = test_connected_mut_client(
                     IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)),
                     Arc::new(
-                        PoolContext::new(ResolverOpts::default(), NetworkContext::new().unwrap())
-                            .with_opportunistic_encryption()
-                            .with_probe_budget(initial_budget),
+                        PoolContext::new(
+                            ResolverOpts::default(),
+                            NetworkContext::new(NetworkConfig::default()).unwrap(),
+                        )
+                        .with_opportunistic_encryption()
+                        .with_probe_budget(initial_budget),
                     ),
                     // Configure a mock provider that always produces an error when new connections are requested.
                     &MockProvider {
@@ -2052,9 +2076,12 @@ mod opportunistic_enc_tests {
                 let _ = test_connected_mut_client(
                     IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)),
                     Arc::new(
-                        PoolContext::new(ResolverOpts::default(), NetworkContext::new().unwrap())
-                            .with_opportunistic_encryption()
-                            .with_probe_budget(initial_budget),
+                        PoolContext::new(
+                            ResolverOpts::default(),
+                            NetworkContext::new(NetworkConfig::default()).unwrap(),
+                        )
+                        .with_opportunistic_encryption()
+                        .with_probe_budget(initial_budget),
                     ),
                     // Configure a mock provider that always produces a Timeout error when new connections are requested.
                     &MockProvider {
@@ -2133,6 +2160,7 @@ mod resolver_metrics_tests {
     use test_support::subscribe;
 
     use super::*;
+    use crate::config::NetworkConfig;
     use crate::connection_provider::NetworkContext;
     use crate::metrics::OUTGOING_QUERIES_TOTAL;
 
@@ -2161,7 +2189,10 @@ mod resolver_metrics_tests {
                     MockProvider::default(),
                 ));
 
-                let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+                let cx = Arc::new(PoolContext::new(
+                    options,
+                    NetworkContext::new(NetworkConfig::default()).unwrap(),
+                ));
                 let name = Name::parse("www.example.com.", None).unwrap();
                 let _ = name_server
                     .send(
@@ -2206,7 +2237,10 @@ mod resolver_metrics_tests {
                     MockProvider::default(),
                 ));
 
-                let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+                let cx = Arc::new(PoolContext::new(
+                    options,
+                    NetworkContext::new(NetworkConfig::default()).unwrap(),
+                ));
                 let name = Name::parse("www.example.com.", None).unwrap();
                 let _ = name_server
                     .send(
@@ -2255,7 +2289,10 @@ mod resolver_metrics_tests {
                     MockProvider::default(),
                 ));
 
-                let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+                let cx = Arc::new(PoolContext::new(
+                    options,
+                    NetworkContext::new(NetworkConfig::default()).unwrap(),
+                ));
                 let name = Name::parse("www.example.com.", None).unwrap();
                 let _ = name_server
                     .send(
@@ -2299,7 +2336,10 @@ mod resolver_metrics_tests {
                 let mock_provider = MockProvider::default();
                 let name_server = Arc::new(NameServer::new([], config, &options, mock_provider));
 
-                let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+                let cx = Arc::new(PoolContext::new(
+                    options,
+                    NetworkContext::new(NetworkConfig::default()).unwrap(),
+                ));
                 let name = Name::parse("www.example.com.", None).unwrap();
                 let _ = name_server
                     .send(
@@ -2353,7 +2393,10 @@ mod resolver_metrics_tests {
                 };
                 let name_server = Arc::new(NameServer::new([], config, &options, mock_provider));
 
-                let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+                let cx = Arc::new(PoolContext::new(
+                    options,
+                    NetworkContext::new(NetworkConfig::default()).unwrap(),
+                ));
                 let name = Name::parse("www.example.com.", None).unwrap();
                 let _ = name_server
                     .send(
@@ -2407,7 +2450,10 @@ mod resolver_metrics_tests {
                     ))));
                 let name_server = Arc::new(NameServer::new([], config, &options, mock_provider));
 
-                let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+                let cx = Arc::new(PoolContext::new(
+                    options,
+                    NetworkContext::new(NetworkConfig::default()).unwrap(),
+                ));
                 let name = Name::parse("www.example.com.", None).unwrap();
                 let _ = name_server
                     .send(
@@ -2463,7 +2509,10 @@ mod resolver_metrics_tests {
                     ))));
                 let name_server = Arc::new(NameServer::new([], config, &options, mock_provider));
 
-                let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+                let cx = Arc::new(PoolContext::new(
+                    options,
+                    NetworkContext::new(NetworkConfig::default()).unwrap(),
+                ));
                 let _ = name_server
                     .send(
                         DnsRequest::from_query(
@@ -2511,7 +2560,10 @@ mod resolver_metrics_tests {
                 let mock_provider = MockProvider::default();
                 let name_server = Arc::new(NameServer::new([], config, &options, mock_provider));
 
-                let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+                let cx = Arc::new(PoolContext::new(
+                    options,
+                    NetworkContext::new(NetworkConfig::default()).unwrap(),
+                ));
                 let _ = name_server
                     .send(
                         DnsRequest::from_query(
@@ -2550,7 +2602,7 @@ mod reconnect_tests {
 
     use super::mock_provider::MockProvider;
     use super::{ConnectionPolicy, NameServer};
-    use crate::config::{NameServerConfig, ResolverOpts};
+    use crate::config::{NameServerConfig, NetworkConfig, ResolverOpts};
     use crate::connection_provider::NetworkContext;
     use crate::name_server_pool::PoolContext;
     use crate::net::NetError;
@@ -2586,7 +2638,10 @@ mod reconnect_tests {
         let options = ResolverOpts::default();
         let config = NameServerConfig::udp(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)));
         let ns = Arc::new(NameServer::new([], config, &options, provider.clone()));
-        let cx = Arc::new(PoolContext::new(options, NetworkContext::new().unwrap()));
+        let cx = Arc::new(PoolContext::new(
+            options,
+            NetworkContext::new(NetworkConfig::default()).unwrap(),
+        ));
         (ns, provider, cx)
     }
 

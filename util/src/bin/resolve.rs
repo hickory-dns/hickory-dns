@@ -26,7 +26,7 @@ use hickory_net::{DnsError, NetError, runtime::TokioRuntimeProvider};
 use hickory_proto::rr::{Record, RecordData, RecordType};
 use hickory_resolver::{
     ProtocolConfig, TokioResolver,
-    config::{CLOUDFLARE, GOOGLE, NameServerConfig, QUAD9, ResolverConfig, ResolverOpts},
+    config::{CLOUDFLARE, GOOGLE, NameServerConfig, QUAD9, ResolverConfig},
     lookup::Lookup,
 };
 
@@ -241,12 +241,12 @@ pub async fn main() -> Result<(), Box<dyn std::error::Error>> {
     hickory_util::logger(env!("CARGO_BIN_NAME"), opts.log_config.level());
 
     // read system configuration
-    let (sys_config, sys_options): (Option<ResolverConfig>, Option<ResolverOpts>) = if opts.system {
-        let (config, options) = hickory_resolver::system_conf::read_system_conf()?;
+    let (sys_config, sys_options, sys_network) = if opts.system {
+        let (config, options, network) = hickory_resolver::system_conf::read_system_conf()?;
 
-        (Some(config), Some(options))
+        (Some(config), Some(options), Some(network))
     } else {
-        (None, None)
+        (None, None, None)
     };
 
     // Configure all the name servers
@@ -309,7 +309,8 @@ pub async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut resolver_builder =
-        TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
+        TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
+            .with_network(sys_network.unwrap_or_default());
     *resolver_builder.options_mut() = options;
     let resolver_arc = Arc::new(resolver_builder.build()?);
 

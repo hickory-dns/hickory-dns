@@ -23,7 +23,7 @@ use crate::metrics::recursor::RecursorMetrics;
 use crate::proto::dnssec::rdata::DNSSECRData;
 use crate::{
     cache::{ResponseCache, TtlConfig},
-    config::{NameServerConfig, NetworkConfig, OpportunisticEncryption, ResolverOpts},
+    config::{NameServerConfig, OpportunisticEncryption, ResolverOpts},
     connection_provider::{ConnectionProvider, NetworkContext},
     name_server::NameServer,
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
@@ -68,7 +68,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         dnssec_policy: DnssecPolicy,
         encrypted_transport_state: Option<NameServerTransportState>,
         options: RecursorOptions,
-        tls: NetworkContext,
+        mut network: NetworkContext,
         conn_provider: P,
     ) -> Result<Self, RecursorError> {
         assert!(!roots.is_empty(), "roots must not be empty");
@@ -96,32 +96,26 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
             qname_minimization,
         } = options;
 
-        let avoid_local_udp_ports = Arc::new(avoid_local_udp_ports);
+        network.config.avoid_local_udp_ports = Arc::new(avoid_local_udp_ports);
 
         debug!(
             "Using cache sizes {}/{}",
             ns_cache_size, response_cache_size
         );
 
-        let mut pool_context = PoolContext::new(
-            recursor_opts(
-                avoid_local_udp_ports.clone(),
-                case_randomization,
-                edns_payload_len,
-            ),
-            tls,
-        )
-        .with_probe_budget(
-            opportunistic_encryption
-                .max_concurrent_probes()
-                .unwrap_or_default(),
-        )
-        .with_answer_filter(
-            AccessControlSetBuilder::new("answers")
-                .allow(allow_answers.iter()) // no recommended exceptions
-                .deny(deny_answers.iter()) // no recommend default filters
-                .build()?,
-        );
+        let mut pool_context =
+            PoolContext::new(recursor_opts(case_randomization, edns_payload_len), network)
+                .with_probe_budget(
+                    opportunistic_encryption
+                        .max_concurrent_probes()
+                        .unwrap_or_default(),
+                )
+                .with_answer_filter(
+                    AccessControlSetBuilder::new("answers")
+                        .allow(allow_answers.iter()) // no recommended exceptions
+                        .deny(deny_answers.iter()) // no recommend default filters
+                        .build()?,
+                );
         pool_context.opportunistic_encryption = opportunistic_encryption;
         if let Some(state) = encrypted_transport_state {
             pool_context = pool_context.with_transport_state(state);
@@ -1161,11 +1155,7 @@ mod for_dnssec {
     }
 }
 
-fn recursor_opts(
-    avoid_local_udp_ports: Arc<HashSet<u16>>,
-    case_randomization: bool,
-    edns_payload_len: u16,
-) -> ResolverOpts {
+fn recursor_opts(case_randomization: bool, edns_payload_len: u16) -> ResolverOpts {
     ResolverOpts {
         ndots: 0,
         edns0: true,
@@ -1176,10 +1166,6 @@ fn recursor_opts(
         num_concurrent_reqs: 1,
         case_randomization,
         edns_payload_len,
-        network: NetworkConfig {
-            avoid_local_udp_ports,
-            ..NetworkConfig::default()
-        },
         ..ResolverOpts::default()
     }
 }
@@ -1243,6 +1229,7 @@ mod tests {
     use ipnet::IpNet;
 
     use crate::{
+        config::NetworkConfig,
         net::runtime::TokioRuntimeProvider,
         recursor::{DnssecPolicy, Recursor, RecursorMode, RecursorOptions},
     };
@@ -1268,6 +1255,7 @@ mod tests {
             DnssecPolicy::default(),
             None,
             options,
+            NetworkConfig::default(),
             TokioRuntimeProvider::default(),
         )
         .unwrap()

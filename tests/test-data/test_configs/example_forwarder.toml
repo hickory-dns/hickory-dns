@@ -44,7 +44,6 @@ connections = [
 ]
 
 [zones.stores.options]
-timeout = 20
 positive_max_ttl = 3600
 negative_max_ttl = 3600
 edns_payload_len = 1232
@@ -54,3 +53,7 @@ edns_payload_len = 1232
 ## any record containing an RFC-1918 address *except* 192.168.1.1.
 #allow_answers = ["192.168.1.1/32"]
 #deny_answers = ["10.0.0.0/8", "172.16.0.0/12", "192.168.1.0/24"]
+
+## Network settings for connections to the upstream name servers.
+[zones.stores.network]
+timeout = 20

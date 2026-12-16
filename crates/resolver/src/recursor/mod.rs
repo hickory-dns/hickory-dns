@@ -36,7 +36,7 @@ use crate::proto::{
 };
 use crate::{
     ConnectionProvider, NameServerTransportState, NetworkContext, PoolContext, TtlConfig,
-    config::OpportunisticEncryption,
+    config::{NetworkConfig, OpportunisticEncryption},
     proto::{
         op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query},
         rr::Name,
@@ -121,6 +121,7 @@ impl<P: ConnectionProvider> Recursor<P> {
             dnssec_policy,
             encrypted_transport_state,
             config.options.clone(),
+            NetworkConfig::default(),
             conn_provider,
         )
     }
@@ -131,7 +132,14 @@ impl<P: ConnectionProvider> Recursor<P> {
         options: RecursorOptions,
         conn_provider: P,
     ) -> Result<Self, RecursorError> {
-        Self::new(roots, DnssecPolicy::default(), None, options, conn_provider)
+        Self::new(
+            roots,
+            DnssecPolicy::default(),
+            None,
+            options,
+            NetworkConfig::default(),
+            conn_provider,
+        )
     }
 
     /// Build a new [`Recursor`]
@@ -140,9 +148,10 @@ impl<P: ConnectionProvider> Recursor<P> {
         dnssec_policy: DnssecPolicy,
         encrypted_transport_state: Option<NameServerTransportState>,
         options: RecursorOptions,
+        network: NetworkConfig,
         conn_provider: P,
     ) -> Result<Self, RecursorError> {
-        let mut tls_config = NetworkContext::new()?;
+        let mut tls_config = NetworkContext::new(network)?;
         if options.opportunistic_encryption.is_enabled() {
             warn!("disabling TLS peer verification for opportunistic encryption mode");
             tls_config.insecure_skip_verify();

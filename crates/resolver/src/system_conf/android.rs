@@ -5,10 +5,10 @@ use jni::objects::{IntoAuto as _, JByteArray, JList, JObject, JValue};
 use jni::{jni_sig, jni_str};
 use tracing::{trace, warn};
 
-use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
+use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ResolverOpts};
 use crate::net::NetError;
 
-pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts), NetError> {
+pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {
     let ctx = ndk_context::android_context();
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) };
     vm.attach_current_thread(|env| {
@@ -91,7 +91,8 @@ pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts), NetError> {
 
         Ok((
             ResolverConfig::from_parts(None, vec![], nameservers),
-            Default::default(),
+            ResolverOpts::default(),
+            NetworkConfig::default(),
         ))
     })
     .map_err(|e: jni::errors::Error| NetError::Jni(Arc::new(e)))

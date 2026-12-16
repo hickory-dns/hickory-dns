@@ -18,6 +18,8 @@ use futures_util::{
     future::{self, BoxFuture},
     lock::Mutex as AsyncMutex,
 };
+#[cfg(feature = "__tls")]
+use hickory_net::tls::client_config;
 use tracing::debug;
 
 #[cfg(feature = "tokio")]
@@ -25,7 +27,7 @@ use crate::net::runtime::TokioRuntimeProvider;
 use crate::{
     cache::{MAX_TTL, ResponseCache, TtlConfig},
     caching_client::CachingClient,
-    config::{OpportunisticEncryption, ResolveHosts, ResolverConfig, ResolverOpts},
+    config::{NetworkConfig, OpportunisticEncryption, ResolveHosts, ResolverConfig, ResolverOpts},
     connection_provider::{ConnectionProvider, NetworkContext},
     hosts::Hosts,
     lookup::Lookup,
@@ -108,8 +110,8 @@ impl<R: ConnectionProvider> Resolver<R> {
     #[cfg(any(unix, target_os = "windows"))]
     #[cfg(feature = "system-config")]
     pub fn builder(provider: R) -> Result<ResolverBuilder<R>, NetError> {
-        let (config, options) = super::system_conf::read_system_conf()?;
-        let mut builder = Self::builder_with_config(config, provider);
+        let (config, options, network) = super::system_conf::read_system_conf()?;
+        let mut builder = Self::builder_with_config(config, provider).with_network(network);
         *builder.options_mut() = options;
         Ok(builder)
     }
@@ -120,6 +122,7 @@ impl<R: ConnectionProvider> Resolver<R> {
             config,
             options: ResolverOpts::default(),
             provider,
+            network: NetworkConfig::default(),
             #[cfg(feature = "__tls")]
             tls: None,
             opportunistic_encryption: OpportunisticEncryption::default(),
@@ -407,10 +410,11 @@ impl<P: ConnectionProvider> DnsHandle for LookupEither<P> {
 pub struct ResolverBuilder<P> {
     config: ResolverConfig,
     options: ResolverOpts,
-    provider: P,
-
+    network: NetworkConfig,
     #[cfg(feature = "__tls")]
     tls: Option<rustls::ClientConfig>,
+    provider: P,
+
     opportunistic_encryption: OpportunisticEncryption,
     encrypted_transport_state: NameServerTransportState,
     #[cfg(feature = "__dnssec")]
@@ -432,6 +436,12 @@ impl<P: ConnectionProvider> ResolverBuilder<P> {
     /// acquire a muitable reference to the existing [`ResolverOpts`].
     pub fn with_options(mut self, options: ResolverOpts) -> Self {
         self.options = options;
+        self
+    }
+
+    /// Set the network configuration to be used by the resolver.
+    pub fn with_network(mut self, network: NetworkConfig) -> Self {
+        self.network = network;
         self
     }
 
@@ -499,6 +509,7 @@ impl<P: ConnectionProvider> ResolverBuilder<P> {
                     name_servers,
                 },
             mut options,
+            network,
             provider,
             #[cfg(feature = "__tls")]
             tls,
@@ -518,10 +529,11 @@ impl<P: ConnectionProvider> ResolverBuilder<P> {
         }
 
         let network = NetworkContext {
+            config: network,
             #[cfg(feature = "__tls")]
             tls: match tls {
                 Some(config) => config,
-                None => NetworkContext::new()?.tls,
+                None => client_config()?,
             },
         };
 
