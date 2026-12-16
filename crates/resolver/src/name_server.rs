@@ -29,11 +29,8 @@ use crate::metrics::opportunistic_encryption::ProbeMetrics;
 #[cfg(feature = "metrics")]
 use crate::metrics::{NameServerAddr, ResolverMetrics};
 use crate::{
-    config::{
-        ConnectionConfig, NameServerConfig, OpportunisticEncryption, ResolverOpts,
-        ServerOrderingStrategy,
-    },
-    connection_provider::ConnectionProvider,
+    config::{NameServerConfig, OpportunisticEncryption, ResolverOpts, ServerOrderingStrategy},
+    connection_provider::{ConnectionConfig, ConnectionProvider},
     name_server_pool::{NameServerTransportState, PoolContext},
     net::{
         DnsError, NetError, NoRecords,
@@ -1053,8 +1050,7 @@ mod tests {
     use tokio::spawn;
 
     use super::*;
-    use crate::config::{ConnectionConfig, ProtocolConfig};
-    use crate::connection_provider::TlsConfig;
+    use crate::connection_provider::{ConnectionConfig, ProtocolConfig, TlsConfig};
     use crate::net::runtime::TokioRuntimeProvider;
     use crate::proto::op::{DnsRequest, DnsRequestOptions, Message, Query, ResponseCode};
     use crate::proto::rr::rdata::NULL;
@@ -1344,10 +1340,9 @@ mod opportunistic_enc_tests {
     use test_support::{assert_counter_eq, assert_gauge_eq, assert_histogram_sample_count_eq};
 
     use crate::config::{
-        NameServerConfig, OpportunisticEncryption, OpportunisticEncryptionConfig, ProtocolConfig,
-        ResolverOpts,
+        NameServerConfig, OpportunisticEncryption, OpportunisticEncryptionConfig, ResolverOpts,
     };
-    use crate::connection_provider::TlsConfig;
+    use crate::connection_provider::{ProtocolConfig, TlsConfig};
     #[cfg(feature = "metrics")]
     use crate::metrics::opportunistic_encryption::{
         PROBE_ATTEMPTS_TOTAL, PROBE_BUDGET_TOTAL, PROBE_DURATION_SECONDS, PROBE_ERRORS_TOTAL,
@@ -2635,7 +2630,7 @@ pub(crate) mod mock_provider {
     use tokio::net::UdpSocket;
 
     use super::*;
-    use crate::config::ProtocolConfig;
+    use crate::connection_provider::ProtocolConfig;
     use crate::net::runtime::TokioTime;
     use crate::net::runtime::iocompat::AsyncIoTokioAsStd;
     use crate::net::xfer::DnsHandle;

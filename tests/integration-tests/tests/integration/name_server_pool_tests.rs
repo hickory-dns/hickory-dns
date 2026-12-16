@@ -17,9 +17,8 @@ use hickory_net::xfer::{DnsHandle, DnsRequestSender};
 use hickory_net::{DnsError, NetError, NoRecords};
 use hickory_proto::op::{DnsResponse, Query, ResponseCode};
 use hickory_proto::rr::{Name, RecordType};
-use hickory_resolver::config::{
-    ConnectionConfig, NameServerConfig, ProtocolConfig, ResolverOpts, ServerOrderingStrategy,
-};
+use hickory_resolver::config::{NameServerConfig, ResolverOpts, ServerOrderingStrategy};
+use hickory_resolver::{ConnectionConfig, ProtocolConfig};
 use hickory_resolver::{NameServer, NameServerPool, PoolContext, TlsConfig};
 use test_support::subscribe;
 

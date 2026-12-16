@@ -1151,10 +1151,8 @@ mod tests {
     use tokio::runtime::Runtime;
 
     use super::*;
-    use crate::config::{
-        ConnectionConfig, NameServerConfig, ResolverConfig, ServerOrderingStrategy,
-    };
-    use crate::connection_provider::ConnectionProvider;
+    use crate::config::{NameServerConfig, ResolverConfig, ServerOrderingStrategy};
+    use crate::connection_provider::{ConnectionConfig, ConnectionProvider};
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
     use crate::net::xfer::{DnsHandle, DnsRequestSender, RetryDnsHandle};
     use crate::proto::op::{DnsRequestOptions, Message, Query};

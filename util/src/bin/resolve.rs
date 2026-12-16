@@ -25,10 +25,8 @@ use tokio::time::MissedTickBehavior;
 use hickory_net::{DnsError, NetError, runtime::TokioRuntimeProvider};
 use hickory_proto::rr::{Record, RecordData, RecordType};
 use hickory_resolver::{
-    TokioResolver,
-    config::{
-        CLOUDFLARE, GOOGLE, NameServerConfig, ProtocolConfig, QUAD9, ResolverConfig, ResolverOpts,
-    },
+    ProtocolConfig, TokioResolver,
+    config::{CLOUDFLARE, GOOGLE, NameServerConfig, QUAD9, ResolverConfig, ResolverOpts},
     lookup::Lookup,
 };
 
