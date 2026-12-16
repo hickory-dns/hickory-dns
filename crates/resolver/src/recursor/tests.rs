@@ -1174,7 +1174,7 @@ mod metrics {
     use crate::recursor::DnssecConfig;
     use crate::recursor::DnssecPolicy;
     use crate::{
-        config::NetworkConfig,
+        connection_provider::NetworkConfig,
         metrics::recursor::{
             CACHE_HIT_DURATION, CACHE_HIT_TOTAL, CACHE_MISS_DURATION, CACHE_MISS_TOTAL,
             CONNECTION_CACHE_SIZE, IN_FLIGHT_QUERIES, NAME_SERVER_CACHE_SIZE,

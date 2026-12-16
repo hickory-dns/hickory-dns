@@ -17,11 +17,10 @@ use hickory_net::xfer::{DnsHandle, DnsRequestSender};
 use hickory_net::{DnsError, NetError, NoRecords};
 use hickory_proto::op::{DnsResponse, Query, ResponseCode};
 use hickory_proto::rr::{Name, RecordType};
-use hickory_resolver::config::{
-    NameServerConfig, NetworkConfig, ResolverOpts, ServerOrderingStrategy,
-};
+use hickory_resolver::config::{NameServerConfig, ResolverOpts, ServerOrderingStrategy};
 use hickory_resolver::{
-    ConnectionConfig, NameServer, NameServerPool, NetworkContext, PoolContext, ProtocolConfig,
+    ConnectionConfig, NameServer, NameServerPool, NetworkConfig, NetworkContext, PoolContext,
+    ProtocolConfig,
 };
 use test_support::subscribe;
 

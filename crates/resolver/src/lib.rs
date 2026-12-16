@@ -188,7 +188,7 @@ pub mod caching_client;
 pub mod config;
 mod connection_provider;
 pub use connection_provider::{
-    ConnectionConfig, ConnectionProvider, NetworkContext, ProtocolConfig,
+    ConnectionConfig, ConnectionProvider, NetworkConfig, NetworkContext, ProtocolConfig,
 };
 mod hosts;
 pub use hosts::Hosts;

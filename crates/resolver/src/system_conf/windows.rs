@@ -14,7 +14,8 @@ use ipconfig::computer::{get_domain, get_search_list};
 use ipconfig::get_adapters;
 
 use super::sanitize::parse_search_domains;
-use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ResolverOpts};
+use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
+use crate::connection_provider::NetworkConfig;
 use crate::proto::ProtoError;
 use crate::proto::rr::Name;
 

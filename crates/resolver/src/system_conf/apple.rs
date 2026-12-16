@@ -14,7 +14,8 @@ use system_configuration::{
 use tracing::warn;
 
 use super::sanitize::parse_search_domains;
-use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ResolverOpts};
+use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
+use crate::connection_provider::NetworkConfig;
 
 pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), ProtoError> {
     let sc = SCDynamicStoreBuilder::new("hickory-resolver").build();

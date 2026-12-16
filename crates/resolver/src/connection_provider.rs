@@ -5,6 +5,7 @@
 // https://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::marker::Unpin;
 use std::net::{IpAddr, SocketAddr};
@@ -12,6 +13,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 #[cfg(feature = "__https")]
 use hickory_net::h2::HttpsClientStream;
@@ -31,7 +33,6 @@ use serde::{
 #[cfg(not(feature = "__tls"))]
 use tracing::warn;
 
-use crate::config::NetworkConfig;
 #[cfg(feature = "__h3")]
 use crate::net::h3::H3ClientStream;
 #[cfg(any(feature = "__https", feature = "__h3"))]
@@ -45,7 +46,7 @@ use crate::net::{
     runtime::RuntimeProvider,
     tcp::TcpClientStream,
     udp::UdpClientStream,
-    xfer::{DnsRequestSender, Protocol},
+    xfer::{CONNECT_TIMEOUT, DnsRequestSender, Protocol},
 };
 
 /// Create [`DnsRequestSender`] connections with the help of a [`RuntimeProvider`].
@@ -513,6 +514,103 @@ impl NetworkContext {
     }
 }
 
+/// Configuration for the [`ConnectionProvider`].
+#[derive(Debug, Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(default, deny_unknown_fields)
+)]
+#[non_exhaustive]
+pub struct NetworkConfig {
+    /// Specify the timeout for a request. Defaults to 5 seconds
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "default_timeout", with = "duration")
+    )]
+    pub timeout: Duration,
+    /// Maximum number of active (in-flight) requests per multiplexed connection.
+    ///
+    /// This limits how many DNS queries can be simultaneously pending on a single
+    /// connection to an upstream nameserver. When the limit is reached, new requests
+    /// will return a busy error.
+    ///
+    /// Defaults to 32. Higher values allow more parallelism but consume more memory.
+    #[cfg_attr(feature = "serde", serde(default = "default_max_active_requests"))]
+    pub max_active_requests: usize,
+    /// Local UDP ports to avoid when making outgoing queries
+    pub avoid_local_udp_ports: Arc<HashSet<u16>>,
+    /// Request UDP bind ephemeral ports directly from the OS
+    ///
+    /// Boolean parameter to specify whether to use the operating system's standard UDP port
+    /// selection logic instead of Hickory's logic to securely select a random source port. We do
+    /// not recommend using this option unless absolutely necessary, as the operating system may
+    /// select ephemeral ports from a smaller range than Hickory, which can make response poisoning
+    /// attacks easier to conduct. Some operating systems (notably, Windows) might display a
+    /// user-prompt to allow a Hickory-specified port to be used, and setting this option will
+    /// prevent those prompts from being displayed. If os_port_selection is true, avoid_local_udp_ports
+    /// will be ignored.
+    pub os_port_selection: bool,
+    /// Per-connection timeout for TCP/TLS/QUIC connect attempts.
+    ///
+    /// This controls how long a single connection attempt (TCP SYN + TLS/QUIC handshake) is
+    /// allowed to take before being abandoned, allowing the pool to move on to the next server.
+    /// Defaults to 2s.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "default_connect_timeout", with = "duration")
+    )]
+    pub connect_timeout: Duration,
+}
+
+impl Default for NetworkConfig {
+    fn default() -> Self {
+        Self {
+            timeout: default_timeout(),
+            max_active_requests: default_max_active_requests(),
+            avoid_local_udp_ports: Arc::new(HashSet::new()),
+            os_port_selection: false,
+            connect_timeout: default_connect_timeout(),
+        }
+    }
+}
+
+fn default_timeout() -> Duration {
+    Duration::from_secs(5)
+}
+
+fn default_max_active_requests() -> usize {
+    32
+}
+
+fn default_connect_timeout() -> Duration {
+    CONNECT_TIMEOUT
+}
+
+#[cfg(feature = "serde")]
+pub(crate) mod duration {
+    use std::time::Duration;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    /// This is an alternate serialization function for a [`Duration`] that emits a single number,
+    /// representing the number of seconds, instead of a struct with `secs` and `nanos` fields.
+    pub(super) fn serialize<S: Serializer>(
+        duration: &Duration,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        duration.as_secs().serialize(serializer)
+    }
+
+    /// This is an alternate deserialization function for a [`Duration`] that expects a single number,
+    /// representing the number of seconds, instead of a struct with `secs` and `nanos` fields.
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Duration, D::Error> {
+        Ok(Duration::from_secs(u64::deserialize(deserializer)?))
+    }
+}
+
 /// A rustls ServerCertVerifier that performs **no** certificate verification.
 ///
 /// This should only be used with great care, as skipping certificate verification is insecure
@@ -590,6 +688,8 @@ mod tests {
     use std::net::IpAddr;
 
     use test_support::subscribe;
+
+    use super::*;
 
     use crate::TokioResolver;
     #[cfg(any(feature = "__tls", feature = "__https"))]
@@ -754,6 +854,17 @@ mod tests {
             .expect("failed to run lookup");
 
         assert_ne!(response.iter().count(), 0);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn default_opts() {
+        let network = NetworkConfig::default();
+        let json = serde_json::from_str::<NetworkConfig>("{}").unwrap();
+        assert_eq!(network.timeout, json.timeout);
+        assert_eq!(network.avoid_local_udp_ports, json.avoid_local_udp_ports);
+        assert_eq!(network.os_port_selection, json.os_port_selection);
+        assert_eq!(network.connect_timeout, json.connect_timeout);
     }
 }
 
