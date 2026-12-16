@@ -20,15 +20,13 @@ use futures_util::{
 };
 use tracing::debug;
 
-#[cfg(feature = "__tls")]
-use crate::connection_provider::TlsConfig;
 #[cfg(feature = "tokio")]
 use crate::net::runtime::TokioRuntimeProvider;
 use crate::{
     cache::{MAX_TTL, ResponseCache, TtlConfig},
     caching_client::CachingClient,
     config::{OpportunisticEncryption, ResolveHosts, ResolverConfig, ResolverOpts},
-    connection_provider::ConnectionProvider,
+    connection_provider::{ConnectionProvider, NetworkContext},
     hosts::Hosts,
     lookup::Lookup,
     lookup_ip::{LookupIp, LookupIpFuture},
@@ -519,14 +517,18 @@ impl<P: ConnectionProvider> ResolverBuilder<P> {
             options.validate = true;
         }
 
+        let network = NetworkContext {
+            #[cfg(feature = "__tls")]
+            config: match tls {
+                Some(config) => config,
+                None => NetworkContext::new()?.config,
+            },
+        };
+
         let context = Arc::new(PoolContext {
             answer_address_filter: options.answer_address_filter(),
             options,
-            #[cfg(feature = "__tls")]
-            tls: match tls {
-                Some(config) => config,
-                None => TlsConfig::new()?.config,
-            },
+            network,
             opportunistic_probe_budget: AtomicU8::new(
                 opportunistic_encryption
                     .max_concurrent_probes()

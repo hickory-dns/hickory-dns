@@ -35,7 +35,7 @@ use crate::proto::{
     serialize::txt::{ParseError, Parser},
 };
 use crate::{
-    ConnectionProvider, NameServerTransportState, PoolContext, TlsConfig, TtlConfig,
+    ConnectionProvider, NameServerTransportState, NetworkContext, PoolContext, TtlConfig,
     config::OpportunisticEncryption,
     proto::{
         op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query},
@@ -142,7 +142,7 @@ impl<P: ConnectionProvider> Recursor<P> {
         options: RecursorOptions,
         conn_provider: P,
     ) -> Result<Self, RecursorError> {
-        let mut tls_config = TlsConfig::new()?;
+        let mut tls_config = NetworkContext::new()?;
         if options.opportunistic_encryption.is_enabled() {
             warn!("disabling TLS peer verification for opportunistic encryption mode");
             tls_config.insecure_skip_verify();

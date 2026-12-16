@@ -39,7 +39,7 @@ use tracing::{debug, error};
 use crate::config::OpportunisticEncryptionConfig;
 use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts, ServerOrderingStrategy},
-    connection_provider::{ConnectionProvider, TlsConfig},
+    connection_provider::{ConnectionProvider, NetworkContext},
     name_server::{ConnectionPolicy, NameServer},
     net::{
         DnsError, NetError, NoRecords,
@@ -574,9 +574,8 @@ fn diversify_batch<P: ConnectionProvider>(servers: &mut [Arc<NameServer<P>>], co
 pub struct PoolContext {
     /// Resolver options
     pub options: ResolverOpts,
-    /// TLS configuration
-    #[cfg(feature = "__tls")]
-    pub tls: rustls::ClientConfig,
+    /// Network context containing TLS and other network-related configurations
+    pub network: NetworkContext,
     /// Opportunistic probe budget
     pub opportunistic_probe_budget: AtomicU8,
     /// Opportunistic encryption configuration
@@ -589,13 +588,11 @@ pub struct PoolContext {
 
 impl PoolContext {
     /// Creates a new PoolContext
-    #[cfg_attr(not(feature = "__tls"), expect(unused_variables))]
-    pub fn new(options: ResolverOpts, tls: TlsConfig) -> Self {
+    pub fn new(options: ResolverOpts, network: NetworkContext) -> Self {
         Self {
             answer_address_filter: options.answer_address_filter(),
             options,
-            #[cfg(feature = "__tls")]
-            tls: tls.config,
+            network,
             opportunistic_probe_budget: AtomicU8::default(),
             opportunistic_encryption: OpportunisticEncryption::default(),
             transport_state: AsyncMutex::new(NameServerTransportState::default()),
@@ -1383,7 +1380,7 @@ mod tests {
                     ))
                 })
                 .collect(),
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         pool.lookup(
@@ -1441,7 +1438,7 @@ mod tests {
                     ))
                 })
                 .collect(),
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         pool.lookup(
@@ -1475,7 +1472,7 @@ mod tests {
             resolver_config.name_servers,
             Arc::new(PoolContext::new(
                 ResolverOpts::default(),
-                TlsConfig::new().unwrap(),
+                NetworkContext::new().unwrap(),
             )),
             TokioRuntimeProvider::new(),
         );
@@ -1523,7 +1520,7 @@ mod tests {
         let name_servers = vec![name_server];
         let pool = NameServerPool::from_nameservers(
             name_servers.clone(),
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let name = Name::from_str("www.example.com.").unwrap();
@@ -1613,7 +1610,7 @@ mod tests {
                         ))
                     })
                     .collect(),
-                Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+                Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
             );
 
             let response = pool
@@ -1664,7 +1661,7 @@ mod tests {
             };
             let pool = NameServerPool::from_config(
                 ips.map(NameServerConfig::udp),
-                Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+                Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
                 provider.clone(),
             );
 
@@ -1734,7 +1731,7 @@ mod tests {
                     provider.clone(),
                 )),
             ],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         // This should succeed: the pool should fall through the timeout from the first
@@ -1790,7 +1787,7 @@ mod tests {
             vec![closed_server.clone(), good_server],
             Arc::new(PoolContext::new(
                 opts,
-                TlsConfig::new().expect("TLS configuration should be valid"),
+                NetworkContext::new().expect("TLS configuration should be valid"),
             )),
         );
 
@@ -1882,7 +1879,7 @@ mod tests {
 
         let pool = NameServerPool::from_nameservers(
             vec![ns_timeout.clone(), ns_good.clone()],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         // Perform a lookup - the first server will timeout, second will succeed.
@@ -1942,7 +1939,7 @@ mod tests {
 
         let pool = NameServerPool::from_nameservers(
             vec![ns.clone()],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let result = pool
@@ -2061,7 +2058,7 @@ mod tests {
 
         let pool = NameServerPool::from_nameservers(
             vec![ns_unreachable.clone(), ns_good.clone()],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         // The good server wins the race; the unreachable server's future is cancelled.
@@ -2203,7 +2200,7 @@ mod tests {
                     provider.clone(),
                 )),
             ],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let start = Instant::now();
@@ -2458,7 +2455,10 @@ mod tests {
                 &ResolverOpts::default(),
                 MockProvider::new(handler),
             ))],
-            Arc::new(PoolContext::new(ResolverOpts::default(), TlsConfig::new()?)),
+            Arc::new(PoolContext::new(
+                ResolverOpts::default(),
+                NetworkContext::new()?,
+            )),
         );
 
         pool.lookup(
@@ -2510,7 +2510,7 @@ mod tests {
                 &opts,
                 provider.clone(),
             ))],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let result = pool
@@ -2567,7 +2567,7 @@ mod tests {
                 &opts,
                 provider.clone(),
             ))],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let result = pool
@@ -2634,7 +2634,7 @@ mod tests {
                     provider.clone(),
                 )),
             ],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let response = pool
@@ -2692,7 +2692,7 @@ mod tests {
                     provider.clone(),
                 )),
             ],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let result = pool
@@ -2746,7 +2746,7 @@ mod tests {
                 &opts,
                 provider,
             ))],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let query = Query::new(query_name, RecordType::A);
@@ -2801,7 +2801,7 @@ mod tests {
                 &opts,
                 provider.clone(),
             ))],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
         );
 
         let query = Query::new(Name::from_str("example.com.").unwrap(), RecordType::A);
@@ -2937,7 +2937,10 @@ mod tests {
             };
             let pool = NameServerPool::from_config(
                 [NameServerConfig::udp(servfail_ip), trunc_cfg],
-                Arc::new(PoolContext::new(opts.clone(), TlsConfig::new().unwrap())),
+                Arc::new(PoolContext::new(
+                    opts.clone(),
+                    NetworkContext::new().unwrap(),
+                )),
                 provider.clone(),
             );
 
@@ -2995,7 +2998,10 @@ mod tests {
             let provider = MockProvider::new(MockNetworkHandler::new(responses));
             let pool = NameServerPool::from_config(
                 ips[..count].iter().copied().map(NameServerConfig::udp),
-                Arc::new(PoolContext::new(opts.clone(), TlsConfig::new().unwrap())),
+                Arc::new(PoolContext::new(
+                    opts.clone(),
+                    NetworkContext::new().unwrap(),
+                )),
                 DelayedBindProvider::new(provider.clone(), Duration::from_millis(60)),
             );
 
@@ -3040,7 +3046,7 @@ mod tests {
                 NameServerConfig::udp([10, 0, 0, 1].into()),
                 NameServerConfig::udp([10, 0, 0, 2].into()),
             ],
-            Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+            Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
             provider.clone(),
         );
 

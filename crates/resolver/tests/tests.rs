@@ -19,7 +19,7 @@ use hickory_proto::{
     rr::{Name, RecordType},
 };
 use hickory_resolver::{
-    NameServer, NameServerPool, PoolContext, TlsConfig,
+    NameServer, NameServerPool, NetworkContext, PoolContext,
     config::{NameServerConfig, ResolverOpts},
 };
 
@@ -55,7 +55,7 @@ async fn test_shared_lookup() -> Result<(), ProtoError> {
     ));
     let pool = NameServerPool::from_nameservers(
         vec![name_server],
-        Arc::new(PoolContext::new(opts, TlsConfig::new().unwrap())),
+        Arc::new(PoolContext::new(opts, NetworkContext::new().unwrap())),
     );
 
     let mut futures = vec![
