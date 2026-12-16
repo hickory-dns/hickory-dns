@@ -7,399 +7,164 @@
 
 //! This module contains all the TCP structures for demuxing TCP into streams of DNS packets.
 
-use core::mem;
 use core::net::SocketAddr;
 use core::pin::Pin;
 use core::task::{Context, Poll};
-use core::time::Duration;
 use std::io;
 
-use futures_io::IoSlice;
-use futures_util::stream::Stream;
-use futures_util::{self, future::Future, ready};
-use tracing::{debug, trace};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
+use futures_util::{Sink, Stream, future::poll_fn, ready};
 
-use crate::proto::op::SerialMessage;
-use crate::runtime::{DnsTcpStream, Time};
-use crate::xfer::{BufDnsStreamHandle, StreamReceiver};
+use crate::runtime::DnsTcpStream;
 
-/// Current state while writing to the remote of the TCP connection
-enum WriteTcpState {
-    /// Currently writing the length of bytes to of the buffer.
-    LenBytes {
-        /// Current position in the length buffer being written
-        pos: usize,
-        /// Length of the buffer
-        length: [u8; 2],
-        /// Buffer to write after the length
-        bytes: Vec<u8>,
-    },
-    /// Currently writing the buffer to the remote
-    Bytes {
-        /// Current position in the buffer written
-        pos: usize,
-        /// Buffer to write to the remote
-        bytes: Vec<u8>,
-    },
-    /// Currently flushing the bytes to the remote
-    Flushing,
-}
-
-/// Current state of a TCP stream as it's being read.
-pub(crate) enum ReadTcpState {
-    /// Currently reading the length of the TCP packet
-    LenBytes {
-        /// Current position in the buffer
-        pos: usize,
-        /// Buffer of the length to read
-        bytes: [u8; 2],
-    },
-    /// Currently reading the bytes of the DNS packet
-    Bytes {
-        /// Current position while reading the buffer
-        pos: usize,
-        /// buffer being read into
-        bytes: Vec<u8>,
-    },
-}
-
-/// A Stream used for sending data to and from a remote DNS endpoint (client or server).
+/// A connection that sends and receives length-prefixed DNS messages (client or server).
+///
+/// Like tokio-util's `Framed`, messages are read through [`Stream`] and written through [`Sink`].
+/// All state lives in the struct, so a cancelled read or write resumes where it left off.
 #[must_use = "futures do nothing unless polled"]
 pub struct TcpStream<S: DnsTcpStream> {
     socket: S,
-    outbound_messages: StreamReceiver,
-    send_state: Option<WriteTcpState>,
-    read_state: ReadTcpState,
+    /// Bytes read from the socket that do not make up a whole message yet.
+    rx: BytesMut,
+    /// Messages not written to the socket yet, each with its length prefix.
+    tx: BytesMut,
     peer_addr: SocketAddr,
 }
 
 impl<S: DnsTcpStream> TcpStream<S> {
+    /// Wraps an established connection to `peer_addr`.
+    pub fn new(socket: S, peer_addr: SocketAddr) -> Self {
+        Self {
+            socket,
+            rx: BytesMut::new(),
+            tx: BytesMut::new(),
+            peer_addr,
+        }
+    }
+
+    /// Waits until the next message has started to arrive; see [`Self::poll_wait()`].
+    pub async fn wait(&mut self) -> io::Result<bool> {
+        poll_fn(|cx| self.poll_wait(cx)).await
+    }
+
+    /// Waits until the next message has started to arrive.
+    ///
+    /// Returns `false` if the peer closed the connection before it did. This tells how long the
+    /// connection has been idle apart from how long a message takes to arrive.
+    pub fn poll_wait(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<bool>> {
+        if self.rx.is_empty() {
+            ready!(self.poll_fill(cx))?;
+        }
+
+        Poll::Ready(Ok(!self.rx.is_empty()))
+    }
+
     /// Returns the address of the peer connection.
     pub fn peer_addr(&self) -> SocketAddr {
         self.peer_addr
     }
 
-    fn pollable_split(
-        &mut self,
-    ) -> (
-        &mut S,
-        &mut StreamReceiver,
-        &mut Option<WriteTcpState>,
-        &mut ReadTcpState,
-    ) {
-        (
-            &mut self.socket,
-            &mut self.outbound_messages,
-            &mut self.send_state,
-            &mut self.read_state,
-        )
-    }
-
-    /// Initializes a TcpStream with an established connection.
+    /// Reads bytes from the socket into the read buffer, returning how many were read.
     ///
-    /// Uses the default buffer size (32) for the outbound message queue.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - the established IO stream for communication
-    /// * `peer_addr` - address of the remote peer
-    pub fn from_stream(stream: S, peer_addr: SocketAddr) -> (Self, BufDnsStreamHandle) {
-        let (message_sender, outbound_messages) = BufDnsStreamHandle::new(peer_addr);
-        let stream = Self::from_stream_with_receiver(stream, peer_addr, outbound_messages);
-        (stream, message_sender)
-    }
-
-    /// Initializes a TcpStream with an established connection and explicit buffer size.
-    ///
-    /// Use this when you need a larger buffer to handle high message rates without
-    /// dropping messages due to backpressure.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - the established IO stream for communication
-    /// * `peer_addr` - address of the remote peer
-    /// * `buffer_size` - maximum number of messages that can be queued for sending
-    pub fn from_stream_with_buffer_size(
-        stream: S,
-        peer_addr: SocketAddr,
-        buffer_size: usize,
-    ) -> (Self, BufDnsStreamHandle) {
-        let (message_sender, outbound_messages) =
-            BufDnsStreamHandle::with_buffer_size(peer_addr, buffer_size);
-        let stream = Self::from_stream_with_receiver(stream, peer_addr, outbound_messages);
-        (stream, message_sender)
-    }
-
-    /// Wraps a stream where a sender and receiver have already been established
-    pub fn from_stream_with_receiver(
-        socket: S,
-        peer_addr: SocketAddr,
-        outbound_messages: StreamReceiver,
-    ) -> Self {
-        Self {
-            socket,
-            outbound_messages,
-            send_state: None,
-            read_state: ReadTcpState::LenBytes {
-                pos: 0,
-                bytes: [0u8; 2],
-            },
-            peer_addr,
-        }
-    }
-
-    /// Creates a new future of the eventually establish a IO stream connection or fail trying
-    ///
-    /// # Arguments
-    ///
-    /// * `future` - underlying stream future which this tcp stream relies on
-    /// * `name_server` - the IP and Port of the DNS server to connect to
-    /// * `timeout` - connection timeout
-    pub fn with_future<F: Future<Output = Result<S, io::Error>> + Send + 'static>(
-        future: F,
-        name_server: SocketAddr,
-        timeout: Duration,
-    ) -> (
-        impl Future<Output = Result<Self, io::Error>> + Send,
-        BufDnsStreamHandle,
-    ) {
-        let (message_sender, outbound_messages) = BufDnsStreamHandle::new(name_server);
-        let stream_fut = Self::connect_with_future(future, name_server, timeout, outbound_messages);
-
-        (stream_fut, message_sender)
-    }
-
-    async fn connect_with_future<F: Future<Output = Result<S, io::Error>> + Send + 'static>(
-        future: F,
-        name_server: SocketAddr,
-        timeout: Duration,
-        outbound_messages: StreamReceiver,
-    ) -> Result<Self, io::Error> {
-        let socket = S::Time::timeout(timeout, future).await??;
-        debug!("TCP connection established to: {}", name_server);
-        Ok(Self {
-            socket,
-            outbound_messages,
-            send_state: None,
-            read_state: ReadTcpState::LenBytes {
-                pos: 0,
-                bytes: [0u8; 2],
-            },
-            peer_addr: name_server,
-        })
+    /// Like `tokio_util::io::poll_read_buf()`, but for futures-io, which only reads into
+    /// initialized memory.
+    fn poll_fill(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<usize>> {
+        let start = self.rx.len();
+        self.rx.resize(start + READ_CHUNK, 0);
+        let result = Pin::new(&mut self.socket).poll_read(cx, &mut self.rx[start..]);
+        let n = match result {
+            Poll::Ready(Ok(n)) => n,
+            _ => 0,
+        };
+        self.rx.truncate(start + n);
+        result
     }
 }
 
 impl<S: DnsTcpStream> Stream for TcpStream<S> {
-    type Item = io::Result<SerialMessage>;
+    type Item = io::Result<Bytes>;
 
+    /// Reads the next message, or returns `None` if the peer closed the connection between
+    /// messages.
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let peer = self.peer_addr;
-        let (socket, outbound_messages, send_state, read_state) = self.pollable_split();
-        let mut socket = Pin::new(socket);
-        let mut outbound_messages = Pin::new(outbound_messages);
-
-        // this will not accept incoming data while there is data to send
-        //  makes this self throttling.
-        // TODO: it might be interesting to try and split the sending and receiving futures.
         loop {
-            // in the case we are sending, send it all?
-            if send_state.is_some() {
-                // sending...
-                match send_state {
-                    Some(WriteTcpState::LenBytes { pos, length, bytes }) => {
-                        let wrote = ready!(socket.as_mut().poll_write_vectored(
-                            cx,
-                            &[IoSlice::new(&length[*pos..]), IoSlice::new(bytes)]
-                        ))?;
-                        *pos += wrote;
-                    }
-                    Some(WriteTcpState::Bytes { pos, bytes }) => {
-                        let wrote = ready!(socket.as_mut().poll_write(cx, &bytes[*pos..]))?;
-                        *pos += wrote;
-                    }
-                    Some(WriteTcpState::Flushing) => {
-                        ready!(socket.as_mut().poll_flush(cx))?;
-                    }
-                    _ => (),
-                }
-
-                // get current state
-                let current_state = send_state.take();
-
-                // switch states
-                match current_state {
-                    Some(WriteTcpState::LenBytes { pos, length, bytes }) => {
-                        if pos < length.len() {
-                            *send_state = Some(WriteTcpState::LenBytes { pos, length, bytes });
-                        } else if pos < length.len() + bytes.len() {
-                            *send_state = Some(WriteTcpState::Bytes {
-                                pos: pos - length.len(),
-                                bytes,
-                            });
-                        } else {
-                            *send_state = Some(WriteTcpState::Flushing);
-                        }
-                    }
-                    Some(WriteTcpState::Bytes { pos, bytes }) => {
-                        if pos < bytes.len() {
-                            *send_state = Some(WriteTcpState::Bytes { pos, bytes });
-                        } else {
-                            // At this point we successfully delivered the entire message.
-                            //  flush
-                            *send_state = Some(WriteTcpState::Flushing);
-                        }
-                    }
-                    Some(WriteTcpState::Flushing) => {
-                        // At this point we successfully delivered the entire message.
-                        send_state.take();
-                    }
-                    None => (),
-                };
-            } else {
-                // then see if there is more to send
-                match outbound_messages.as_mut().poll_next(cx)
-                    // .map_err(|()| io::Error::new(io::ErrorKind::Other, "unknown"))?
-                {
-                    // already handled above, here to make sure the poll() pops the next message
-                    Poll::Ready(Some(message)) => {
-                        // if there is no peer, this connection should die...
-                        let (buffer, dst) = message.into();
-
-                        // This is an error if the destination is not our peer (this is TCP after all)
-                        //  This will kill the connection...
-                        if peer != dst {
-                            return Poll::Ready(Some(Err(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                format!("mismatched peer: {peer} and dst: {dst}"),
-                            ))));
-                        }
-
-                        // will return if the socket will block
-                        // the length is 16 bits
-                        let Ok(len) = u16::try_from(buffer.len()) else {
-                            return Poll::Ready(Some(Err(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                format!(
-                                    "message of {} bytes does not fit the 16-bit TCP length prefix",
-                                    buffer.len()
-                                ),
-                            ))));
-                        };
-                        let len = len.to_be_bytes();
-
-                        debug!("sending message len: {} to: {}", buffer.len(), dst);
-                        *send_state = Some(WriteTcpState::LenBytes {
-                            pos: 0,
-                            length: len,
-                            bytes: buffer,
-                        });
-                    }
-                    // now we get to drop through to the receives...
-                    // TODO: should we also return None if there are no more messages to send?
-                    Poll::Pending => break,
-                    Poll::Ready(None) => {
-                        debug!("no messages to send");
-                        break;
-                    }
+            // A message starts with its 16-bit length prefix.
+            if self.rx.len() >= 2 {
+                let len = usize::from(u16::from_be_bytes([self.rx[0], self.rx[1]]));
+                if self.rx.len() >= 2 + len {
+                    self.rx.advance(2);
+                    return Poll::Ready(Some(Ok(self.rx.split_to(len).freeze())));
                 }
             }
-        }
 
-        let mut ret_buf = None;
-
-        // this will loop while there is data to read, or the data has been read, or an IO
-        //  event would block
-        while ret_buf.is_none() {
-            // Evaluates the next state. If None is the result, then no state change occurs,
-            //  if Some(_) is returned, then that will be used as the next state.
-            let new_state: Option<ReadTcpState> = match read_state {
-                ReadTcpState::LenBytes { pos, bytes } => {
-                    // debug!("reading length {}", bytes.len());
-                    let read = ready!(socket.as_mut().poll_read(cx, &mut bytes[*pos..]))?;
-                    if read == 0 {
-                        // the Stream was closed!
-                        debug!("zero bytes read, stream closed?");
-                        //try!(self.socket.shutdown(Shutdown::Both)); // TODO: add generic shutdown function
-
-                        if *pos == 0 {
-                            // Since this is the start of the next message, we have a clean end
-                            return Poll::Ready(None);
-                        } else {
-                            return Poll::Ready(Some(Err(io::Error::new(
-                                io::ErrorKind::BrokenPipe,
-                                "closed while reading length",
-                            ))));
-                        }
-                    }
-                    trace!("in ReadTcpState::LenBytes: {}", pos);
-                    *pos += read;
-
-                    if *pos < bytes.len() {
-                        trace!("remain ReadTcpState::LenBytes: {}", pos);
-                        None
-                    } else {
-                        let length = u16::from_be_bytes(*bytes);
-                        trace!("got length: {}", length);
-                        let mut bytes = vec![0; length as usize];
-                        bytes.resize(length as usize, 0);
-
-                        trace!("move ReadTcpState::Bytes: {}", bytes.len());
-                        Some(ReadTcpState::Bytes { pos: 0, bytes })
-                    }
-                }
-                ReadTcpState::Bytes { pos, bytes } => {
-                    let read = ready!(socket.as_mut().poll_read(cx, &mut bytes[*pos..]))?;
-                    if read == 0 {
-                        // the Stream was closed!
-                        trace!("zero bytes read for message, stream closed?");
-
-                        // Since this is the start of the next message, we have a clean end
-                        // try!(self.socket.shutdown(Shutdown::Both));  // TODO: add generic shutdown function
-                        return Poll::Ready(Some(Err(io::Error::new(
-                            io::ErrorKind::BrokenPipe,
-                            "closed while reading message",
-                        ))));
-                    }
-
-                    trace!("in ReadTcpState::Bytes: {}", bytes.len());
-                    *pos += read;
-
-                    if *pos < bytes.len() {
-                        trace!("remain ReadTcpState::Bytes: {}", bytes.len());
-                        None
-                    } else {
-                        trace!("reset ReadTcpState::LenBytes: {}", 0);
-                        Some(ReadTcpState::LenBytes {
-                            pos: 0,
-                            bytes: [0u8; 2],
-                        })
-                    }
-                }
-            };
-
-            // this will move to the next state,
-            //  if it was a completed receipt of bytes, then it will move out the bytes
-            if let Some(state) = new_state {
-                if let ReadTcpState::Bytes { pos, bytes } = mem::replace(read_state, state) {
-                    assert_eq!(pos, bytes.len());
-                    ret_buf = Some(bytes);
-                }
+            if ready!(self.poll_fill(cx))? == 0 {
+                return Poll::Ready((!self.rx.is_empty()).then(|| {
+                    Err(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        "closed while reading message",
+                    ))
+                }));
             }
-        }
-
-        // if the buffer is ready, return it, if not we're Pending
-        if let Some(buffer) = ret_buf {
-            let src_addr = self.peer_addr;
-            Poll::Ready(Some(Ok(SerialMessage::new(buffer, src_addr))))
-        } else {
-            debug!("bottomed out");
-            // at a minimum the outbound_messages should have been polled,
-            //  which will wake this future up later...
-            Poll::Pending
         }
     }
 }
+
+impl<S: DnsTcpStream> Sink<Bytes> for TcpStream<S> {
+    type Error = io::Error;
+
+    fn poll_ready(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if self.tx.len() >= FLUSH_THRESHOLD {
+            return self.poll_flush(cx);
+        }
+
+        Poll::Ready(Ok(()))
+    }
+
+    fn start_send(mut self: Pin<&mut Self>, message: Bytes) -> io::Result<()> {
+        let Ok(len) = u16::try_from(message.len()) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "message of {} bytes does not fit the 16-bit TCP length prefix",
+                    message.len()
+                ),
+            ));
+        };
+
+        self.tx.reserve(2 + message.len());
+        self.tx.put_u16(len);
+        self.tx.extend_from_slice(&message);
+        Ok(())
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = &mut *self;
+        while !this.tx.is_empty() {
+            let n = ready!(Pin::new(&mut this.socket).poll_write(cx, &this.tx))?;
+            if n == 0 {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "failed to write message to the socket",
+                )));
+            }
+            this.tx.advance(n);
+        }
+
+        Pin::new(&mut this.socket).poll_flush(cx)
+    }
+
+    fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        ready!(self.as_mut().poll_flush(cx))?;
+        Pin::new(&mut self.socket).poll_close(cx)
+    }
+}
+
+/// The most bytes read from the socket at once, so the read buffer grows as bytes arrive.
+const READ_CHUNK: usize = 4096;
+
+/// Once this many bytes are waiting to be written, `poll_ready()` flushes them out before it
+/// accepts another message, as tokio-util's `Framed` does by default.
+const FLUSH_THRESHOLD: usize = 8 * 1024;
 
 #[cfg(test)]
 #[cfg(feature = "tokio")]
@@ -408,14 +173,15 @@ mod tests {
     use core::time::Duration;
     use std::io;
 
-    use futures_util::StreamExt;
+    use bytes::Bytes;
+    use futures_util::{SinkExt, StreamExt};
     use test_support::subscribe;
+    use tokio::io::AsyncWriteExt;
+    use tokio::time::timeout;
 
     use super::TcpStream;
-    use crate::proto::op::SerialMessage;
     use crate::runtime::{RuntimeProvider, TokioRuntimeProvider};
     use crate::tcp::tests::tcp_stream_test;
-    use crate::xfer::dns_handle::DnsStreamHandle;
 
     #[tokio::test]
     async fn test_tcp_stream_ipv4() {
@@ -440,20 +206,137 @@ mod tests {
             .await
             .unwrap();
         let (_server, _) = listener.accept().unwrap();
-        let (mut stream, mut sender) = TcpStream::from_stream(tcp, server_addr);
+        let mut stream = TcpStream::new(tcp, server_addr);
 
         // 65536 bytes would wrap to a length prefix of 0
-        let oversized = vec![0; usize::from(u16::MAX) + 1];
-        sender
-            .send(SerialMessage::new(oversized, server_addr))
-            .unwrap();
-
-        let result = tokio::time::timeout(Duration::from_secs(5), stream.next())
-            .await
-            .expect("oversized message was written instead of rejected");
-        let Some(Err(error)) = result else {
-            panic!("expected an error for the oversized message");
-        };
+        let oversized = Bytes::from(vec![0; usize::from(u16::MAX) + 1]);
+        let error = stream.send(oversized).await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[tokio::test]
+    async fn test_tcp_stream_reads_empty_message() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp, server_addr);
+
+        peer.write_all(&[0, 0, 0, 1, 7]).await.unwrap();
+        let empty = stream.next().await.unwrap().unwrap();
+        assert!(empty.is_empty());
+        let message = stream.next().await.unwrap().unwrap();
+        assert_eq!(message[..], [7]);
+    }
+
+    #[tokio::test]
+    async fn test_tcp_stream_reassembles_fragmented_message() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp, server_addr);
+
+        // The length prefix and the start of the message arrive first.
+        peer.write_all(&[0, 5, 1, 2]).await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(100), stream.next())
+                .await
+                .is_err()
+        );
+
+        peer.write_all(&[3, 4, 5]).await.unwrap();
+        let message = stream.next().await.unwrap().unwrap();
+        assert_eq!(message[..], [1, 2, 3, 4, 5]);
+    }
+
+    #[tokio::test]
+    async fn test_tcp_stream_yields_messages_arriving_together() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp, server_addr);
+
+        // Two messages arrive in one write.
+        peer.write_all(&[0, 3, 1, 2, 3, 0, 2, 4, 5]).await.unwrap();
+        let first = stream.next().await.unwrap().unwrap();
+        assert_eq!(first[..], [1, 2, 3]);
+        let second = stream.next().await.unwrap().unwrap();
+        assert_eq!(second[..], [4, 5]);
+    }
+
+    #[tokio::test]
+    async fn test_tcp_stream_accepts_maximum_message() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp, server_addr);
+
+        // 65535 bytes is the largest message the length prefix can announce.
+        let message = vec![7; usize::from(u16::MAX)];
+        let mut frame = u16::MAX.to_be_bytes().to_vec();
+        frame.extend_from_slice(&message);
+        peer.write_all(&frame).await.unwrap();
+
+        let received = stream.next().await.unwrap().unwrap();
+        assert_eq!(received[..], message[..]);
+    }
+
+    #[tokio::test]
+    async fn test_tcp_stream_does_not_preallocate_message() {
+        subscribe();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let server_addr = listener.local_addr().unwrap();
+
+        let tcp = TokioRuntimeProvider::new()
+            .connect_tcp(server_addr, None, None)
+            .await
+            .unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut stream = TcpStream::new(tcp, server_addr);
+
+        // Announce the largest message, but send none of it.
+        peer.write_all(&u16::MAX.to_be_bytes()).await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(100), stream.next())
+                .await
+                .is_err()
+        );
+
+        // Only the prefix has been read, so the buffer has not grown to the announced length.
+        assert_eq!(stream.rx.len(), 2);
+        assert!(stream.rx.capacity() < 2 + usize::from(u16::MAX));
     }
 }
