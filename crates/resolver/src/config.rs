@@ -9,7 +9,7 @@
 #![allow(clippy::use_self)]
 
 use std::collections::HashSet;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,10 +23,7 @@ use std::{fs, io};
 
 use ipnet::IpNet;
 #[cfg(feature = "serde")]
-use serde::{
-    Deserialize, Serialize,
-    de::{self, Visitor, value::MapAccessDeserializer},
-};
+use serde::{Deserialize, Serialize};
 use tracing::warn;
 #[cfg(all(
     feature = "recursor",
@@ -36,6 +33,7 @@ use tracing::warn;
 ))]
 use tracing::{debug, info};
 
+use crate::connection_provider::ConnectionConfig;
 #[cfg(all(
     feature = "recursor",
     feature = "toml",
@@ -43,9 +41,7 @@ use tracing::{debug, info};
     any(feature = "__tls", feature = "__quic")
 ))]
 use crate::name_server_pool::{NameServerTransportState, StatePersistenceError};
-#[cfg(any(feature = "__https", feature = "__h3"))]
-use crate::net::http::DEFAULT_QUERY_PATH;
-use crate::net::xfer::{CONNECT_TIMEOUT, Protocol};
+use crate::net::xfer::CONNECT_TIMEOUT;
 use crate::proto::access_control::{AccessControlSet, AccessControlSetBuilder};
 use crate::proto::op::DEFAULT_MAX_PAYLOAD_LEN;
 use crate::proto::rr::Name;
@@ -335,227 +331,6 @@ impl NameServerConfig {
 #[cfg(feature = "serde")]
 fn default_trust_negative_responses() -> bool {
     true
-}
-
-/// Configuration for a connection to a nameserver
-#[derive(Clone, Debug)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
-#[non_exhaustive]
-pub struct ConnectionConfig {
-    /// The remote port to connect to
-    pub port: u16,
-    /// The protocol to use for the connection
-    pub protocol: ProtocolConfig,
-    /// The client address (IP and port) to use for connecting to the server
-    pub bind_addr: Option<SocketAddr>,
-}
-
-impl ConnectionConfig {
-    /// Constructs a new ConnectionConfig for UDP
-    pub fn udp() -> Self {
-        Self::new(ProtocolConfig::Udp)
-    }
-
-    /// Constructs a new ConnectionConfig for TCP
-    pub fn tcp() -> Self {
-        Self::new(ProtocolConfig::Tcp)
-    }
-
-    /// Constructs a new ConnectionConfig for TLS
-    #[cfg(feature = "__tls")]
-    pub fn tls(server_name: Arc<str>) -> Self {
-        Self::new(ProtocolConfig::Tls {
-            server_name,
-            disable_sni: false,
-        })
-    }
-
-    /// Constructs a new ConnectionConfig for HTTPS (HTTP/2)
-    #[cfg(feature = "__https")]
-    pub fn https(server_name: Arc<str>, path: Option<Arc<str>>) -> Self {
-        Self::new(ProtocolConfig::Https {
-            server_name,
-            path: path.unwrap_or_else(|| Arc::from(DEFAULT_QUERY_PATH)),
-            disable_sni: false,
-        })
-    }
-
-    /// Constructs a new ConnectionConfig for QUIC
-    #[cfg(feature = "__quic")]
-    pub fn quic(server_name: Arc<str>) -> Self {
-        Self::new(ProtocolConfig::Quic {
-            server_name,
-            disable_sni: false,
-        })
-    }
-
-    /// Constructs a new ConnectionConfig for HTTP/3
-    #[cfg(feature = "__h3")]
-    pub fn h3(server_name: Arc<str>, path: Option<Arc<str>>) -> Self {
-        Self::new(ProtocolConfig::H3 {
-            server_name,
-            path: path.unwrap_or_else(|| Arc::from(DEFAULT_QUERY_PATH)),
-            disable_grease: false,
-            disable_sni: false,
-        })
-    }
-
-    /// Constructs a new ConnectionConfig with the specified [`ProtocolConfig`].
-    pub fn new(protocol: ProtocolConfig) -> Self {
-        Self {
-            port: protocol.to_protocol().default_port(),
-            protocol,
-            bind_addr: None,
-        }
-    }
-}
-
-#[cfg(feature = "serde")]
-impl<'de> Deserialize<'de> for ConnectionConfig {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct OptionalParts {
-            #[serde(default)]
-            port: Option<u16>,
-            #[serde(deserialize_with = "connection_config_protocol_parser")]
-            protocol: ProtocolConfig,
-            #[serde(default)]
-            bind_addr: Option<SocketAddr>,
-        }
-
-        let parts = OptionalParts::deserialize(deserializer)?;
-        Ok(Self {
-            port: parts
-                .port
-                .unwrap_or_else(|| parts.protocol.to_protocol().default_port()),
-            protocol: parts.protocol,
-            bind_addr: parts.bind_addr,
-        })
-    }
-}
-
-#[cfg(feature = "serde")]
-fn connection_config_protocol_parser<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<ProtocolConfig, D::Error> {
-    struct ProtocolConfigVisitor;
-
-    impl<'de> Visitor<'de> for ProtocolConfigVisitor {
-        type Value = ProtocolConfig;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str(r#"a string ("udp" | "tcp") or a protocol table"#)
-        }
-
-        fn visit_str<E: de::Error>(self, s: &str) -> Result<Self::Value, E> {
-            match s {
-                "tcp" => Ok(ProtocolConfig::Tcp),
-                "udp" => Ok(ProtocolConfig::Udp),
-                _ => Err(E::custom(
-                    r#"only "tcp" and "udp" are allowed in string form!"#,
-                )),
-            }
-        }
-
-        fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-            ProtocolConfig::deserialize(MapAccessDeserializer::new(map))
-        }
-    }
-
-    deserializer.deserialize_any(ProtocolConfigVisitor)
-}
-
-/// Protocol configuration
-#[cfg_attr(
-    feature = "serde",
-    derive(Serialize, Deserialize),
-    serde(deny_unknown_fields, rename_all = "snake_case", tag = "type")
-)]
-#[non_exhaustive]
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum ProtocolConfig {
-    /// DNS over UDP
-    #[default]
-    Udp,
-    /// DNS over TCP
-    Tcp,
-    /// DNS over TLS
-    #[cfg(feature = "__tls")]
-    Tls {
-        /// The server name to use in the TLS handshake.
-        server_name: Arc<str>,
-        /// Whether to disable sending the server name (SNI) in the TLS handshake
-        #[cfg_attr(feature = "serde", serde(default))]
-        disable_sni: bool,
-    },
-    /// DNS over HTTP, with HTTP/2
-    #[cfg(feature = "__https")]
-    Https {
-        /// The server name to use in the TLS handshake.
-        server_name: Arc<str>,
-        /// The path (or endpoint) to use for the DNS query.
-        path: Arc<str>,
-        /// Whether to disable sending the server name (SNI) in the TLS handshake
-        #[cfg_attr(feature = "serde", serde(default))]
-        disable_sni: bool,
-    },
-    /// DNS over QUIC
-    #[cfg(feature = "__quic")]
-    Quic {
-        /// The server name to use in the TLS handshake.
-        server_name: Arc<str>,
-        /// Whether to disable sending the server name (SNI) in the TLS handshake
-        #[cfg_attr(feature = "serde", serde(default))]
-        disable_sni: bool,
-    },
-    /// DNS over HTTP, with HTTP/3
-    #[cfg(feature = "__h3")]
-    H3 {
-        /// The server name to use in the TLS handshake.
-        server_name: Arc<str>,
-        /// The path (or endpoint) to use for the DNS query.
-        path: Arc<str>,
-        /// Whether to disable sending "grease"
-        #[cfg_attr(feature = "serde", serde(default))]
-        disable_grease: bool,
-        /// Whether to disable sending the server name (SNI) in the TLS handshake
-        #[cfg_attr(feature = "serde", serde(default))]
-        disable_sni: bool,
-    },
-}
-
-impl ProtocolConfig {
-    /// Get the [`Protocol`] for this [`ProtocolConfig`].
-    pub fn to_protocol(&self) -> Protocol {
-        match self {
-            ProtocolConfig::Udp => Protocol::Udp,
-            ProtocolConfig::Tcp => Protocol::Tcp,
-            #[cfg(feature = "__tls")]
-            ProtocolConfig::Tls { .. } => Protocol::Tls,
-            #[cfg(feature = "__https")]
-            ProtocolConfig::Https { .. } => Protocol::Https,
-            #[cfg(feature = "__quic")]
-            ProtocolConfig::Quic { .. } => Protocol::Quic,
-            #[cfg(feature = "__h3")]
-            ProtocolConfig::H3 { .. } => Protocol::H3,
-        }
-    }
-
-    /// Returns the TLS server name, if the protocol uses TLS.
-    pub fn server_name(&self) -> Option<&Arc<str>> {
-        match self {
-            ProtocolConfig::Udp | ProtocolConfig::Tcp => None,
-            #[cfg(feature = "__tls")]
-            ProtocolConfig::Tls { server_name, .. } => Some(server_name),
-            #[cfg(feature = "__https")]
-            ProtocolConfig::Https { server_name, .. } => Some(server_name),
-            #[cfg(feature = "__quic")]
-            ProtocolConfig::Quic { server_name, .. } => Some(server_name),
-            #[cfg(feature = "__h3")]
-            ProtocolConfig::H3 { server_name, .. } => Some(server_name),
-        }
-    }
 }
 
 /// Configuration for the Resolver
@@ -1220,6 +995,7 @@ pub(crate) mod duration_opt {
 #[cfg(all(test, feature = "serde"))]
 mod tests {
     use super::*;
+    use crate::connection_provider::ProtocolConfig;
 
     #[cfg(feature = "serde")]
     #[test]

@@ -24,8 +24,7 @@ use hickory_proto::ProtoError;
 use hickory_proto::op::{DnsRequest, DnsResponse, Message, Query};
 use hickory_proto::rr::rdata::{CNAME, NS, SOA};
 use hickory_proto::rr::{Name, RData, Record};
-use hickory_resolver::config::ConnectionConfig;
-use hickory_resolver::{ConnectionProvider, PoolContext};
+use hickory_resolver::{ConnectionConfig, ConnectionProvider, PoolContext};
 
 pub struct TcpPlaceholder;
 
