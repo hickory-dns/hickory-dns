@@ -568,11 +568,9 @@ fn test_distrust_nx_responses() {
         // Pure NS-only referral is not a negative response and must not retry.
         (ResponseCode::NoError, vec![ns], false),
     ];
-    // `MockClientHandle` pops responses LIFO, so reverse `cases` to match the loop order.
     let error_nameserver = mock_udp_nameserver_trust_nx(
         cases
             .iter()
-            .rev()
             .map(|(response_code, authorities, _)| {
                 let mut error_message = message(query.clone(), vec![], authorities.clone(), vec![]);
                 error_message.metadata.response_code = *response_code;
@@ -659,7 +657,7 @@ fn test_user_provided_server_order() {
     // Specify different IP addresses for each name server to ensure that they
     // are considered separately.
     let mut preferred_server_responses = to_dns_response(preferred_server_records.clone());
-    preferred_server_responses.insert(0, Err(NetError::from(io::Error::other("fail"))));
+    preferred_server_responses.push(Err(NetError::from(io::Error::other("fail"))));
     let preferred_nameserver = mock_udp_nameserver_with_addr(
         preferred_server_responses,
         Ipv4Addr::new(128, 0, 0, 1).into(),

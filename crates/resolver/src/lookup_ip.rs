@@ -333,6 +333,7 @@ impl<C: DnsHandle> LookupContext<C> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::collections::VecDeque;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     use std::str::FromStr;
     use std::sync::{Arc, Mutex};
@@ -351,7 +352,7 @@ pub(crate) mod tests {
 
     #[derive(Clone)]
     pub(crate) struct MockDnsHandle {
-        messages: Arc<Mutex<Vec<Result<DnsResponse, NetError>>>>,
+        messages: Arc<Mutex<VecDeque<Result<DnsResponse, NetError>>>>,
     }
 
     impl DnsHandle for MockDnsHandle {
@@ -361,7 +362,13 @@ pub(crate) mod tests {
             &self,
             _: DnsRequest,
         ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
-            future::ready(self.messages.lock().unwrap().pop().unwrap_or_else(empty))
+            future::ready(
+                self.messages
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .unwrap_or_else(empty),
+            )
         }
     }
 
@@ -403,7 +410,7 @@ pub(crate) mod tests {
 
     pub(crate) fn mock(messages: Vec<Result<DnsResponse, NetError>>) -> MockDnsHandle {
         MockDnsHandle {
-            messages: Arc::new(Mutex::new(messages)),
+            messages: Arc::new(Mutex::new(messages.into())),
         }
     }
 
@@ -519,7 +526,7 @@ pub(crate) mod tests {
         subscribe();
 
         let mut cx = LookupContext {
-            client: CachingClient::new(0, mock(vec![v6_message(), v4_message()]), false),
+            client: CachingClient::new(0, mock(vec![v4_message(), v6_message()]), false),
             options: DnsRequestOptions::default(),
             hosts: Arc::new(Hosts::default()),
         };
@@ -540,7 +547,7 @@ pub(crate) mod tests {
         );
 
         // only ipv4 available
-        cx.client = CachingClient::new(0, mock(vec![empty(), v4_message()]), false);
+        cx.client = CachingClient::new(0, mock(vec![v4_message(), empty()]), false);
         assert_eq!(
             block_on(cx.ipv4_and_ipv6(Name::root()))
                 .unwrap()
@@ -552,7 +559,7 @@ pub(crate) mod tests {
         );
 
         // error then ipv4
-        cx.client = CachingClient::new(0, mock(vec![error(), v4_message()]), false);
+        cx.client = CachingClient::new(0, mock(vec![v4_message(), error()]), false);
         assert_eq!(
             block_on(cx.ipv4_and_ipv6(Name::root()))
                 .unwrap()
@@ -564,7 +571,7 @@ pub(crate) mod tests {
         );
 
         // only ipv6 available
-        cx.client = CachingClient::new(0, mock(vec![v6_message(), empty()]), false);
+        cx.client = CachingClient::new(0, mock(vec![empty(), v6_message()]), false);
         assert_eq!(
             block_on(cx.ipv4_and_ipv6(Name::root()))
                 .unwrap()
@@ -576,7 +583,7 @@ pub(crate) mod tests {
         );
 
         // error, then only ipv6 available
-        cx.client = CachingClient::new(0, mock(vec![v6_message(), error()]), false);
+        cx.client = CachingClient::new(0, mock(vec![error(), v6_message()]), false);
         assert_eq!(
             block_on(cx.ipv4_and_ipv6(Name::root()))
                 .unwrap()
@@ -593,7 +600,7 @@ pub(crate) mod tests {
         subscribe();
 
         let mut cx = LookupContext {
-            client: CachingClient::new(0, mock(vec![v4_message(), v6_message()]), false),
+            client: CachingClient::new(0, mock(vec![v6_message(), v4_message()]), false),
             options: DnsRequestOptions::default(),
             hosts: Arc::new(Hosts::default()),
         };
@@ -614,7 +621,7 @@ pub(crate) mod tests {
         );
 
         // only ipv4 available
-        cx.client = CachingClient::new(0, mock(vec![v4_message(), empty()]), false);
+        cx.client = CachingClient::new(0, mock(vec![empty(), v4_message()]), false);
         assert_eq!(
             block_on(cx.ipv6_and_ipv4(Name::root()))
                 .unwrap()
@@ -626,7 +633,7 @@ pub(crate) mod tests {
         );
 
         // v6 errors, v4 succeeds
-        cx.client = CachingClient::new(0, mock(vec![v4_message(), error()]), false);
+        cx.client = CachingClient::new(0, mock(vec![error(), v4_message()]), false);
         assert_eq!(
             block_on(cx.ipv6_and_ipv4(Name::root()))
                 .unwrap()
@@ -638,7 +645,7 @@ pub(crate) mod tests {
         );
 
         // only ipv6 available
-        cx.client = CachingClient::new(0, mock(vec![empty(), v6_message()]), false);
+        cx.client = CachingClient::new(0, mock(vec![v6_message(), empty()]), false);
         assert_eq!(
             block_on(cx.ipv6_and_ipv4(Name::root()))
                 .unwrap()
@@ -650,7 +657,7 @@ pub(crate) mod tests {
         );
 
         // v4 errors, v6 succeeds
-        cx.client = CachingClient::new(0, mock(vec![error(), v6_message()]), false);
+        cx.client = CachingClient::new(0, mock(vec![v6_message(), error()]), false);
         assert_eq!(
             block_on(cx.ipv6_and_ipv4(Name::root()))
                 .unwrap()
@@ -684,7 +691,7 @@ pub(crate) mod tests {
         );
 
         // nothing then ipv4
-        cx.client = CachingClient::new(0, mock(vec![v4_message(), empty()]), false);
+        cx.client = CachingClient::new(0, mock(vec![empty(), v4_message()]), false);
         assert_eq!(
             block_on(cx.ipv6_then_ipv4(Name::root()))
                 .unwrap()
@@ -696,7 +703,7 @@ pub(crate) mod tests {
         );
 
         // ipv4 and error
-        cx.client = CachingClient::new(0, mock(vec![v4_message(), error()]), false);
+        cx.client = CachingClient::new(0, mock(vec![error(), v4_message()]), false);
         assert_eq!(
             block_on(cx.ipv6_then_ipv4(Name::root()))
                 .unwrap()
@@ -730,7 +737,7 @@ pub(crate) mod tests {
         );
 
         // nothing then ipv6
-        cx.client = CachingClient::new(0, mock(vec![v6_message(), empty()]), false);
+        cx.client = CachingClient::new(0, mock(vec![empty(), v6_message()]), false);
         assert_eq!(
             block_on(cx.ipv4_then_ipv6(Name::root()))
                 .unwrap()
@@ -742,7 +749,7 @@ pub(crate) mod tests {
         );
 
         // error then ipv6
-        cx.client = CachingClient::new(0, mock(vec![v6_message(), error()]), false);
+        cx.client = CachingClient::new(0, mock(vec![error(), v6_message()]), false);
         assert_eq!(
             block_on(cx.ipv4_then_ipv6(Name::root()))
                 .unwrap()
