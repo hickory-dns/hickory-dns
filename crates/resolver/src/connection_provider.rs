@@ -138,7 +138,7 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     remote_addr,
                     config.bind_addr,
                     server_name.to_owned(),
-                    tls_config(cx, *disable_sni),
+                    cx.network.tls_config(*disable_sni),
                     cx.options.network.timeout,
                     cx.options.network.connect_timeout,
                     Some(cx.options.network.max_active_requests),
@@ -159,7 +159,7 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 _,
             ) => {
                 let mut builder = HttpsClientStream::builder(
-                    Arc::new(tls_config(cx, *disable_sni)),
+                    Arc::new(cx.network.tls_config(*disable_sni)),
                     self.clone(),
                 )
                 .connect_timeout(cx.options.network.connect_timeout);
@@ -186,7 +186,7 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 });
 
                 let connect = QuicClientStream::builder()
-                    .crypto_config(tls_config(cx, *disable_sni))
+                    .crypto_config(cx.network.tls_config(*disable_sni))
                     .connect_timeout(cx.options.network.connect_timeout)
                     .build_with_future(
                         binder.bind_quic(bind_addr, remote_addr)?,
@@ -214,7 +214,7 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 });
 
                 let connect = H3ClientStream::builder()
-                    .crypto_config(tls_config(cx, *disable_sni))
+                    .crypto_config(cx.network.tls_config(*disable_sni))
                     .disable_grease(*disable_grease)
                     .connect_timeout(cx.options.network.connect_timeout)
                     .build_with_future(
@@ -465,16 +465,6 @@ impl ProtocolConfig {
     }
 }
 
-/// Clone the pool's TLS client configuration, turning off SNI if requested.
-#[cfg(feature = "__tls")]
-fn tls_config(cx: &PoolContext, disable_sni: bool) -> rustls::ClientConfig {
-    let mut config = cx.network.tls.clone();
-    if disable_sni {
-        config.enable_sni = false;
-    }
-    config
-}
-
 /// TLS configuration for the connection provider.
 #[derive(Clone)]
 #[non_exhaustive]
@@ -511,6 +501,16 @@ impl NetworkContext {
     #[cfg(not(feature = "__tls"))]
     pub fn insecure_skip_verify(&mut self) {
         warn!("asked to skip TLS verification without TLS support")
+    }
+
+    /// Clone the pool's TLS client configuration, turning off SNI if requested.
+    #[cfg(feature = "__tls")]
+    fn tls_config(&self, disable_sni: bool) -> rustls::ClientConfig {
+        let mut config = self.tls.clone();
+        if disable_sni {
+            config.enable_sni = false;
+        }
+        config
     }
 }
 
