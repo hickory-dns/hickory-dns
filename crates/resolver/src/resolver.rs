@@ -519,9 +519,9 @@ impl<P: ConnectionProvider> ResolverBuilder<P> {
 
         let network = NetworkContext {
             #[cfg(feature = "__tls")]
-            config: match tls {
+            tls: match tls {
                 Some(config) => config,
-                None => NetworkContext::new()?.config,
+                None => NetworkContext::new()?.tls,
             },
         };
 
