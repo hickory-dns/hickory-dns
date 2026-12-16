@@ -89,9 +89,9 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
         match (&config.protocol, self.quic_binder()) {
             (ProtocolConfig::Udp, _) => {
                 let (timeout, os_port_selection, avoid_local_udp_ports, bind_addr, provider) = (
-                    cx.options.timeout,
-                    cx.options.os_port_selection,
-                    cx.options.avoid_local_udp_ports.clone(),
+                    cx.options.network.timeout,
+                    cx.options.network.os_port_selection,
+                    cx.options.network.avoid_local_udp_ports.clone(),
                     config.bind_addr,
                     self.clone(),
                 );
@@ -110,9 +110,9 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 let exchange = TcpClientStream::exchange(
                     remote_addr,
                     config.bind_addr,
-                    cx.options.connect_timeout,
-                    cx.options.timeout,
-                    Some(cx.options.max_active_requests),
+                    cx.options.network.connect_timeout,
+                    cx.options.network.timeout,
+                    Some(cx.options.network.max_active_requests),
                     self.clone(),
                 );
 
@@ -139,9 +139,9 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     config.bind_addr,
                     server_name.to_owned(),
                     tls_config(cx, *disable_sni),
-                    cx.options.timeout,
-                    cx.options.connect_timeout,
-                    Some(cx.options.max_active_requests),
+                    cx.options.network.timeout,
+                    cx.options.network.connect_timeout,
+                    Some(cx.options.network.max_active_requests),
                     self.clone(),
                 );
 
@@ -162,7 +162,7 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     Arc::new(tls_config(cx, *disable_sni)),
                     self.clone(),
                 )
-                .connect_timeout(cx.options.connect_timeout);
+                .connect_timeout(cx.options.network.connect_timeout);
                 if let Some(bind_addr) = config.bind_addr {
                     builder.bind_addr(bind_addr);
                 }
@@ -187,7 +187,7 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
 
                 let connect = QuicClientStream::builder()
                     .crypto_config(tls_config(cx, *disable_sni))
-                    .connect_timeout(cx.options.connect_timeout)
+                    .connect_timeout(cx.options.network.connect_timeout)
                     .build_with_future(
                         binder.bind_quic(bind_addr, remote_addr)?,
                         remote_addr,
@@ -216,7 +216,7 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 let connect = H3ClientStream::builder()
                     .crypto_config(tls_config(cx, *disable_sni))
                     .disable_grease(*disable_grease)
-                    .connect_timeout(cx.options.connect_timeout)
+                    .connect_timeout(cx.options.network.connect_timeout)
                     .build_with_future(
                         binder.bind_quic(bind_addr, remote_addr)?,
                         remote_addr,

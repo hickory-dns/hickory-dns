@@ -347,12 +347,6 @@ pub struct ResolverOpts {
     ///  would never be assumed to be a TLD, and would always be appended to either the search
     #[cfg_attr(feature = "serde", serde(default = "default_ndots"))]
     pub ndots: usize,
-    /// Specify the timeout for a request. Defaults to 5 seconds
-    #[cfg_attr(
-        feature = "serde",
-        serde(default = "default_timeout", with = "duration")
-    )]
-    pub timeout: Duration,
     /// Number of retries after lookup failure before giving up. Defaults to 2
     #[cfg_attr(feature = "serde", serde(default = "default_attempts"))]
     pub attempts: usize,
@@ -398,15 +392,6 @@ pub struct ResolverOpts {
     /// to a number of servers in parallel. Defaults to 2; 0 or 1 will execute requests serially.
     #[cfg_attr(feature = "serde", serde(default = "default_num_concurrent_reqs"))]
     pub num_concurrent_reqs: usize,
-    /// Maximum number of active (in-flight) requests per multiplexed connection.
-    ///
-    /// This limits how many DNS queries can be simultaneously pending on a single
-    /// connection to an upstream nameserver. When the limit is reached, new requests
-    /// will return a busy error.
-    ///
-    /// Defaults to 32. Higher values allow more parallelism but consume more memory.
-    #[cfg_attr(feature = "serde", serde(default = "default_max_active_requests"))]
-    pub max_active_requests: usize,
     /// Preserve all intermediate records in the lookup response, such as CNAME records
     #[cfg_attr(feature = "serde", serde(default = "default_preserve_intermediates"))]
     pub preserve_intermediates: bool,
@@ -419,19 +404,6 @@ pub struct ResolverOpts {
     /// This is true by default, disabling this is useful for requesting single records, but may prevent successful resolution.
     #[cfg_attr(feature = "serde", serde(default = "default_recursion_desired"))]
     pub recursion_desired: bool,
-    /// Local UDP ports to avoid when making outgoing queries
-    pub avoid_local_udp_ports: Arc<HashSet<u16>>,
-    /// Request UDP bind ephemeral ports directly from the OS
-    ///
-    /// Boolean parameter to specify whether to use the operating system's standard UDP port
-    /// selection logic instead of Hickory's logic to securely select a random source port. We do
-    /// not recommend using this option unless absolutely necessary, as the operating system may
-    /// select ephemeral ports from a smaller range than Hickory, which can make response poisoning
-    /// attacks easier to conduct. Some operating systems (notably, Windows) might display a
-    /// user-prompt to allow a Hickory-specified port to be used, and setting this option will
-    /// prevent those prompts from being displayed. If os_port_selection is true, avoid_local_udp_ports
-    /// will be ignored.
-    pub os_port_selection: bool,
     /// Enable case randomization.
     ///
     /// Randomize the case of letters in query names, and require that responses preserve the case
@@ -454,16 +426,6 @@ pub struct ResolverOpts {
     /// See [DnsRequestOptions::edns_payload_len][crate::proto::op::DnsRequestOptions::edns_payload_len].
     #[cfg_attr(feature = "serde", serde(default = "default_edns_payload_len"))]
     pub edns_payload_len: u16,
-    /// Per-connection timeout for TCP/TLS/QUIC connect attempts.
-    ///
-    /// This controls how long a single connection attempt (TCP SYN + TLS/QUIC handshake) is
-    /// allowed to take before being abandoned, allowing the pool to move on to the next server.
-    /// Defaults to 2s.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default = "default_connect_timeout", with = "duration")
-    )]
-    pub connect_timeout: Duration,
     /// Report the IP of the name server for query result metrics.
     ///
     /// When `false`, metrics are aggregated under a static "aggregate" address label to avoid
@@ -472,6 +434,9 @@ pub struct ResolverOpts {
     #[cfg_attr(feature = "serde", serde(default))]
     #[cfg(feature = "metrics")]
     pub enable_per_name_server_metrics: bool,
+    /// Network configuration for the [`ConnectionProvider`].
+    #[cfg_attr(feature = "serde", serde(default, flatten))]
+    pub network: NetworkConfig,
 }
 
 impl ResolverOpts {
@@ -493,7 +458,6 @@ impl Default for ResolverOpts {
     fn default() -> Self {
         Self {
             ndots: default_ndots(),
-            timeout: default_timeout(),
             attempts: default_attempts(),
             edns0: true,
             #[cfg(feature = "__dnssec")]
@@ -506,7 +470,6 @@ impl Default for ResolverOpts {
             positive_max_ttl: None,
             negative_max_ttl: None,
             num_concurrent_reqs: default_num_concurrent_reqs(),
-            max_active_requests: default_max_active_requests(),
 
             // Defaults to `true` to match the behavior of dig and nslookup.
             preserve_intermediates: default_preserve_intermediates(),
@@ -514,30 +477,20 @@ impl Default for ResolverOpts {
             try_tcp_on_error: false,
             server_ordering_strategy: ServerOrderingStrategy::default(),
             recursion_desired: default_recursion_desired(),
-            avoid_local_udp_ports: Arc::default(),
-            os_port_selection: false,
             case_randomization: false,
             trust_anchor: None,
             allow_answers: vec![],
             deny_answers: vec![],
             edns_payload_len: default_edns_payload_len(),
-            connect_timeout: default_connect_timeout(),
             #[cfg(feature = "metrics")]
             enable_per_name_server_metrics: false,
+            network: NetworkConfig::default(),
         }
     }
 }
 
 fn default_ndots() -> usize {
     1
-}
-
-fn default_timeout() -> Duration {
-    Duration::from_secs(5)
-}
-
-fn default_connect_timeout() -> Duration {
-    CONNECT_TIMEOUT
 }
 
 fn default_attempts() -> usize {
@@ -552,10 +505,6 @@ fn default_num_concurrent_reqs() -> usize {
     2
 }
 
-fn default_max_active_requests() -> usize {
-    32
-}
-
 fn default_preserve_intermediates() -> bool {
     true
 }
@@ -566,6 +515,79 @@ fn default_recursion_desired() -> bool {
 
 fn default_edns_payload_len() -> u16 {
     DEFAULT_MAX_PAYLOAD_LEN
+}
+
+/// Configuration for the [`ConnectionProvider`].
+#[derive(Debug, Clone)]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(default, deny_unknown_fields)
+)]
+#[non_exhaustive]
+pub struct NetworkConfig {
+    /// Specify the timeout for a request. Defaults to 5 seconds
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "default_timeout", with = "duration")
+    )]
+    pub timeout: Duration,
+    /// Maximum number of active (in-flight) requests per multiplexed connection.
+    ///
+    /// This limits how many DNS queries can be simultaneously pending on a single
+    /// connection to an upstream nameserver. When the limit is reached, new requests
+    /// will return a busy error.
+    ///
+    /// Defaults to 32. Higher values allow more parallelism but consume more memory.
+    #[cfg_attr(feature = "serde", serde(default = "default_max_active_requests"))]
+    pub max_active_requests: usize,
+    /// Local UDP ports to avoid when making outgoing queries
+    pub avoid_local_udp_ports: Arc<HashSet<u16>>,
+    /// Request UDP bind ephemeral ports directly from the OS
+    ///
+    /// Boolean parameter to specify whether to use the operating system's standard UDP port
+    /// selection logic instead of Hickory's logic to securely select a random source port. We do
+    /// not recommend using this option unless absolutely necessary, as the operating system may
+    /// select ephemeral ports from a smaller range than Hickory, which can make response poisoning
+    /// attacks easier to conduct. Some operating systems (notably, Windows) might display a
+    /// user-prompt to allow a Hickory-specified port to be used, and setting this option will
+    /// prevent those prompts from being displayed. If os_port_selection is true, avoid_local_udp_ports
+    /// will be ignored.
+    pub os_port_selection: bool,
+    /// Per-connection timeout for TCP/TLS/QUIC connect attempts.
+    ///
+    /// This controls how long a single connection attempt (TCP SYN + TLS/QUIC handshake) is
+    /// allowed to take before being abandoned, allowing the pool to move on to the next server.
+    /// Defaults to 2s.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default = "default_connect_timeout", with = "duration")
+    )]
+    pub connect_timeout: Duration,
+}
+
+impl Default for NetworkConfig {
+    fn default() -> Self {
+        Self {
+            timeout: default_timeout(),
+            max_active_requests: default_max_active_requests(),
+            avoid_local_udp_ports: Arc::new(HashSet::new()),
+            os_port_selection: false,
+            connect_timeout: default_connect_timeout(),
+        }
+    }
+}
+
+fn default_timeout() -> Duration {
+    Duration::from_secs(5)
+}
+
+fn default_max_active_requests() -> usize {
+    32
+}
+
+fn default_connect_timeout() -> Duration {
+    CONNECT_TIMEOUT
 }
 
 /// The lookup ip strategy
@@ -1003,7 +1025,6 @@ mod tests {
         let code = ResolverOpts::default();
         let json = serde_json::from_str::<ResolverOpts>("{}").unwrap();
         assert_eq!(code.ndots, json.ndots);
-        assert_eq!(code.timeout, json.timeout);
         assert_eq!(code.attempts, json.attempts);
         assert_eq!(code.edns0, json.edns0);
         #[cfg(feature = "__dnssec")]
@@ -1020,16 +1041,23 @@ mod tests {
         assert_eq!(code.try_tcp_on_error, json.try_tcp_on_error);
         assert_eq!(code.recursion_desired, json.recursion_desired);
         assert_eq!(code.server_ordering_strategy, json.server_ordering_strategy);
-        assert_eq!(code.avoid_local_udp_ports, json.avoid_local_udp_ports);
-        assert_eq!(code.os_port_selection, json.os_port_selection);
         assert_eq!(code.case_randomization, json.case_randomization);
         assert_eq!(code.trust_anchor, json.trust_anchor);
-        assert_eq!(code.connect_timeout, json.connect_timeout);
         #[cfg(feature = "metrics")]
         assert_eq!(
             code.enable_per_name_server_metrics,
             json.enable_per_name_server_metrics
         );
+        assert_eq!(code.network.timeout, json.network.timeout);
+        assert_eq!(
+            code.network.avoid_local_udp_ports,
+            json.network.avoid_local_udp_ports
+        );
+        assert_eq!(
+            code.network.os_port_selection,
+            json.network.os_port_selection
+        );
+        assert_eq!(code.network.connect_timeout, json.network.connect_timeout);
     }
 
     #[test]

@@ -1050,6 +1050,7 @@ mod tests {
     use tokio::spawn;
 
     use super::*;
+    use crate::config::NetworkConfig;
     use crate::connection_provider::{ConnectionConfig, ProtocolConfig, TlsConfig};
     use crate::net::runtime::TokioRuntimeProvider;
     use crate::proto::op::{DnsRequest, DnsRequestOptions, Message, Query, ResponseCode};
@@ -1090,7 +1091,10 @@ mod tests {
         subscribe();
 
         let options = ResolverOpts {
-            timeout: Duration::from_millis(1), // this is going to fail, make it fail fast...
+            network: NetworkConfig {
+                timeout: Duration::from_millis(1), // this is going to fail, make it fail fast...
+                ..NetworkConfig::default()
+            },
             ..ResolverOpts::default()
         };
 
