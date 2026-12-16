@@ -24,7 +24,7 @@ use crate::proto::dnssec::rdata::DNSSECRData;
 use crate::{
     cache::{ResponseCache, TtlConfig},
     config::{NameServerConfig, NetworkConfig, OpportunisticEncryption, ResolverOpts},
-    connection_provider::{ConnectionProvider, TlsConfig},
+    connection_provider::{ConnectionProvider, NetworkContext},
     name_server::NameServer,
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
     net::{DnsError, DnsHandle, NetError, NoRecords},
@@ -68,7 +68,7 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         dnssec_policy: DnssecPolicy,
         encrypted_transport_state: Option<NameServerTransportState>,
         options: RecursorOptions,
-        tls: TlsConfig,
+        tls: NetworkContext,
         conn_provider: P,
     ) -> Result<Self, RecursorError> {
         assert!(!roots.is_empty(), "roots must not be empty");

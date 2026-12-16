@@ -468,7 +468,7 @@ impl ProtocolConfig {
 /// Clone the pool's TLS client configuration, turning off SNI if requested.
 #[cfg(feature = "__tls")]
 fn tls_config(cx: &PoolContext, disable_sni: bool) -> rustls::ClientConfig {
-    let mut config = cx.tls.clone();
+    let mut config = cx.network.config.clone();
     if disable_sni {
         config.enable_sni = false;
     }
@@ -476,14 +476,15 @@ fn tls_config(cx: &PoolContext, disable_sni: bool) -> rustls::ClientConfig {
 }
 
 /// TLS configuration for the connection provider.
+#[derive(Clone)]
 #[non_exhaustive]
-pub struct TlsConfig {
+pub struct NetworkContext {
     /// The TLS configuration to use for secure connections.
     #[cfg(feature = "__tls")]
     pub config: rustls::ClientConfig,
 }
 
-impl TlsConfig {
+impl NetworkContext {
     /// Create a new `TlsConfig` with default settings.
     pub fn new() -> Result<Self, NetError> {
         Ok(Self {
@@ -803,7 +804,7 @@ mod sni_tests {
             disable_sni,
         });
         config.port = port;
-        let cx = PoolContext::new(ResolverOpts::default(), TlsConfig::new().unwrap());
+        let cx = PoolContext::new(ResolverOpts::default(), NetworkContext::new().unwrap());
 
         // The server never completes the handshake, so the connection itself fails.
         let _ = TokioRuntimeProvider::default()
