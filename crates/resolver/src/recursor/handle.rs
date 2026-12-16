@@ -23,7 +23,7 @@ use crate::metrics::recursor::RecursorMetrics;
 use crate::proto::dnssec::rdata::DNSSECRData;
 use crate::{
     cache::{ResponseCache, TtlConfig},
-    config::{NameServerConfig, OpportunisticEncryption, ResolverOpts},
+    config::{NameServerConfig, NetworkConfig, OpportunisticEncryption, ResolverOpts},
     connection_provider::{ConnectionProvider, TlsConfig},
     name_server::NameServer,
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
@@ -1174,9 +1174,12 @@ fn recursor_opts(
         preserve_intermediates: true,
         recursion_desired: false,
         num_concurrent_reqs: 1,
-        avoid_local_udp_ports,
         case_randomization,
         edns_payload_len,
+        network: NetworkConfig {
+            avoid_local_udp_ports,
+            ..NetworkConfig::default()
+        },
         ..ResolverOpts::default()
     }
 }

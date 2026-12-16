@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use tracing::warn;
 
-use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
+use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ResolverOpts};
 use crate::net::NetError;
 use crate::proto::rr::Name;
 
@@ -83,9 +83,12 @@ fn into_resolver_config(
 
     let options = ResolverOpts {
         ndots: parsed_config.ndots as usize,
-        timeout: Duration::from_secs(u64::from(parsed_config.timeout)),
         attempts: parsed_config.attempts as usize,
         edns0: parsed_config.edns0,
+        network: NetworkConfig {
+            timeout: Duration::from_secs(u64::from(parsed_config.timeout)),
+            ..NetworkConfig::default()
+        },
         ..ResolverOpts::default()
     };
 
@@ -181,7 +184,7 @@ mod tests {
     /// Validate that all options set in `into_resolver_config()` are at default values
     fn is_default_opts(opts: ResolverOpts) {
         assert_eq!(opts.ndots, 1);
-        assert_eq!(opts.timeout, Duration::from_secs(5));
+        assert_eq!(opts.network.timeout, Duration::from_secs(5));
         assert_eq!(opts.attempts, 2);
     }
 }

@@ -321,7 +321,7 @@ impl<P: ConnectionProvider> PoolState<P> {
         // configured timeout.  Without this, the pool can spend up to N × timeout (where N is the
         // number of servers) before returning an error — well past the point where clients have
         // given up and retransmitted the query.
-        let deadline = Instant::now() + self.cx.options.timeout;
+        let deadline = Instant::now() + self.cx.options.network.timeout;
 
         let mut servers = VecDeque::from(servers);
         let mut backoff = Duration::from_millis(20);
@@ -1151,7 +1151,7 @@ mod tests {
     use tokio::runtime::Runtime;
 
     use super::*;
-    use crate::config::{NameServerConfig, ResolverConfig, ServerOrderingStrategy};
+    use crate::config::{NameServerConfig, NetworkConfig, ResolverConfig, ServerOrderingStrategy};
     use crate::connection_provider::{ConnectionConfig, ConnectionProvider};
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
     use crate::net::xfer::{DnsHandle, DnsRequestSender, RetryDnsHandle};
@@ -2975,7 +2975,10 @@ mod tests {
         let opts = ResolverOpts {
             num_concurrent_reqs: 1,
             server_ordering_strategy: ServerOrderingStrategy::UserProvidedOrder,
-            timeout: Duration::from_millis(100),
+            network: NetworkConfig {
+                timeout: Duration::from_millis(100),
+                ..NetworkConfig::default()
+            },
             ..ResolverOpts::default()
         };
 
