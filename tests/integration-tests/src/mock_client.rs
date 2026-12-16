@@ -24,7 +24,7 @@ use hickory_proto::ProtoError;
 use hickory_proto::op::{DnsRequest, DnsResponse, Message, Query};
 use hickory_proto::rr::rdata::{CNAME, NS, SOA};
 use hickory_proto::rr::{Name, RData, Record};
-use hickory_resolver::{ConnectionConfig, ConnectionProvider, PoolContext};
+use hickory_resolver::{ConnectionConfig, ConnectionProvider, NetworkContext};
 
 pub struct TcpPlaceholder;
 
@@ -135,7 +135,7 @@ impl<O: OnSend + Unpin> ConnectionProvider for MockConnProvider<O> {
         &self,
         _: IpAddr,
         _config: &ConnectionConfig,
-        _cx: &PoolContext,
+        _cx: &NetworkContext,
     ) -> Result<Self::FutureConn, NetError> {
         println!("MockConnProvider::new_connection");
         Ok(Box::pin(future::ok(

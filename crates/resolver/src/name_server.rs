@@ -341,7 +341,7 @@ impl<P: ConnectionProvider> NameServer<P> {
         };
         let handle_fut = self
             .connection_provider
-            .new_connection(self.config.ip, config, cx)
+            .new_connection(self.config.ip, config, &cx.network)
             .map_err(handle_failure)?;
         let sender = Box::pin(handle_fut).await.map_err(handle_failure)?;
 
@@ -553,7 +553,7 @@ impl<P: ConnectionProvider> ProbeRequest<P> {
             proto: config.protocol.to_protocol(),
             connecting: ns
                 .connection_provider
-                .new_connection(ns.config.ip, config, cx)?,
+                .new_connection(ns.config.ip, config, &cx.network)?,
             context: cx.clone(),
             #[cfg(all(feature = "metrics", any(feature = "__tls", feature = "__quic")))]
             metrics,
@@ -2698,7 +2698,7 @@ pub(crate) mod mock_provider {
     use tokio::net::UdpSocket;
 
     use super::*;
-    use crate::connection_provider::ProtocolConfig;
+    use crate::connection_provider::{NetworkContext, ProtocolConfig};
     use crate::net::runtime::TokioTime;
     use crate::net::runtime::iocompat::AsyncIoTokioAsStd;
     use crate::net::xfer::DnsHandle;
@@ -2737,7 +2737,7 @@ pub(crate) mod mock_provider {
             &self,
             ip: IpAddr,
             config: &ConnectionConfig,
-            _cx: &PoolContext,
+            _cx: &NetworkContext,
         ) -> Result<Self::FutureConn, NetError> {
             self.new_connection_calls
                 .lock()

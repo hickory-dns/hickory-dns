@@ -1845,7 +1845,7 @@ mod tests {
             &self,
             ip: IpAddr,
             config: &ConnectionConfig,
-            cx: &PoolContext,
+            cx: &NetworkContext,
         ) -> Result<Self::FutureConn, NetError> {
             if ip == self.closed_ip {
                 return Ok(Box::pin(future::ready(Err(NetError::ConnectionClosed))));
@@ -2911,7 +2911,7 @@ mod tests {
             &self,
             _ip: IpAddr,
             _config: &ConnectionConfig,
-            _cx: &PoolContext,
+            _cx: &NetworkContext,
         ) -> Result<Self::FutureConn, NetError> {
             Ok(future::ready(Ok(Arc::new(HandleSender::new(
                 BusyConnection {

@@ -40,15 +40,12 @@ use crate::net::http::DEFAULT_QUERY_PATH;
 use crate::net::quic::QuicClientStream;
 #[cfg(feature = "__tls")]
 use crate::net::tls::{client_config, default_provider, tls_exchange};
-use crate::{
-    name_server_pool::PoolContext,
-    net::{
-        NetError,
-        runtime::RuntimeProvider,
-        tcp::TcpClientStream,
-        udp::UdpClientStream,
-        xfer::{DnsRequestSender, Protocol},
-    },
+use crate::net::{
+    NetError,
+    runtime::RuntimeProvider,
+    tcp::TcpClientStream,
+    udp::UdpClientStream,
+    xfer::{DnsRequestSender, Protocol},
 };
 
 /// Create [`DnsRequestSender`] connections with the help of a [`RuntimeProvider`].
@@ -68,7 +65,7 @@ pub trait ConnectionProvider: 'static + Clone + Send + Sync + Unpin {
         &self,
         ip: IpAddr,
         config: &ConnectionConfig,
-        cx: &PoolContext,
+        cx: &NetworkContext,
     ) -> Result<Self::FutureConn, NetError>;
 
     /// Get a reference to a [`RuntimeProvider`].
@@ -84,15 +81,15 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
         &self,
         ip: IpAddr,
         config: &ConnectionConfig,
-        cx: &PoolContext,
+        cx: &NetworkContext,
     ) -> Result<Self::FutureConn, NetError> {
         let remote_addr = SocketAddr::new(ip, config.port);
         match (&config.protocol, self.quic_binder()) {
             (ProtocolConfig::Udp, _) => {
                 let (timeout, os_port_selection, avoid_local_udp_ports, bind_addr, provider) = (
-                    cx.network.config.timeout,
-                    cx.network.config.os_port_selection,
-                    cx.network.config.avoid_local_udp_ports.clone(),
+                    cx.config.timeout,
+                    cx.config.os_port_selection,
+                    cx.config.avoid_local_udp_ports.clone(),
                     config.bind_addr,
                     self.clone(),
                 );
@@ -111,9 +108,9 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 let exchange = TcpClientStream::exchange(
                     remote_addr,
                     config.bind_addr,
-                    cx.network.config.connect_timeout,
-                    cx.network.config.timeout,
-                    Some(cx.network.config.max_active_requests),
+                    cx.config.connect_timeout,
+                    cx.config.timeout,
+                    Some(cx.config.max_active_requests),
                     self.clone(),
                 );
 
@@ -139,10 +136,10 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     remote_addr,
                     config.bind_addr,
                     server_name.to_owned(),
-                    cx.network.tls_config(*disable_sni),
-                    cx.network.config.timeout,
-                    cx.network.config.connect_timeout,
-                    Some(cx.network.config.max_active_requests),
+                    cx.tls_config(*disable_sni),
+                    cx.config.timeout,
+                    cx.config.connect_timeout,
+                    Some(cx.config.max_active_requests),
                     self.clone(),
                 );
 
@@ -159,11 +156,9 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 },
                 _,
             ) => {
-                let mut builder = HttpsClientStream::builder(
-                    Arc::new(cx.network.tls_config(*disable_sni)),
-                    self.clone(),
-                )
-                .connect_timeout(cx.network.config.connect_timeout);
+                let mut builder =
+                    HttpsClientStream::builder(Arc::new(cx.tls_config(*disable_sni)), self.clone())
+                        .connect_timeout(cx.config.connect_timeout);
                 if let Some(bind_addr) = config.bind_addr {
                     builder.bind_addr(bind_addr);
                 }
@@ -187,8 +182,8 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 });
 
                 let connect = QuicClientStream::builder()
-                    .crypto_config(cx.network.tls_config(*disable_sni))
-                    .connect_timeout(cx.network.config.connect_timeout)
+                    .crypto_config(cx.tls_config(*disable_sni))
+                    .connect_timeout(cx.config.connect_timeout)
                     .build_with_future(
                         binder.bind_quic(bind_addr, remote_addr)?,
                         remote_addr,
@@ -215,9 +210,9 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 });
 
                 let connect = H3ClientStream::builder()
-                    .crypto_config(cx.network.tls_config(*disable_sni))
+                    .crypto_config(cx.tls_config(*disable_sni))
                     .disable_grease(*disable_grease)
-                    .connect_timeout(cx.network.config.connect_timeout)
+                    .connect_timeout(cx.config.connect_timeout)
                     .build_with_future(
                         binder.bind_quic(bind_addr, remote_addr)?,
                         remote_addr,
@@ -772,7 +767,6 @@ mod sni_tests {
     use tokio_rustls::LazyConfigAcceptor;
 
     use super::*;
-    use crate::config::ResolverOpts;
     use crate::net::runtime::TokioRuntimeProvider;
 
     #[tokio::test]
@@ -808,10 +802,7 @@ mod sni_tests {
             disable_sni,
         });
         config.port = port;
-        let cx = PoolContext::new(
-            ResolverOpts::default(),
-            NetworkContext::new(NetworkConfig::default()).unwrap(),
-        );
+        let cx = NetworkContext::new(NetworkConfig::default()).unwrap();
 
         // The server never completes the handshake, so the connection itself fails.
         let _ = TokioRuntimeProvider::default()
