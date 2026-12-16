@@ -38,3 +38,8 @@ pub use crate::xfer::dns_handle::{DnsHandle, DnsStreamHandle};
 pub use crate::xfer::dns_multiplexer::DnsMultiplexer;
 #[doc(hidden)]
 pub use crate::xfer::retry_dns_handle::RetryDnsHandle;
+
+mod connection_provider;
+pub use connection_provider::{
+    ConnectionConfig, ConnectionProvider, NetworkConfig, NetworkContext, ProtocolConfig,
+};

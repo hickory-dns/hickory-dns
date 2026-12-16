@@ -47,8 +47,8 @@ use crate::{
 use crate::{
     TtlConfig,
     config::OpportunisticEncryption,
-    connection_provider::{ConnectionProvider, NetworkConfig, NetworkContext},
     name_server_pool::{NameServerTransportState, PoolContext},
+    net::{ConnectionProvider, NetworkConfig, NetworkContext},
     proto::{
         op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query},
         rr::Name,

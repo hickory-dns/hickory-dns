@@ -1066,6 +1066,7 @@ dependencies = [
  "rustls-pki-types",
  "rustls-platform-verifier",
  "serde",
+ "serde_json",
  "socket2",
  "test-support",
  "thiserror",

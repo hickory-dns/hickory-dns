@@ -17,14 +17,13 @@ use futures::{
     future::{self, BoxFuture},
 };
 
-use hickory_net::NetError;
 use hickory_net::runtime::{DnsTcpStream, DnsUdpSocket, RuntimeProvider, TokioHandle, TokioTime};
 use hickory_net::xfer::{DnsHandle, DnsRequestSender, DnsResponseStream};
+use hickory_net::{ConnectionConfig, ConnectionProvider, NetError, NetworkContext};
 use hickory_proto::ProtoError;
 use hickory_proto::op::{DnsRequest, DnsResponse, Message, Query};
 use hickory_proto::rr::rdata::{CNAME, NS, SOA};
 use hickory_proto::rr::{Name, RData, Record};
-use hickory_resolver::{ConnectionConfig, ConnectionProvider, NetworkContext};
 
 pub struct TcpPlaceholder;
 

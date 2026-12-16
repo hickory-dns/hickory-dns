@@ -42,7 +42,7 @@ use test_support::{
 };
 
 use crate::{
-    connection_provider::NetworkConfig,
+    net::NetworkConfig,
     recursor::{DnssecPolicy, Recursor, RecursorOptions},
 };
 
