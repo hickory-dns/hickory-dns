@@ -5,6 +5,7 @@
 // https://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
+use std::collections::VecDeque;
 use std::future::{Future, ready};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -150,7 +151,7 @@ impl<O: OnSend + Unpin> ConnectionProvider for MockConnProvider<O> {
 
 #[derive(Clone)]
 pub struct MockClientHandle<O: OnSend> {
-    messages: Arc<Mutex<Vec<Result<DnsResponse, NetError>>>>,
+    messages: Arc<Mutex<VecDeque<Result<DnsResponse, NetError>>>>,
     on_send: O,
 }
 
@@ -161,7 +162,7 @@ impl MockClientHandle<DefaultOnSend> {
         println!("MockClientHandle::mock message count: {}", messages.len());
 
         Self {
-            messages: Arc::new(Mutex::new(messages)),
+            messages: Arc::new(Mutex::new(messages.into())),
             on_send: DefaultOnSend,
         }
     }
@@ -177,7 +178,7 @@ impl<O: OnSend> MockClientHandle<O> {
         );
 
         Self {
-            messages: Arc::new(Mutex::new(messages)),
+            messages: Arc::new(Mutex::new(messages.into())),
             on_send,
         }
     }
@@ -190,7 +191,7 @@ impl<O: OnSend> MockClientHandle<O> {
 
         self.on_send.on_send(
             messages
-                .pop()
+                .pop_front()
                 .unwrap_or_else(|| Err(NetError::from("Messages exhausted in MockClientHandle"))),
         )
     }

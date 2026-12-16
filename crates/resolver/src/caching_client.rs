@@ -718,7 +718,7 @@ mod tests {
         let cache = ResponseCache::new(1, TtlConfig::default());
 
         // the cname should succeed, we shouldn't query again after that, which would cause an error...
-        let client = mock(vec![error(), cname_message()]);
+        let client = mock(vec![cname_message(), error()]);
         let client = CachingClient::with_cache(cache, client, false);
 
         let ips = block_on(CachingClient::inner_lookup(
@@ -759,7 +759,7 @@ mod tests {
         let cache = ResponseCache::new(1, TtlConfig::default());
 
         // the cname should succeed, we shouldn't query again after that, which would cause an error...
-        let client = mock(vec![error(), srv_message()]);
+        let client = mock(vec![srv_message(), error()]);
         let client = CachingClient::with_cache(cache, client, false);
 
         let ips = block_on(CachingClient::inner_lookup(
@@ -815,8 +815,8 @@ mod tests {
         ]);
 
         let client = mock(vec![
-            error(),
             Ok(DnsResponse::from_message(message).unwrap()),
+            error(),
         ]);
         let client = CachingClient::with_cache(cache, client, false);
 
@@ -894,8 +894,8 @@ mod tests {
 
         let cache = ResponseCache::new(2, TtlConfig::default());
         let client = mock(vec![
-            Ok(DnsResponse::from_message(target_message).unwrap()),
             Ok(DnsResponse::from_message(message).unwrap()),
+            Ok(DnsResponse::from_message(target_message).unwrap()),
         ]);
         let client = CachingClient::with_cache(cache, client, false);
 
@@ -1171,13 +1171,11 @@ mod tests {
         let cache = ResponseCache::new(1, TtlConfig::default());
 
         // Any further query, e.g. for SRV at the SRV target, gets an error.
-        let mut messages = vec![error()];
-        messages.extend(
-            responses
-                .into_iter()
-                .rev()
-                .map(|message| Ok(DnsResponse::from_message(message).unwrap())),
-        );
+        let mut messages = responses
+            .into_iter()
+            .map(|message| Ok(DnsResponse::from_message(message).unwrap()))
+            .collect::<Vec<_>>();
+        messages.push(error());
         let client = CachingClient::with_cache(cache, mock(messages), preserve_intermediates);
 
         block_on(CachingClient::inner_lookup(
@@ -1267,8 +1265,8 @@ mod tests {
         ]);
 
         let client = mock(vec![
-            error(),
             Ok(DnsResponse::from_message(message).unwrap()),
+            error(),
         ]);
         let client = CachingClient::with_cache(cache, client, false);
 
@@ -1348,8 +1346,8 @@ mod tests {
         ]);
 
         let client = mock(vec![
-            error(),
             Ok(DnsResponse::from_message(message).unwrap()),
+            error(),
         ]);
         let client = CachingClient::with_cache(cache, client, false);
 
@@ -1460,8 +1458,8 @@ mod tests {
         )]);
 
         let client = mock(vec![
-            error(),
             Ok(DnsResponse::from_message(message).unwrap()),
+            error(),
         ]);
         let client = CachingClient::with_cache(cache, client, false); // preserve_intermediates=false
 
@@ -1571,8 +1569,8 @@ mod tests {
         )]);
 
         let client = mock(vec![
-            error(),
             Ok(DnsResponse::from_message(message).unwrap()),
+            error(),
         ]);
         let client = CachingClient::with_cache(cache, client, true); // preserve_intermediates=true
 
@@ -2143,8 +2141,8 @@ mod tests {
         ));
 
         let client = mock(vec![
-            error(),
             Ok(DnsResponse::from_message(message).unwrap()),
+            error(),
         ]);
         let client = CachingClient::with_cache(cache, client, false);
 

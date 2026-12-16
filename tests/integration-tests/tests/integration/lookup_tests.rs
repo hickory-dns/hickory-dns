@@ -279,10 +279,9 @@ async fn test_chained_cname_lookup() {
         vec![],
     );
 
-    // the mock pops messages...
     let client: MockClientHandle<_> = MockClientHandle::mock(vec![
-        Ok(DnsResponse::from_message(message2).unwrap()),
         Ok(DnsResponse::from_message(message1).unwrap()),
+        Ok(DnsResponse::from_message(message2).unwrap()),
     ]);
 
     let lookup = LookupFuture::lookup(
@@ -322,10 +321,9 @@ async fn test_chained_cname_lookup_preserve() {
         vec![],
     );
 
-    // the mock pops messages...
     let client: MockClientHandle<_> = MockClientHandle::mock(vec![
-        Ok(DnsResponse::from_message(message2).unwrap()),
         Ok(DnsResponse::from_message(message1).unwrap()),
+        Ok(DnsResponse::from_message(message2).unwrap()),
     ]);
 
     let lookup = LookupFuture::lookup(
@@ -416,18 +414,17 @@ async fn test_max_chained_lookup_depth() {
         vec![],
     );
 
-    // The mock pops messages in reverse order.
     let client: MockClientHandle<_> = MockClientHandle::mock(vec![
-        Ok(DnsResponse::from_message(message10).unwrap()),
-        Ok(DnsResponse::from_message(message9).unwrap()),
-        Ok(DnsResponse::from_message(message8).unwrap()),
-        Ok(DnsResponse::from_message(message7).unwrap()),
-        Ok(DnsResponse::from_message(message6).unwrap()),
-        Ok(DnsResponse::from_message(message5).unwrap()),
-        Ok(DnsResponse::from_message(message4).unwrap()),
-        Ok(DnsResponse::from_message(message3).unwrap()),
-        Ok(DnsResponse::from_message(message2).unwrap()),
         Ok(DnsResponse::from_message(message1).unwrap()),
+        Ok(DnsResponse::from_message(message2).unwrap()),
+        Ok(DnsResponse::from_message(message3).unwrap()),
+        Ok(DnsResponse::from_message(message4).unwrap()),
+        Ok(DnsResponse::from_message(message5).unwrap()),
+        Ok(DnsResponse::from_message(message6).unwrap()),
+        Ok(DnsResponse::from_message(message7).unwrap()),
+        Ok(DnsResponse::from_message(message8).unwrap()),
+        Ok(DnsResponse::from_message(message9).unwrap()),
+        Ok(DnsResponse::from_message(message10).unwrap()),
     ]);
 
     let client = CachingClient::new(0, client, false);
