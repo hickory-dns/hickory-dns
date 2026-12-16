@@ -411,6 +411,31 @@ impl ConnectionConfig {
 }
 
 #[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for ConnectionConfig {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct OptionalParts {
+            #[serde(default)]
+            port: Option<u16>,
+            #[serde(deserialize_with = "connection_config_protocol_parser")]
+            protocol: ProtocolConfig,
+            #[serde(default)]
+            bind_addr: Option<SocketAddr>,
+        }
+
+        let parts = OptionalParts::deserialize(deserializer)?;
+        Ok(Self {
+            port: parts
+                .port
+                .unwrap_or_else(|| parts.protocol.to_protocol().default_port()),
+            protocol: parts.protocol,
+            bind_addr: parts.bind_addr,
+        })
+    }
+}
+
+#[cfg(feature = "serde")]
 fn connection_config_protocol_parser<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<ProtocolConfig, D::Error> {
@@ -439,31 +464,6 @@ fn connection_config_protocol_parser<'de, D: serde::Deserializer<'de>>(
     }
 
     deserializer.deserialize_any(ProtocolConfigVisitor)
-}
-
-#[cfg(feature = "serde")]
-impl<'de> Deserialize<'de> for ConnectionConfig {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct OptionalParts {
-            #[serde(default)]
-            port: Option<u16>,
-            #[serde(deserialize_with = "connection_config_protocol_parser")]
-            protocol: ProtocolConfig,
-            #[serde(default)]
-            bind_addr: Option<SocketAddr>,
-        }
-
-        let parts = OptionalParts::deserialize(deserializer)?;
-        Ok(Self {
-            port: parts
-                .port
-                .unwrap_or_else(|| parts.protocol.to_protocol().default_port()),
-            protocol: parts.protocol,
-            bind_addr: parts.bind_addr,
-        })
-    }
 }
 
 /// Protocol configuration
