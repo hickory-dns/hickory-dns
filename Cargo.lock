@@ -570,7 +570,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -896,16 +896,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "h3-quinn"
-version = "0.0.10"
+name = "h3"
+version = "0.0.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b2e732c8d91a74731663ac8479ab505042fbf547b9a207213ab7fbcbfc4f8b4"
+checksum = "1f4e2c6a913fc1792a3f22d0e4b6f48378956aec17a6dc5a59b52c2e7138944e"
 dependencies = [
  "bytes",
- "futures",
- "h3",
- "quinn",
+ "fastrand",
+ "futures-util",
+ "http",
+ "pin-project-lite",
  "tokio",
+]
+
+[[package]]
+name = "h3-quinn"
+version = "0.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41dac2c8d40fbb0c18ba9b0293aad69b61d0de96fbdd0b6b286bd83d9392d0cf"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "h3 0.0.9",
+ "quinn",
  "tokio-util",
 ]
 
@@ -1052,7 +1065,7 @@ dependencies = [
  "futures-io",
  "futures-util",
  "h2",
- "h3",
+ "h3 0.0.8",
  "h3-quinn",
  "hickory-proto",
  "http",
@@ -1151,7 +1164,7 @@ dependencies = [
  "futures-executor",
  "futures-util",
  "h2",
- "h3",
+ "h3 0.0.8",
  "h3-quinn",
  "hickory-net",
  "hickory-proto",
