@@ -22,11 +22,9 @@ use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStreamBuilder;
 #[cfg(feature = "__tls")]
-use hickory_net::tls::{default_provider, tls_client_connect_with_bind_addr};
+use hickory_net::tls::{TlsClientStreamBuilder, default_provider};
 use hickory_net::udp::UdpClientStream;
 use hickory_net::xfer::DnsHandle;
-#[cfg(feature = "__tls")]
-use hickory_net::xfer::DnsMultiplexer;
 use hickory_net::{DnsRequest, NetError};
 use hickory_proto::op::{Message, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::{A, OPT};
@@ -252,11 +250,17 @@ async fn test_server_www_tls() {
         Arc::new(server_cert_resolver),
     ));
 
-    let client = tokio::spawn(client_thread_www(lazy_tls_client(
-        ipaddr,
-        "ns.example.com",
-        Vec::from([certificates.ca.der().clone()]),
-    )));
+    let ca = certificates.ca.der().clone();
+    let client = tokio::spawn(async move {
+        let provider = TokioRuntimeProvider::default();
+        client_thread_www(lazy_tls_client(
+            ipaddr,
+            "ns.example.com",
+            Vec::from([ca]),
+            &provider,
+        ))
+        .await
+    });
 
     let client_result = client.await;
 
@@ -287,6 +291,7 @@ async fn lazy_tls_client(
     ipaddr: SocketAddr,
     server_name: &str,
     cert_chain: Vec<CertificateDer<'static>>,
+    provider: &TokioRuntimeProvider,
 ) -> Client<TokioRuntimeProvider> {
     let mut root_store = RootCertStore::empty();
     let (_, ignored) = root_store.add_parsable_certificates(cert_chain);
@@ -302,19 +307,12 @@ async fn lazy_tls_client(
         .expect("failed to create server name")
         .to_owned();
 
-    let (tls_client_stream, handle) = tls_client_connect_with_bind_addr(
-        ipaddr,
-        None,
-        server_name,
-        Arc::new(config),
-        TokioRuntimeProvider::default(),
-    );
-
-    let stream = tls_client_stream.await.expect("failed to connect");
-    let multiplexer = DnsMultiplexer::new(stream, handle);
-    let (client, driver) = Client::from_stream(multiplexer);
-    tokio::spawn(driver);
-    client
+    Client::from_sender(Arc::new(
+        TlsClientStreamBuilder::new(ipaddr, server_name, config, provider)
+            .connect()
+            .await
+            .expect("failed to connect"),
+    ))
 }
 
 async fn client_thread_www(future: impl Future<Output = Client<TokioRuntimeProvider>>) {

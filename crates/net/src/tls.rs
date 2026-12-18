@@ -175,7 +175,7 @@ pub fn tls_client_connect<P: RuntimeProvider>(
 /// * `bind_addr` - IP and port to connect from
 /// * `dns_name` - The DNS name associated with a certificate
 #[allow(clippy::type_complexity)]
-pub fn tls_client_connect_with_bind_addr<P: RuntimeProvider>(
+fn tls_client_connect_with_bind_addr<P: RuntimeProvider>(
     name_server: SocketAddr,
     bind_addr: Option<SocketAddr>,
     server_name: ServerName<'static>,
@@ -268,18 +268,6 @@ pub(super) async fn connect_tls_stream<S: DnsTcpStream>(
         name_server,
         outbound_messages,
     ))
-}
-
-/// Initializes a TlsStream with an existing tokio_tls::TlsStream.
-///
-/// This is intended for use with a TlsListener and Incoming connections
-pub fn tls_from_stream<S: DnsTcpStream>(
-    stream: S,
-    peer_addr: SocketAddr,
-) -> (TlsStream<S>, BufDnsStreamHandle) {
-    let (message_sender, outbound_messages) = BufDnsStreamHandle::new(peer_addr);
-    let stream = TcpStream::from_stream_with_receiver(stream, peer_addr, outbound_messages);
-    (stream, message_sender)
 }
 
 /// Make a new [`ClientConfig`] with the default settings
