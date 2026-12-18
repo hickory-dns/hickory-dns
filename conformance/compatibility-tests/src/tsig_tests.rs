@@ -17,9 +17,8 @@ use time::Duration;
 
 use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_net::tcp::TcpClientStream;
+use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::udp::UdpClientStream;
-use hickory_net::xfer::DnsMultiplexer;
 use hickory_proto::op::ResponseCode;
 use hickory_proto::rr::{
     Name, RData, Record, TSigner,
@@ -140,12 +139,14 @@ async fn test_tsig_zone_transfer() {
 
     let ns = ns.start().unwrap();
     let socket = SocketAddr::new(IpAddr::V4(ns.ipv4_addr()), 53);
-    let (future, sender) =
-        TcpClientStream::new(socket, None, None, TokioRuntimeProvider::default());
-    let multiplexer = DnsMultiplexer::new(future.await.unwrap(), sender).with_signer(signer);
-
-    let (client, driver) = Client::<TokioRuntimeProvider>::from_stream(multiplexer);
-    tokio::spawn(driver);
+    let provider = TokioRuntimeProvider::default();
+    let client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(socket, &provider)
+            .with_signer(signer)
+            .connect()
+            .await
+            .unwrap(),
+    ));
 
     let name = Name::from_str("example.net.").unwrap();
     let result = client
