@@ -290,9 +290,11 @@ fn test_datagram_fails_to_stream() {
         ResolverOpts::default(),
     );
 
-    let mut options = ResolverOpts::default();
-    options.try_tcp_on_error = true;
-    let pool = mock_nameserver_pool(vec![udp_nameserver, tcp_nameserver], None, options);
+    let pool = mock_nameserver_pool(
+        vec![udp_nameserver, tcp_nameserver],
+        None,
+        ResolverOpts::default(),
+    );
 
     let future = pool.send(build_request(query));
     let response = block_on(future).unwrap();
@@ -355,7 +357,6 @@ fn test_no_tcp_fallback_on_non_io_error() {
 
     let mut options = ResolverOpts::default();
     options.num_concurrent_reqs = 1;
-    options.try_tcp_on_error = true;
     let nameserver = mock_nameserver_on_send_nx(
         vec![
             (ProtocolConfig::Udp, vec![Ok(udp_response)]),
@@ -409,9 +410,11 @@ fn test_tcp_fallback_on_io_error() {
         ResolverOpts::default(),
     );
 
-    let mut options = ResolverOpts::default();
-    options.try_tcp_on_error = true;
-    let pool = mock_nameserver_pool(vec![udp_nameserver, tcp_nameserver], None, options);
+    let pool = mock_nameserver_pool(
+        vec![udp_nameserver, tcp_nameserver],
+        None,
+        ResolverOpts::default(),
+    );
 
     let future = pool.send(build_request(query));
     let error = block_on(future).expect_err("DNS query should result in a `NotImp`");
@@ -450,9 +453,11 @@ fn test_tcp_fallback_on_no_connections() {
         ResolverOpts::default(),
     );
 
-    let mut options = ResolverOpts::default();
-    options.try_tcp_on_error = true;
-    let pool = mock_nameserver_pool(vec![udp_nameserver, tcp_nameserver], None, options);
+    let pool = mock_nameserver_pool(
+        vec![udp_nameserver, tcp_nameserver],
+        None,
+        ResolverOpts::default(),
+    );
 
     let future = pool.send(build_request(query));
     let error = block_on(future).expect_err("DNS query should result in a `NotImp`");
