@@ -62,15 +62,8 @@ pub struct DnsRequest {
 
 impl DnsRequest {
     /// Build a new `DnsRequest` from a `Query` and `DnsRequestOptions`.
-    pub fn from_query(mut query: Query, options: DnsRequestOptions) -> Self {
+    pub fn from_query(query: Query, options: DnsRequestOptions) -> Self {
         let mut message = Message::query();
-        let mut original_query = None;
-
-        if options.case_randomization {
-            original_query = Some(query.clone());
-            query.name.randomize_label_case();
-        }
-
         message.queries.push(query);
         message.metadata.recursion_desired = options.recursion_desired;
 
@@ -85,7 +78,7 @@ impl DnsRequest {
         Self {
             message,
             options,
-            original_query,
+            original_query: None,
         }
     }
 
@@ -95,6 +88,15 @@ impl DnsRequest {
             message,
             options,
             original_query: None,
+        }
+    }
+
+    /// Randomizes the case of the query name in the DNS request
+    pub fn randomize_case(&mut self) {
+        if let Some(query) = self.message.queries.first_mut() {
+            let original = query.clone();
+            query.name.randomize_label_case();
+            self.original_query = Some(original);
         }
     }
 }
@@ -141,8 +143,6 @@ pub struct DnsRequestOptions {
     pub max_request_depth: usize,
     /// set recursion desired (or not) for any requests
     pub recursion_desired: bool,
-    /// Randomize case of query name, and check that the response matches, for spoofing resistance.
-    pub case_randomization: bool,
     /// Retry interval for unreliable transport protocols (plain UDP). Any value lower than the
     /// retry_interval_floor value set by a protocol implementer will effectively
     /// be ignored, but higher values will result in less frequent retries.
@@ -157,7 +157,6 @@ impl Default for DnsRequestOptions {
             edns_payload_len: DEFAULT_MAX_PAYLOAD_LEN,
             edns_set_dnssec_ok: false,
             recursion_desired: true,
-            case_randomization: false,
             // We use the default value for the retry interval floor here as a good starting point.
             retry_interval: DEFAULT_RETRY_FLOOR,
         }
