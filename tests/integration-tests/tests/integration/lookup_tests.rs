@@ -35,8 +35,7 @@ async fn test_lookup() {
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let dns_conn = DnsMultiplexer::new(stream, sender);
     let (client, bg) = DnsExchange::<TokioRuntimeProvider>::from_stream(dns_conn);
     tokio::spawn(bg);
@@ -59,8 +58,7 @@ async fn test_lookup_hosts() {
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let dns_conn = DnsMultiplexer::new(stream, sender);
     let (client, bg) = DnsExchange::<TokioRuntimeProvider>::from_stream(dns_conn);
     tokio::spawn(bg);
@@ -117,8 +115,7 @@ async fn test_lookup_ipv4_like() {
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let dns_conn = DnsMultiplexer::new(stream, sender);
     let (client, bg) = DnsExchange::<TokioRuntimeProvider>::from_stream(dns_conn);
     tokio::spawn(bg);
@@ -146,8 +143,7 @@ async fn test_lookup_ipv4_like_fall_through() {
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let dns_conn = DnsMultiplexer::new(stream, sender);
     let (client, bg) = DnsExchange::<TokioRuntimeProvider>::from_stream(dns_conn);
     tokio::spawn(bg);

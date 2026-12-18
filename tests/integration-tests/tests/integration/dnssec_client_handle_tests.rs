@@ -235,8 +235,7 @@ where
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (client, bg) = Client::new(stream, sender);
     tokio::spawn(bg);
     let client = MemoizeClientHandle::new(client);

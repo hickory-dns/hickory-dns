@@ -44,8 +44,7 @@ async fn test_query_nonet() {
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (mut client, bg) = Client::new(stream, sender);
     tokio::spawn(bg);
 
@@ -213,8 +212,7 @@ async fn test_notify() {
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (mut client, bg) = Client::<TokioRuntimeProvider>::new(stream, sender);
     tokio::spawn(bg);
 
@@ -266,8 +264,7 @@ async fn create_tsig_ready_client() -> (
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer));
     ((client, bg), origin.into())
 }
