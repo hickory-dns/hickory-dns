@@ -30,7 +30,10 @@ use crate::{
         iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
     },
     tcp::{REQUEST_TIMEOUT, TcpClientStream, TcpStream},
-    xfer::{BufDnsStreamHandle, CONNECT_TIMEOUT, DnsExchange, DnsMultiplexer, StreamReceiver},
+    xfer::{
+        BufDnsStreamHandle, CONNECT_TIMEOUT, DnsExchange, DnsMultiplexer, DnsRequestSender,
+        StreamReceiver,
+    },
 };
 
 /// Builder for creating a TLS client stream for DNS over TLS.
@@ -102,15 +105,15 @@ impl<'a, P: RuntimeProvider> TlsClientStreamBuilder<'a, P> {
         self
     }
 
-    /// Connects to the remote server and performs the TLS handshake, returning a `DnsExchange` on success.
+    /// Connects to the remote server and performs the TLS handshake, returning a [`DnsRequestSender`] on success.
     ///
     /// The background task driving the connection is spawned on the provider's handle, so the
-    /// provider must be kept alive for as long as the returned `DnsExchange` is used.
+    /// provider must be kept alive for as long as the returned sender is used.
     ///
     /// # Errors
     ///
     /// Returns a `NetError` if the connection or TLS handshake fails.
-    pub async fn connect(self) -> Result<DnsExchange<P>, NetError> {
+    pub async fn connect(self) -> Result<impl DnsRequestSender, NetError> {
         let Self {
             remote_addr,
             bind_addr,
