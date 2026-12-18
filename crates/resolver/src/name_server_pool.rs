@@ -142,11 +142,15 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
     fn lookup(
         &self,
         query: Query,
-        mut options: DnsRequestOptions,
+        options: DnsRequestOptions,
     ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
         debug!("querying: {} {:?}", query.name, query.query_type);
-        options.case_randomization = self.state.cx.network.config.case_randomization;
-        self.send(DnsRequest::from_query(query, options))
+        let mut request = DnsRequest::from_query(query, options);
+        if self.state.cx.network.config.case_randomization {
+            request.randomize_case();
+        }
+
+        self.send(request)
     }
 
     fn send(
