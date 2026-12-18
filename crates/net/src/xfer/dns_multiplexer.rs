@@ -30,10 +30,11 @@ use super::{
 #[cfg(feature = "__dnssec")]
 use crate::proto::rr::{TSigVerifier, TSigner};
 use crate::{
-    DnsRequest, DnsStreamHandle,
+    DnsHandle, DnsRequest, DnsStreamHandle,
     error::NetError,
     proto::op::{DnsResponse, SerialMessage},
-    runtime::Time,
+    runtime::{RuntimeProvider, Spawn, Time},
+    xfer::DnsExchange,
 };
 
 struct ActiveRequest {
@@ -101,6 +102,26 @@ pub struct DnsMultiplexer<S> {
 }
 
 impl<S: DnsClientStream> DnsMultiplexer<S> {
+    /// Creates a new DNS client using the provided stream and runtime provider.
+    ///
+    /// This function wraps the stream in a `DnsMultiplexer` and spawns the necessary background
+    /// driver using the provided runtime provider. The provider must be kept alive for as long
+    /// as the returned handle is used.
+    ///
+    /// # Returns
+    ///
+    /// An implementation of `DnsHandle` that can be used to send DNS queries and receive responses.
+    pub fn client<P: RuntimeProvider>(
+        stream: S,
+        sender: BufDnsStreamHandle,
+        provider: &P,
+    ) -> impl DnsHandle {
+        let multiplexer = Self::new(stream, sender);
+        let (client, driver) = DnsExchange::<P>::from_stream(multiplexer);
+        provider.create_handle().spawn_bg(driver);
+        client
+    }
+
     /// Spawns a new DnsMultiplexer Stream.
     ///
     /// This uses a default timeout of 5 seconds for all requests unless changed with
