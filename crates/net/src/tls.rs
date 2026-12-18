@@ -175,7 +175,7 @@ pub fn tls_client_connect<P: RuntimeProvider>(
 /// * `bind_addr` - IP and port to connect from
 /// * `dns_name` - The DNS name associated with a certificate
 #[allow(clippy::type_complexity)]
-pub fn tls_client_connect_with_bind_addr<P: RuntimeProvider>(
+fn tls_client_connect_with_bind_addr<P: RuntimeProvider>(
     name_server: SocketAddr,
     bind_addr: Option<SocketAddr>,
     server_name: ServerName<'static>,
