@@ -17,6 +17,7 @@ use std::time::Duration;
 
 #[cfg(feature = "__https")]
 use crate::h2::HttpsClientStream;
+use crate::tcp::TcpClientStreamBuilder;
 #[cfg(feature = "__tls")]
 use rustls::DigitallySignedStruct;
 #[cfg(feature = "__tls")]
@@ -44,7 +45,6 @@ use crate::tls::{client_config, default_provider, tls_exchange};
 use crate::{
     NetError,
     runtime::RuntimeProvider,
-    tcp::TcpClientStream,
     udp::UdpClientStream,
     xfer::{CONNECT_TIMEOUT, DnsRequestSender, Protocol},
 };
@@ -106,14 +106,16 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 }))
             }
             (ProtocolConfig::Tcp, _) => {
-                let exchange = TcpClientStream::exchange(
-                    remote_addr,
-                    config.bind_addr,
-                    cx.config.connect_timeout,
-                    cx.config.timeout,
-                    Some(cx.config.max_active_requests),
-                    self.clone(),
-                );
+                let mut builder = TcpClientStreamBuilder::new(remote_addr, self.clone());
+                if let Some(addr) = config.bind_addr {
+                    builder = builder.with_bind_addr(addr);
+                }
+
+                let exchange = builder
+                    .with_connect_timeout(cx.config.connect_timeout)
+                    .with_request_timeout(cx.config.timeout)
+                    .with_max_active_requests(cx.config.max_active_requests)
+                    .connect();
 
                 Ok(Box::pin(async move {
                     Ok(Arc::new(exchange.await?) as Arc<dyn DnsRequestSender>)
