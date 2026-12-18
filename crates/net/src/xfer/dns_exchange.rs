@@ -32,7 +32,7 @@ use crate::xfer::{
 /// The underlying [`DnsExchangeStream`] is expected to multiplex any I/O connections.
 /// DnsExchange assumes that the underlying stream is responsible for this.
 #[must_use = "futures do nothing unless polled"]
-pub struct DnsExchange<P> {
+pub(crate) struct DnsExchange<P> {
     sender: BufDnsRequestStreamHandle<P>,
 }
 
@@ -43,7 +43,7 @@ impl<P: RuntimeProvider> DnsExchange<P> {
     /// to drive I/O. The handle can be cloned and shared across tasks; requests are
     /// buffered in an internal channel and forwarded to the underlying stream by the
     /// background task.
-    pub fn from_stream<S: DnsExchangeStream>(stream: S) -> (Self, impl Future<Output = ()>) {
+    pub(crate) fn from_stream<S: DnsExchangeStream>(stream: S) -> (Self, impl Future<Output = ()>) {
         let (sender, outbound_messages) = mpsc::channel(DEFAULT_STREAM_BUFFER_SIZE);
         (
             Self {
