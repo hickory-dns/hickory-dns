@@ -218,7 +218,7 @@ impl<S: DnsClientStream> DnsExchangeStream for DnsMultiplexer<S> {
             Err(e) => return e.into(),
         };
 
-        let (mut request, _) = request.into_parts();
+        let mut request = request.message;
         request.metadata.id = query_id;
 
         #[cfg(feature = "__dnssec")]

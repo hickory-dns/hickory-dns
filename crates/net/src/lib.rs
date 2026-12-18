@@ -54,7 +54,8 @@ pub use connection_provider::{
 #[derive(Clone, PartialEq, Eq)]
 pub struct DnsRequest {
     message: Message,
-    options: DnsRequestOptions,
+    /// The options associated with this DNS request.
+    pub options: DnsRequestOptions,
     /// If case randomization was replied to the request, this holds the original query.
     original_query: Option<Query>,
 }
@@ -95,26 +96,6 @@ impl DnsRequest {
             options,
             original_query: None,
         }
-    }
-
-    /// Get the set of request options associated with this request
-    pub fn options(&self) -> &DnsRequestOptions {
-        &self.options
-    }
-
-    /// Get a mutable reference to the request options associated with this request
-    pub fn options_mut(&mut self) -> &mut DnsRequestOptions {
-        &mut self.options
-    }
-
-    /// Unwraps the raw message
-    pub fn into_parts(self) -> (Message, DnsRequestOptions) {
-        (self.message, self.options)
-    }
-
-    /// Get the request's original query
-    pub fn original_query(&self) -> Option<&Query> {
-        self.original_query.as_ref()
     }
 }
 
