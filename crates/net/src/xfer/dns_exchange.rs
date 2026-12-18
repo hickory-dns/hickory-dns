@@ -16,8 +16,9 @@ use futures_channel::mpsc;
 use futures_util::stream::{Peekable, Stream, StreamExt};
 use tracing::debug;
 
+use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DnsRequest, DnsResponse};
+use crate::proto::op::DnsResponse;
 use crate::runtime::RuntimeProvider;
 use crate::runtime::Time;
 use crate::xfer::dns_handle::DnsHandle;

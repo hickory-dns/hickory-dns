@@ -26,10 +26,13 @@ use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts},
     name_server::NameServer,
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
-    net::{ConnectionProvider, DnsError, DnsHandle, NetError, NetworkContext, NoRecords},
+    net::{
+        ConnectionProvider, DnsError, DnsHandle, DnsRequestOptions, NetError, NetworkContext,
+        NoRecords,
+    },
     proto::{
         access_control::{AccessControlSet, AccessControlSetBuilder},
-        op::{DnsRequestOptions, Message, Query},
+        op::{Message, Query},
         rr::{
             LowerName, Name,
             RData::{self, CNAME},
@@ -1122,8 +1125,8 @@ impl Drop for InFlightCnames<'_> {
 mod for_dnssec {
     use super::*;
     use crate::{
-        net::{DnsHandle, NetError},
-        proto::op::{DnsRequest, DnsResponse, OpCode},
+        net::{DnsHandle, DnsRequest, NetError},
+        proto::op::{DnsResponse, OpCode},
     };
 
     impl<P: ConnectionProvider> DnsHandle for RecursorDnsHandle<P> {

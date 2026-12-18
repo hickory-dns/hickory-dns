@@ -5,8 +5,10 @@ use std::sync::{
 
 use futures::{Future, executor::block_on, future};
 
-use hickory_net::{DnsError, DnsHandle, NetError, RetryDnsHandle, runtime::TokioRuntimeProvider};
-use hickory_proto::op::{DnsRequest, DnsResponse, Message, OpCode, ResponseCode};
+use hickory_net::{
+    DnsError, DnsHandle, DnsRequest, NetError, RetryDnsHandle, runtime::TokioRuntimeProvider,
+};
+use hickory_proto::op::{DnsResponse, Message, OpCode, ResponseCode};
 use test_support::subscribe;
 
 #[derive(Clone)]

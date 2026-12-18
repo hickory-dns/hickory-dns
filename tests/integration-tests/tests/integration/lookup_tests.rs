@@ -5,12 +5,12 @@ use std::{
 };
 
 use hickory_net::{
-    DnsError, NetError,
+    DnsError, DnsRequestOptions, NetError,
     runtime::TokioRuntimeProvider,
     xfer::{DnsExchange, DnsMultiplexer},
 };
 use hickory_proto::{
-    op::{DnsRequestOptions, DnsResponse, Query},
+    op::{DnsResponse, Query},
     rr::{
         Name, RData, Record, RecordType,
         rdata::{A, AAAA},

@@ -8,15 +8,15 @@ use std::sync::Arc;
 
 use crate::server_harness::{TestServer, query_a, query_all_dnssec};
 use hickory_dns::dnssec::key_from_file;
-use hickory_net::DnsHandle;
 use hickory_net::client::Client;
 use hickory_net::dnssec::DnssecDnsHandle;
 use hickory_net::runtime::{RuntimeProvider, TokioRuntimeProvider};
 use hickory_net::tcp::TcpClientStream;
 use hickory_net::xfer::{DnsExchangeBackground, DnsMultiplexer, Protocol};
+use hickory_net::{DnsHandle, DnsRequestOptions};
 use hickory_proto::{
     dnssec::{Algorithm, TrustAnchors},
-    op::{DnsRequestOptions, Query},
+    op::Query,
     rr::{Name, RecordType},
 };
 use test_support::subscribe;

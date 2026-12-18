@@ -13,7 +13,7 @@ use hickory_integration::{
     example_zone::create_example,
 };
 use hickory_net::{
-    DnsHandle, NetError,
+    DnsHandle, DnsRequest, NetError,
     client::{Client, ClientHandle},
     runtime::TokioRuntimeProvider,
     tcp::TcpClientStream,
@@ -27,7 +27,7 @@ use hickory_net::{
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::rr::{RData, Record, TSigner, rdata::A, rdata::tsig::TsigAlgorithm};
 use hickory_proto::{
-    op::{DnsRequest, Edns, Message, Query, ResponseCode},
+    op::{Edns, Message, Query, ResponseCode},
     rr::{
         DNSClass, Name, RecordSet, RecordType,
         rdata::opt::{EdnsCode, EdnsOption},

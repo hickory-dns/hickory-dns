@@ -33,12 +33,13 @@ use futures_util::{
 use tracing::debug;
 
 use crate::{
+    DnsRequest, DnsRequestOptions,
     error::NetError,
     proto::{
         ProtoError,
         op::{
-            DEFAULT_MAX_PAYLOAD_LEN, DnsRequest, DnsRequestOptions, DnsResponse, Edns, Message,
-            OpCode, Query, ResponseCode, update_message,
+            DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
+            update_message,
         },
         rr::{DNSClass, Name, RData, Record, RecordSet, RecordType, SerialNumber, rdata::SOA},
     },
@@ -193,8 +194,10 @@ pub trait ClientHandle: 'static + Clone + DnsHandle + Send {
     ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
         let mut query = Query::new(name, query_type);
         query.set_query_class(query_class);
-        let mut options = DnsRequestOptions::default();
-        options.use_edns = self.is_using_edns();
+        let options = DnsRequestOptions {
+            use_edns: self.is_using_edns(),
+            ..DnsRequestOptions::default()
+        };
         self.lookup(query, options)
     }
 

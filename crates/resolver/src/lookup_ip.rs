@@ -29,9 +29,9 @@ use crate::caching_client::CachingClient;
 use crate::config::LookupIpStrategy;
 use crate::hosts::Hosts;
 use crate::lookup::Lookup;
-use crate::net::NetError;
 use crate::net::xfer::DnsHandle;
-use crate::proto::op::{DnsRequestOptions, Message, Query};
+use crate::net::{DnsRequestOptions, NetError};
+use crate::proto::op::{Message, Query};
 use crate::proto::rr::{Name, RData, Record, RecordType};
 
 /// Result of a DNS query when querying for A or AAAA records.
@@ -344,9 +344,10 @@ pub(crate) mod tests {
     use test_support::subscribe;
 
     use super::*;
+    use crate::net::DnsRequest;
     use crate::net::runtime::TokioRuntimeProvider;
     use crate::net::xfer::DnsHandle;
-    use crate::proto::op::{DnsRequest, DnsResponse, Message};
+    use crate::proto::op::{DnsResponse, Message};
     use crate::proto::rr::rdata::NS;
     use crate::proto::rr::{Name, RData, Record};
 

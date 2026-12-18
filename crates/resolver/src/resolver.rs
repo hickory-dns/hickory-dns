@@ -33,11 +33,11 @@ use crate::{
     lookup_ip::{LookupIp, LookupIpFuture},
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
     net::{
-        ConnectionProvider, NetError, NetworkConfig, NetworkContext,
+        ConnectionProvider, DnsRequest, DnsRequestOptions, NetError, NetworkConfig, NetworkContext,
         xfer::{DnsHandle, RetryDnsHandle},
     },
     proto::{
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, Query},
+        op::{DnsResponse, Query},
         rr::domain::is_onion,
         rr::{IntoName, Name, RData, Record, RecordType},
     },

@@ -10,6 +10,7 @@ use std::{
 use tracing::{debug, warn};
 
 use crate::{
+    DnsRequestOptions,
     dnssec::{
         MAX_KEY_TAG_COLLISIONS, ProofErrorKind, ValidationCacheKey, nsec::ZoneNsecRecords,
         nsec3::ZoneNsec3Records,
@@ -19,7 +20,7 @@ use crate::{
             Proof, Verifier,
             rdata::{DNSKEY, DNSSECRData, RRSIG},
         },
-        op::{DnsRequestOptions, DnsResponse, Query},
+        op::{DnsResponse, Query},
         rr::{
             DNSClass, Label, LowerName, Name, RData, Record, RecordRef, RecordType, RrKey,
             SerialNumber,
