@@ -557,6 +557,14 @@ pub struct NetworkConfig {
     /// prevent those prompts from being displayed. If os_port_selection is true, avoid_local_udp_ports
     /// will be ignored.
     pub os_port_selection: bool,
+    /// Enable case randomization.
+    ///
+    /// Randomize the case of letters in query names, and require that responses preserve the case
+    /// of the query name, in order to mitigate spoofing attacks. This is only applied over UDP.
+    ///
+    /// This implements the mechanism described in
+    /// [draft-vixie-dnsext-dns0x20-00](https://datatracker.ietf.org/doc/html/draft-vixie-dnsext-dns0x20-00).
+    pub case_randomization: bool,
     /// Per-connection timeout for TCP/TLS/QUIC connect attempts.
     ///
     /// This controls how long a single connection attempt (TCP SYN + TLS/QUIC handshake) is
@@ -576,6 +584,7 @@ impl Default for NetworkConfig {
             max_active_requests: default_max_active_requests(),
             avoid_local_udp_ports: Arc::new(HashSet::new()),
             os_port_selection: false,
+            case_randomization: false,
             connect_timeout: default_connect_timeout(),
         }
     }

@@ -145,7 +145,7 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
         mut options: DnsRequestOptions,
     ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
         debug!("querying: {} {:?}", query.name, query.query_type);
-        options.case_randomization = self.state.cx.options.case_randomization;
+        options.case_randomization = self.state.cx.network.config.case_randomization;
         self.send(DnsRequest::from_query(query, options))
     }
 
