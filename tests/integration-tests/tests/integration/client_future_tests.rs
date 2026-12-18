@@ -1,3 +1,5 @@
+#[cfg(all(feature = "__dnssec", feature = "sqlite"))]
+use std::future::Future;
 use std::{
     net::{IpAddr, Ipv4Addr},
     str::FromStr,
@@ -12,17 +14,14 @@ use hickory_integration::{
     GOOGLE_V4, GOOGLE_V6, NeverReturnsClientStream, TEST3_V4, TestClientStream,
     example_zone::create_example,
 };
+#[cfg(all(feature = "__dnssec", feature = "sqlite"))]
+use hickory_net::xfer::DnsMultiplexer;
 use hickory_net::{
     DnsHandle, DnsRequest, NetError,
     client::{Client, ClientHandle},
     runtime::TokioRuntimeProvider,
     tcp::TcpClientStream,
     udp::UdpClientStream,
-};
-#[cfg(all(feature = "__dnssec", feature = "sqlite"))]
-use hickory_net::{
-    runtime::TokioTime,
-    xfer::{DnsExchangeBackground, DnsMultiplexer},
 };
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::rr::{RData, Record, TSigner, rdata::A, rdata::tsig::TsigAlgorithm};
@@ -241,7 +240,7 @@ async fn test_notify() {
 async fn create_tsig_ready_client() -> (
     (
         Client<TokioRuntimeProvider>,
-        DnsExchangeBackground<DnsMultiplexer<TestClientStream>, TokioTime>,
+        impl Future<Output = ()> + Send + 'static,
     ),
     Name,
 ) {
