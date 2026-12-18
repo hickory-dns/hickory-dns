@@ -956,10 +956,76 @@ fn build_udp_socket(
         );
     }
 
+    set_dont_fragment(&sock, ip)?;
     let s_addr = SocketAddr::new(ip, port);
     sock.bind(&s_addr.into())?;
 
     UdpSocket::from_std(sock.into())
+}
+
+/// Prevents the operating system from fragmenting datagrams sent from a socket.
+fn set_dont_fragment(sock: &Socket, ip: IpAddr) -> Result<(), Error> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let (level, option, value) = if ip.is_ipv4() {
+            (
+                libc::IPPROTO_IP,
+                libc::IP_MTU_DISCOVER,
+                libc::IP_PMTUDISC_DO,
+            )
+        } else {
+            (
+                libc::IPPROTO_IPV6,
+                libc::IPV6_MTU_DISCOVER,
+                libc::IPV6_PMTUDISC_DO,
+            )
+        };
+        set_socket_option(sock, level, option, value)?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let (level, option) = if ip.is_ipv4() {
+            (libc::IPPROTO_IP, libc::IP_DONTFRAG)
+        } else {
+            (libc::IPPROTO_IPV6, libc::IPV6_DONTFRAG)
+        };
+        set_socket_option(sock, level, option, 1)?;
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+    {
+        // No fragmentation options are set on this platform yet.
+        let _ = (sock, ip);
+    }
+
+    Ok(())
+}
+
+/// Sets an integer-valued socket option.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+fn set_socket_option(
+    sock: &Socket,
+    level: libc::c_int,
+    option: libc::c_int,
+    value: libc::c_int,
+) -> Result<(), Error> {
+    use std::os::fd::AsRawFd;
+
+    let result = unsafe {
+        libc::setsockopt(
+            sock.as_raw_fd(),
+            level,
+            option,
+            (&value as *const libc::c_int).cast::<libc::c_void>(),
+            size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if result < 0 {
+        return Err(Error::last_os_error());
+    }
+
+    Ok(())
 }
 
 /// Drop privileges on Unix systems if running as root. Errors that prevent dropping privileges will
@@ -1110,5 +1176,131 @@ mod tests {
         let too_large = "x".repeat(32768);
         let err = parse_nsid_payload(&too_large).unwrap_err();
         assert_eq!(err.to_string(), "NSID payload is too long");
+    }
+
+    #[cfg(target_os = "linux")]
+    mod dont_fragment {
+        use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+        use std::os::fd::AsRawFd;
+
+        use super::super::{UdpSocketConfig, build_udp_socket};
+
+        #[tokio::test]
+        async fn ipv4_socket_does_not_fragment() {
+            let socket = build_udp_socket(
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                0,
+                false,
+                UdpSocketConfig::default(),
+            )
+            .unwrap();
+            assert_mtu_discovery(
+                socket.as_raw_fd(),
+                libc::IPPROTO_IP,
+                libc::IP_MTU_DISCOVER,
+                libc::IP_PMTUDISC_DO,
+            );
+        }
+
+        #[tokio::test]
+        async fn ipv6_socket_does_not_fragment() {
+            let socket = build_udp_socket(
+                IpAddr::V6(Ipv6Addr::LOCALHOST),
+                0,
+                false,
+                UdpSocketConfig::default(),
+            )
+            .unwrap();
+            assert_mtu_discovery(
+                socket.as_raw_fd(),
+                libc::IPPROTO_IPV6,
+                libc::IPV6_MTU_DISCOVER,
+                libc::IPV6_PMTUDISC_DO,
+            );
+        }
+
+        fn assert_mtu_discovery(
+            fd: libc::c_int,
+            level: libc::c_int,
+            option: libc::c_int,
+            expected: libc::c_int,
+        ) {
+            let mut value: libc::c_int = 0;
+            let mut len = size_of::<libc::c_int>() as libc::socklen_t;
+            let result = unsafe {
+                libc::getsockopt(
+                    fd,
+                    level,
+                    option,
+                    (&mut value as *mut libc::c_int).cast::<libc::c_void>(),
+                    &mut len,
+                )
+            };
+            if result != 0 {
+                panic!("getsockopt failed: {}", std::io::Error::last_os_error());
+            }
+            assert_eq!(value, expected);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod dont_fragment {
+        use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+        use std::os::fd::AsRawFd;
+
+        use super::super::{UdpSocketConfig, build_udp_socket};
+
+        #[tokio::test]
+        async fn ipv4_socket_does_not_fragment() {
+            let socket = build_udp_socket(
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                0,
+                false,
+                UdpSocketConfig::default(),
+            )
+            .unwrap();
+            assert_option_value(socket.as_raw_fd(), libc::IPPROTO_IP, libc::IP_DONTFRAG, 1);
+        }
+
+        #[tokio::test]
+        async fn ipv6_socket_does_not_fragment() {
+            let socket = build_udp_socket(
+                IpAddr::V6(Ipv6Addr::LOCALHOST),
+                0,
+                false,
+                UdpSocketConfig::default(),
+            )
+            .unwrap();
+            assert_option_value(
+                socket.as_raw_fd(),
+                libc::IPPROTO_IPV6,
+                libc::IPV6_DONTFRAG,
+                1,
+            );
+        }
+
+        /// Asserts that the given socket option is set to `expected`.
+        fn assert_option_value(
+            fd: libc::c_int,
+            level: libc::c_int,
+            option: libc::c_int,
+            expected: libc::c_int,
+        ) {
+            let mut value: libc::c_int = 0;
+            let mut len = size_of::<libc::c_int>() as libc::socklen_t;
+            let result = unsafe {
+                libc::getsockopt(
+                    fd,
+                    level,
+                    option,
+                    (&mut value as *mut libc::c_int).cast(),
+                    &mut len,
+                )
+            };
+            if result != 0 {
+                panic!("getsockopt failed: {}", std::io::Error::last_os_error());
+            }
+            assert_eq!(value, expected);
+        }
     }
 }
