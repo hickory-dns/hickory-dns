@@ -55,14 +55,17 @@ allow_server = ["127.0.0.254/32"]
 ##    198.51.100.0/24    TEST-NET-2
 ##    203.0.113.0/24     TEST-NET-3
 ##    240.0.0.0/4        Class E Reserved
+##    224.0.0.0/4        v4 multicast
 ##    ::1/128            v6 loopback
 ##    ::/128             v6 unspecified
+##    64:ff9b::/96       NAT64 well-known prefix
+##    64:ff9b:1::/48     NAT64 local-use prefix
 ##    100::/64           v6 discard prefix
 ##    2001:db8::/32      v6 documentation prefix
 ##    3fff::/20          v6 documentation prefix
 ##    5f00::/16          v6 segment routing prefix
 ##    fc00::/7           v6 private address,
-##    fe80::/64          v6 link local
+##    fe80::/10          v6 link local
 ##    ff00::/8           v6 multicast
 ##
 ## you can override these default entries by adding exceptions to allow_server.

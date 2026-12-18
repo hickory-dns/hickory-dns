@@ -1275,4 +1275,46 @@ mod tests {
             assert!(!handle.name_server_filter.denied(IpAddr::from(addr)));
         }
     }
+
+    // The default `deny_server` list is what keeps glue and name server addresses learned from
+    // upstream zones from pointing the recursor at destinations that are reachable from the host
+    // but are not public unicast addresses.
+    #[test]
+    fn test_default_nameserver_filter() {
+        #[cfg_attr(not(feature = "__dnssec"), allow(irrefutable_let_patterns))]
+        let Recursor {
+            mode: RecursorMode::NonValidating { handle },
+        } = Recursor::new(
+            &[IpAddr::from([192, 0, 2, 1])],
+            DnssecPolicy::default(),
+            None,
+            RecursorOptions::default(),
+            TokioRuntimeProvider::default(),
+        )
+        .unwrap()
+        else {
+            panic!("unexpected DNSSEC validation mode");
+        };
+
+        for addr in [
+            "224.0.0.251",      // v4 multicast
+            "239.255.255.250",  // v4 multicast
+            "fe80::1",          // v6 link local
+            "fe80:0:0:1::1",    // v6 link local
+            "64:ff9b::7f00:1",  // NAT64 of 127.0.0.1
+            "64:ff9b:1::a00:1", // local-use NAT64 of 10.0.0.1
+        ] {
+            assert!(
+                handle.name_server_filter.denied(addr.parse().unwrap()),
+                "{addr} was not denied"
+            );
+        }
+
+        for addr in ["8.8.8.8", "2001:4860:4860::8888"] {
+            assert!(
+                !handle.name_server_filter.denied(addr.parse().unwrap()),
+                "{addr} was denied"
+            );
+        }
+    }
 }
