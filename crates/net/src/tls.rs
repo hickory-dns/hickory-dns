@@ -29,57 +29,123 @@ use crate::{
         DnsTcpStream, RuntimeProvider, Spawn,
         iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
     },
-    tcp::{TcpClientStream, TcpStream},
+    tcp::{REQUEST_TIMEOUT, TcpClientStream, TcpStream},
     xfer::{BufDnsStreamHandle, CONNECT_TIMEOUT, DnsExchange, DnsMultiplexer, StreamReceiver},
 };
 
-/// Type of TlsClientStream used with Rustls
-pub type TlsClientStream<S> =
-    TcpClientStream<AsyncIoTokioAsStd<tokio_rustls::client::TlsStream<AsyncIoStdAsTokio<S>>>>;
-
-/// Create a new [`DnsExchange`] wrapped around a multiplexed [`TlsClientStream`],
-/// optionally binding the underlying TCP socket to a local address.
-///
-/// # Arguments
-///
-/// * `remote_addr` - Address of the remote nameserver
-/// * `bind_addr` - Local address to bind the outgoing TCP socket to. When `None`, the OS picks.
-/// * `server_name` - TLS server name for certificate validation
-/// * `config` - TLS client configuration.
-/// * `timeout` - Timeout for requests
-/// * `connect_timeout` - Timeout for the TCP connect step
-/// * `max_active_requests` - Optional limit on concurrent in-flight requests.
-///   If `None`, uses the default (32).
-/// * `provider` - Runtime provider for spawning background tasks
-#[allow(clippy::too_many_arguments)]
-pub async fn tls_exchange<P: RuntimeProvider<Tcp = S>, S: DnsTcpStream>(
+/// Builder for creating a TLS client stream for DNS over TLS.
+pub struct TlsClientStreamBuilder<'a, P> {
     remote_addr: SocketAddr,
     bind_addr: Option<SocketAddr>,
     server_name: ServerName<'static>,
     config: ClientConfig,
     timeout: Duration,
     connect_timeout: Duration,
-    max_active_requests: Option<usize>,
-    provider: P,
-) -> Result<DnsExchange<P>, NetError> {
-    let stream = provider
-        .connect_tcp(remote_addr, bind_addr, Some(connect_timeout))
-        .await?;
-    let (future, sender) = tls_client_connect_with_future(
-        stream,
-        remote_addr,
-        server_name.to_owned(),
-        Arc::new(config),
-    );
-
-    let mut multiplexer = DnsMultiplexer::new(future.await?, sender).with_timeout(timeout);
-    if let Some(max) = max_active_requests {
-        multiplexer = multiplexer.with_max_active_requests(max);
-    }
-    let (exchange, bg) = DnsExchange::<P>::from_stream(multiplexer);
-    provider.create_handle().spawn_bg(bg);
-    Ok(exchange)
+    max_active_requests: usize,
+    provider: &'a P,
 }
+
+impl<'a, P: RuntimeProvider> TlsClientStreamBuilder<'a, P> {
+    /// Creates a new TLS client stream builder with the specified remote address, server name, TLS config, and runtime provider.
+    ///
+    /// # Arguments
+    ///
+    /// * `remote_addr` - The remote socket address of the DNS server
+    /// * `server_name` - The server name for TLS verification
+    /// * `config` - The TLS client configuration
+    /// * `provider` - The runtime provider for async operations
+    pub fn new(
+        remote_addr: SocketAddr,
+        server_name: ServerName<'static>,
+        config: ClientConfig,
+        provider: &'a P,
+    ) -> Self {
+        Self {
+            remote_addr,
+            bind_addr: None,
+            server_name,
+            config,
+            timeout: REQUEST_TIMEOUT,
+            connect_timeout: CONNECT_TIMEOUT,
+            max_active_requests: 32,
+            provider,
+        }
+    }
+
+    /// Sets the local address to bind the outgoing TCP socket to
+    pub fn with_bind_addr(mut self, bind_addr: SocketAddr) -> Self {
+        self.bind_addr = Some(bind_addr);
+        self
+    }
+
+    /// Sets the timeout for DNS requests
+    ///
+    /// Defaults to [`REQUEST_TIMEOUT`].
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Sets the timeout for the TCP connect step
+    ///
+    /// Defaults to [`CONNECT_TIMEOUT`].
+    pub fn with_connect_timeout(mut self, connect_timeout: Duration) -> Self {
+        self.connect_timeout = connect_timeout;
+        self
+    }
+
+    /// Sets the maximum number of active requests allowed concurrently
+    ///
+    /// Defaults to 32.
+    pub fn with_max_active_requests(mut self, max_active_requests: usize) -> Self {
+        self.max_active_requests = max_active_requests;
+        self
+    }
+
+    /// Connects to the remote server and performs the TLS handshake, returning a `DnsExchange` on success.
+    ///
+    /// The background task driving the connection is spawned on the provider's handle, so the
+    /// provider must be kept alive for as long as the returned `DnsExchange` is used.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `NetError` if the connection or TLS handshake fails.
+    pub async fn connect(self) -> Result<DnsExchange<P>, NetError> {
+        let Self {
+            remote_addr,
+            bind_addr,
+            server_name,
+            config,
+            timeout,
+            connect_timeout,
+            max_active_requests,
+            provider,
+        } = self;
+
+        let stream = provider
+            .connect_tcp(remote_addr, bind_addr, Some(connect_timeout))
+            .await?;
+
+        let (future, sender) = tls_client_connect_with_future(
+            stream,
+            remote_addr,
+            server_name.to_owned(),
+            Arc::new(config),
+        );
+
+        let (exchange, bg) = DnsExchange::<P>::from_stream(
+            DnsMultiplexer::new(future.await?, sender)
+                .with_timeout(timeout)
+                .with_max_active_requests(max_active_requests),
+        );
+        provider.create_handle().spawn_bg(bg);
+        Ok(exchange)
+    }
+}
+
+/// Type of TlsClientStream used with Rustls
+pub type TlsClientStream<S> =
+    TcpClientStream<AsyncIoTokioAsStd<tokio_rustls::client::TlsStream<AsyncIoStdAsTokio<S>>>>;
 
 /// Creates a new TlsStream to the specified name_server
 ///
@@ -260,16 +326,13 @@ mod tests {
         });
 
         // The server never completes the handshake, so the exchange itself fails.
-        let _ = tls_exchange(
+        let _ = TlsClientStreamBuilder::new(
             remote_addr,
-            None,
             ServerName::try_from("dns.example.com").unwrap(),
             client_config().unwrap(),
-            Duration::from_secs(5),
-            Duration::from_secs(5),
-            None,
-            TokioRuntimeProvider::default(),
+            &TokioRuntimeProvider::default(),
         )
+        .connect()
         .await;
 
         let sni = server.await.unwrap();
