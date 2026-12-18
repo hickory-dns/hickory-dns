@@ -403,14 +403,6 @@ pub struct ResolverOpts {
     /// This is true by default, disabling this is useful for requesting single records, but may prevent successful resolution.
     #[cfg_attr(feature = "serde", serde(default = "default_recursion_desired"))]
     pub recursion_desired: bool,
-    /// Enable case randomization.
-    ///
-    /// Randomize the case of letters in query names, and require that responses preserve the case
-    /// of the query name, in order to mitigate spoofing attacks. This is only applied over UDP.
-    ///
-    /// This implements the mechanism described in
-    /// [draft-vixie-dnsext-dns0x20-00](https://datatracker.ietf.org/doc/html/draft-vixie-dnsext-dns0x20-00).
-    pub case_randomization: bool,
     /// Path to a DNSSEC trust anchor file.
     ///
     /// If this is provided, `validate` will automatically be set to `true`, enabling DNSSEC validation.
@@ -473,7 +465,6 @@ impl Default for ResolverOpts {
             try_tcp_on_error: false,
             server_ordering_strategy: ServerOrderingStrategy::default(),
             recursion_desired: default_recursion_desired(),
-            case_randomization: false,
             trust_anchor: None,
             allow_answers: vec![],
             deny_answers: vec![],
@@ -963,7 +954,6 @@ mod tests {
         assert_eq!(code.try_tcp_on_error, json.try_tcp_on_error);
         assert_eq!(code.recursion_desired, json.recursion_desired);
         assert_eq!(code.server_ordering_strategy, json.server_ordering_strategy);
-        assert_eq!(code.case_randomization, json.case_randomization);
         assert_eq!(code.trust_anchor, json.trust_anchor);
         #[cfg(feature = "metrics")]
         assert_eq!(

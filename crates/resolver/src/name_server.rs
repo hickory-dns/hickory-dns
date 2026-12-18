@@ -1164,15 +1164,13 @@ mod tests {
             connections: vec![udp],
         };
 
-        let resolver_opts = ResolverOpts {
-            case_randomization: true,
-            ..Default::default()
-        };
-
+        let mut network = NetworkConfig::default();
+        network.case_randomization = true;
         let cx = Arc::new(PoolContext::new(
-            resolver_opts,
-            NetworkContext::new(NetworkConfig::default()).unwrap(),
+            ResolverOpts::default(),
+            NetworkContext::new(network).unwrap(),
         ));
+
         let mut request_options = DnsRequestOptions::default();
         request_options.case_randomization = true;
         let ns = Arc::new(NameServer::new([], config, &cx.options, provider));
