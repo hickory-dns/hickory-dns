@@ -378,7 +378,7 @@ impl<P: ConnectionProvider> PoolState<P> {
                     // Set the retry interval to 1.2 times the current decayed SRTT
                     let retry_interval =
                         Duration::from_micros((server.decayed_srtt() * 1.2) as u64);
-                    request.options_mut().retry_interval = retry_interval;
+                    request.options.retry_interval = retry_interval;
                     debug!(?retry_interval, ip = ?server.ip(), "setting retry_interval");
 
                     let future = server.clone().send(request, policy, &self.cx);

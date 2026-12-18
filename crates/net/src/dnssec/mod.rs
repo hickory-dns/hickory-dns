@@ -1187,7 +1187,7 @@ impl<H: DnsHandle> DnsHandle for DnssecDnsHandle<H> {
 
     async fn send(&self, mut request: DnsRequest) -> Result<DnsResponse, NetError> {
         // backstop
-        if self.request_depth > request.options().max_request_depth {
+        if self.request_depth > request.options.max_request_depth {
             error!("exceeded max validation depth");
             return Err(NetError::from("exceeded max validation depth"));
         }
@@ -1208,7 +1208,7 @@ impl<H: DnsHandle> DnsHandle for DnssecDnsHandle<H> {
 
         request.metadata.authentic_data = true;
         request.metadata.checking_disabled = false;
-        let options = *request.options();
+        let options = request.options;
 
         let result = self.handle.send(request).await;
         let message = self
