@@ -993,7 +993,24 @@ fn set_dont_fragment(sock: &Socket, ip: IpAddr) -> Result<(), Error> {
         set_socket_option(sock, level, option, 1)?;
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Networking::WinSock;
+
+        let (level, option) = if ip.is_ipv4() {
+            (WinSock::IPPROTO_IP, WinSock::IP_DONTFRAGMENT)
+        } else {
+            (WinSock::IPPROTO_IPV6, WinSock::IPV6_DONTFRAG)
+        };
+        set_socket_option(sock, level, option, 1)?;
+    }
+
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        windows
+    )))]
     {
         // No fragmentation options are set on this platform yet.
         let _ = (sock, ip);
@@ -1023,6 +1040,30 @@ fn set_socket_option(
     };
     if result < 0 {
         return Err(Error::last_os_error());
+    }
+
+    Ok(())
+}
+
+/// Sets an integer-valued socket option.
+#[cfg(windows)]
+fn set_socket_option(sock: &Socket, level: i32, option: i32, value: i32) -> Result<(), Error> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock;
+
+    let result = unsafe {
+        WinSock::setsockopt(
+            sock.as_raw_socket() as WinSock::SOCKET,
+            level,
+            option,
+            (&value as *const i32).cast(),
+            size_of::<i32>() as i32,
+        )
+    };
+    if result == WinSock::SOCKET_ERROR {
+        return Err(Error::from_raw_os_error(unsafe {
+            WinSock::WSAGetLastError()
+        }));
     }
 
     Ok(())
@@ -1299,6 +1340,72 @@ mod tests {
             };
             if result != 0 {
                 panic!("getsockopt failed: {}", std::io::Error::last_os_error());
+            }
+            assert_eq!(value, expected);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    mod dont_fragment {
+        use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+        use std::os::windows::io::{AsRawSocket, RawSocket};
+
+        use windows_sys::Win32::Networking::WinSock;
+
+        use super::super::{UdpSocketConfig, build_udp_socket};
+
+        #[tokio::test]
+        async fn ipv4_socket_does_not_fragment() {
+            let socket = build_udp_socket(
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                0,
+                false,
+                UdpSocketConfig::default(),
+            )
+            .unwrap();
+            assert_option_value(
+                socket.as_raw_socket(),
+                WinSock::IPPROTO_IP,
+                WinSock::IP_DONTFRAGMENT,
+                1,
+            );
+        }
+
+        #[tokio::test]
+        async fn ipv6_socket_does_not_fragment() {
+            let socket = build_udp_socket(
+                IpAddr::V6(Ipv6Addr::LOCALHOST),
+                0,
+                false,
+                UdpSocketConfig::default(),
+            )
+            .unwrap();
+            assert_option_value(
+                socket.as_raw_socket(),
+                WinSock::IPPROTO_IPV6,
+                WinSock::IPV6_DONTFRAG,
+                1,
+            );
+        }
+
+        /// Asserts that the given WinSock option is set to `expected`.
+        fn assert_option_value(socket: RawSocket, level: i32, option: i32, expected: i32) {
+            let mut value: i32 = 0;
+            let mut len = size_of::<i32>() as i32;
+            let result = unsafe {
+                WinSock::getsockopt(
+                    socket as WinSock::SOCKET,
+                    level,
+                    option,
+                    (&mut value as *mut i32).cast(),
+                    &mut len,
+                )
+            };
+            if result == WinSock::SOCKET_ERROR {
+                panic!(
+                    "getsockopt failed: {}",
+                    std::io::Error::from_raw_os_error(unsafe { WinSock::WSAGetLastError() })
+                );
             }
             assert_eq!(value, expected);
         }
