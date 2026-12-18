@@ -1005,39 +1005,33 @@ async fn build_forwarded_response(
         //
         // we may want to interpret (B) as allowed ("MAY be skipped") as a form of optimization in
         // the future to reduce the number of network transactions that a CD=1 query needs.
-        if rsp.soa.is_none() {
-            match summarize_proofs(rsp.answers.iter(), rsp.nsec_proof) {
-                DnssecSummary::Secure
-                    if (request.metadata.authentic_data || lookup_options.dnssec_ok) =>
-                {
-                    trace!("setting ad header");
-                    response_meta.authentic_data = true;
-                }
-                DnssecSummary::Bogus if !request.metadata.checking_disabled => {
-                    response_meta.response_code = ResponseCode::ServFail;
-                    // do not return Bogus records when CD=0
-                    rsp.answers = AuthLookup::default();
-                }
-                _ => {}
+        //
+        // RFC4035 section 3.2.3 scopes the AD bit to the answer and the authority section
+        // together, so both are summarized in one pass. They are chained rather than summarized
+        // separately because `summarize_proofs()` yields `Insecure` for an empty section.
+        let dnssec_summary = summarize_proofs(
+            rsp.answers
+                .iter()
+                .chain(rsp.soa.iter())
+                .chain(rsp.authorities.iter()),
+            rsp.nsec_proof,
+        );
+        match dnssec_summary {
+            DnssecSummary::Secure
+                if (request.metadata.authentic_data || lookup_options.dnssec_ok) =>
+            {
+                trace!("setting ad header");
+                response_meta.authentic_data = true;
             }
-        } else {
-            let dnssec_summary =
-                summarize_proofs(rsp.soa.iter().chain(rsp.authorities.iter()), rsp.nsec_proof);
-            match dnssec_summary {
-                DnssecSummary::Secure
-                    if (request.metadata.authentic_data || lookup_options.dnssec_ok) =>
-                {
-                    trace!("setting ad header");
-                    response_meta.authentic_data = true;
-                }
-                DnssecSummary::Bogus if !request.metadata.checking_disabled => {
-                    response_meta.response_code = ResponseCode::ServFail;
-                    // do not return Bogus records when CD=0
-                    trace!("clearing SOA record from response");
-                    rsp.soa = None;
-                }
-                _ => {}
+            DnssecSummary::Bogus if !request.metadata.checking_disabled => {
+                response_meta.response_code = ResponseCode::ServFail;
+                // do not return Bogus records when CD=0
+                trace!("clearing answer and authority records from response");
+                rsp.answers = AuthLookup::default();
+                rsp.soa = None;
+                rsp.authorities = AuthLookup::default();
             }
+            _ => {}
         }
     }
 
@@ -1156,6 +1150,52 @@ mod tests {
             "Additionals section should not be empty, got {} records",
             additionals_count
         );
+    }
+
+    /// RFC 4035 section 3.2.3 only allows the AD bit when every RRset in the answer and the
+    /// authority section is authentic, and section 3.2.2 keeps data that failed validation out
+    /// of a CD=0 response.
+    #[cfg(feature = "__dnssec")]
+    #[tokio::test]
+    async fn test_forwarded_response_authority_section_drives_ad_bit() {
+        let response = forwarded_response_with_authority_proof(Proof::Insecure).await;
+        assert!(!response.metadata.authentic_data);
+        assert_eq!(response.metadata.response_code, ResponseCode::NoError);
+        assert_eq!(response.answers.len(), 1);
+
+        let response = forwarded_response_with_authority_proof(Proof::Bogus).await;
+        assert!(!response.metadata.authentic_data);
+        assert_eq!(response.metadata.response_code, ResponseCode::ServFail);
+        assert!(response.answers.is_empty());
+        assert!(response.authorities.is_empty());
+    }
+
+    /// A validated positive answer alongside an authority RRset that carries `authority_proof`,
+    /// forwarded through a DNSSEC validating zone handler for an AD=1 query.
+    #[cfg(feature = "__dnssec")]
+    async fn forwarded_response_with_authority_proof(authority_proof: Proof) -> Message {
+        let query_name = Name::from_str("example.com.").unwrap();
+        let query = Query::new(query_name.clone(), RecordType::A);
+
+        let answer_rdata = RData::A(A(Ipv4Addr::new(192, 0, 2, 1)));
+        let mut answer = Record::from_rdata(query_name.clone(), 3600, answer_rdata);
+        answer.proof = Proof::Secure;
+
+        let ns_rdata = RData::NS(NS(Name::from_str("ns.example.com.").unwrap()));
+        let mut authority = Record::from_rdata(query_name, 3600, ns_rdata);
+        authority.proof = authority_proof;
+
+        let mut upstream = Message::query();
+        upstream.add_query(query.clone());
+        upstream.add_answer(answer);
+        upstream.add_authority(authority);
+
+        let mut metadata = Metadata::new(1234, MessageType::Query, OpCode::Query);
+        metadata.recursion_desired = true;
+        metadata.authentic_data = true;
+        let request = mock_request(metadata, query);
+
+        build_forwarded_response(Ok(AuthLookup::Response(upstream)), &request, true).await
     }
 
     #[tokio::test]
