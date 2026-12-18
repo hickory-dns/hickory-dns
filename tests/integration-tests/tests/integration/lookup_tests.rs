@@ -5,9 +5,7 @@ use std::{
 };
 
 use hickory_net::{
-    DnsError, DnsRequestOptions, NetError,
-    runtime::TokioRuntimeProvider,
-    xfer::{DnsExchange, DnsMultiplexer},
+    DnsError, DnsRequestOptions, NetError, runtime::TokioRuntimeProvider, xfer::DnsMultiplexer,
 };
 use hickory_proto::{
     op::{DnsResponse, Query},
@@ -36,9 +34,8 @@ async fn test_lookup() {
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let dns_conn = DnsMultiplexer::new(stream, sender);
-    let (client, bg) = DnsExchange::<TokioRuntimeProvider>::from_stream(dns_conn);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let client = DnsMultiplexer::client(stream, sender, &provider);
 
     let lookup = LookupFuture::lookup(
         vec![Name::from_str("www.example.com.").unwrap()],
@@ -59,9 +56,8 @@ async fn test_lookup_hosts() {
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let dns_conn = DnsMultiplexer::new(stream, sender);
-    let (client, bg) = DnsExchange::<TokioRuntimeProvider>::from_stream(dns_conn);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let client = DnsMultiplexer::client(stream, sender, &provider);
 
     let mut hosts = Hosts::default();
     let record = Record::from_rdata(
@@ -116,9 +112,8 @@ async fn test_lookup_ipv4_like() {
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let dns_conn = DnsMultiplexer::new(stream, sender);
-    let (client, bg) = DnsExchange::<TokioRuntimeProvider>::from_stream(dns_conn);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let client = DnsMultiplexer::client(stream, sender, &provider);
 
     let lookup = LookupIpFuture::lookup(
         vec![Name::from_str("1.2.3.4.example.com.").unwrap()],
@@ -144,9 +139,8 @@ async fn test_lookup_ipv4_like_fall_through() {
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let dns_conn = DnsMultiplexer::new(stream, sender);
-    let (client, bg) = DnsExchange::<TokioRuntimeProvider>::from_stream(dns_conn);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let client = DnsMultiplexer::client(stream, sender, &provider);
 
     let lookup = LookupIpFuture::lookup(
         vec![Name::from_str("198.51.100.35.example.com.").unwrap()],
@@ -173,8 +167,7 @@ async fn test_mock_lookup() {
         Ipv4Addr::new(93, 184, 215, 14),
     );
     let message = message(resp_query, vec![v4_record], vec![], vec![]);
-    let client: MockClientHandle<_> =
-        MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
+    let client = MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
 
     let lookup = LookupFuture::lookup(
         vec![Name::from_str("www.example.com.").unwrap()],
@@ -200,8 +193,7 @@ async fn test_cname_lookup() {
         Ipv4Addr::new(93, 184, 215, 14),
     );
     let message = message(resp_query, vec![cname_record, v4_record], vec![], vec![]);
-    let client: MockClientHandle<_> =
-        MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
+    let client = MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
 
     let lookup = LookupFuture::lookup(
         vec![Name::from_str("www.example.com.").unwrap()],
@@ -232,8 +224,7 @@ async fn test_cname_lookup_preserve() {
         vec![],
         vec![],
     );
-    let client: MockClientHandle<_> =
-        MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
+    let client = MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
 
     let lookup = LookupFuture::lookup(
         vec![Name::from_str("www.example.com.").unwrap()],
@@ -276,7 +267,7 @@ async fn test_chained_cname_lookup() {
     );
 
     // the mock pops messages...
-    let client: MockClientHandle<_> = MockClientHandle::mock(vec![
+    let client = MockClientHandle::mock(vec![
         Ok(DnsResponse::from_message(message2).unwrap()),
         Ok(DnsResponse::from_message(message1).unwrap()),
     ]);
@@ -319,7 +310,7 @@ async fn test_chained_cname_lookup_preserve() {
     );
 
     // the mock pops messages...
-    let client: MockClientHandle<_> = MockClientHandle::mock(vec![
+    let client = MockClientHandle::mock(vec![
         Ok(DnsResponse::from_message(message2).unwrap()),
         Ok(DnsResponse::from_message(message1).unwrap()),
     ]);
@@ -413,7 +404,7 @@ async fn test_max_chained_lookup_depth() {
     );
 
     // The mock pops messages in reverse order.
-    let client: MockClientHandle<_> = MockClientHandle::mock(vec![
+    let client = MockClientHandle::mock(vec![
         Ok(DnsResponse::from_message(message10).unwrap()),
         Ok(DnsResponse::from_message(message9).unwrap()),
         Ok(DnsResponse::from_message(message8).unwrap()),
@@ -463,8 +454,7 @@ async fn test_forward_soa() {
     );
     let message = message(resp_query.clone(), vec![], vec![soa_record], vec![]);
 
-    let client: MockClientHandle<_> =
-        MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
+    let client = MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
 
     let client = CachingClient::new(0, client, false);
     let lookup = LookupFuture::lookup(
@@ -502,8 +492,7 @@ async fn test_forward_ns() {
     let ns1 = ns_record(Name::default(), Name::from_str("ns1.example.com").unwrap());
     let message = message(resp_query.clone(), vec![], vec![ns1], vec![]);
 
-    let client: MockClientHandle<_> =
-        MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
+    let client = MockClientHandle::mock(vec![Ok(DnsResponse::from_message(message).unwrap())]);
 
     let client = CachingClient::new(0, client, false);
     let lookup = LookupFuture::lookup(
