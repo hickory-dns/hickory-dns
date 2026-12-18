@@ -99,7 +99,11 @@ impl DnsRequest {
                 .set_dnssec_ok(options.edns_set_dnssec_ok);
         }
 
-        Self::new(message, options).with_original_query(original_query)
+        Self {
+            message,
+            options,
+            original_query,
+        }
     }
 
     /// Returns a new DnsRequest object
@@ -109,12 +113,6 @@ impl DnsRequest {
             options,
             original_query: None,
         }
-    }
-
-    /// Add the original query
-    pub fn with_original_query(mut self, original_query: Option<Query>) -> Self {
-        self.original_query = original_query;
-        self
     }
 
     /// Get the set of request options associated with this request
