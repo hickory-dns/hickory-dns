@@ -1245,7 +1245,6 @@ mod tests {
     use crate::config::{CLOUDFLARE, GOOGLE, ResolverConfig, ResolverOpts};
     use crate::lookup_ip::tests::{empty, error, mock, v4_message};
     use crate::net::DnsError;
-    use crate::net::xfer::DnsExchange;
     #[cfg(feature = "__dnssec")]
     use crate::proto::dnssec::{SigningKey, crypto::Ed25519SigningKey};
 
@@ -1266,10 +1265,6 @@ mod tests {
 
         assert!(is_send_t::<Resolver<TokioRuntimeProvider>>());
         assert!(is_sync_t::<Resolver<TokioRuntimeProvider>>());
-
-        assert!(is_send_t::<DnsRequest>());
-        assert!(is_send_t::<LookupIpFuture<DnsExchange<TokioRuntimeProvider>>>());
-        assert!(is_send_t::<LookupFuture<DnsExchange<TokioRuntimeProvider>>>());
     }
 
     #[tokio::test]

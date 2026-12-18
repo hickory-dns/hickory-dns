@@ -53,8 +53,9 @@ use crate::{
 /// This trait is designed for customization.
 ///
 /// Connections that need to be driven (implementing
-/// [`DnsExchangeStream`](crate::xfer::DnsExchangeStream)) can be wrapped in a
-/// [`DnsExchange`](crate::xfer::DnsExchange) with its background task spawned.
+/// [`DnsClientStream`](crate::xfer::DnsClientStream)) can be wrapped with
+/// [`DnsMultiplexer::client()`](crate::xfer::DnsMultiplexer::client), which spawns the
+/// background task.
 pub trait ConnectionProvider: 'static + Clone + Send + Sync + Unpin {
     /// Ths future is responsible for spawning any background tasks as necessary.
     type FutureConn: Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>> + Send + 'static;

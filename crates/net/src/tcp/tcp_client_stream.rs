@@ -23,7 +23,7 @@ use crate::runtime::TokioTime;
 #[cfg(feature = "tokio")]
 use crate::runtime::iocompat::AsyncIoTokioAsStd;
 use crate::runtime::{DnsTcpStream, RuntimeProvider, Spawn};
-use crate::xfer::{CONNECT_TIMEOUT, DnsClientStream, DnsExchange};
+use crate::xfer::{CONNECT_TIMEOUT, DnsClientStream, DnsExchange, DnsRequestSender};
 use crate::{BufDnsStreamHandle, DnsMultiplexer};
 
 /// Builder for creating a TCP client stream with configurable options
@@ -39,7 +39,7 @@ pub struct TcpClientStreamBuilder<'a, P> {
 }
 
 impl<'a, P: RuntimeProvider> TcpClientStreamBuilder<'a, P> {
-    /// Create a new [`DnsExchange`] wrapped around a multiplexed [`TcpClientStream`]
+    /// Create a new builder for a multiplexed [`TcpClientStream`] to `remote_addr`
     pub fn new(remote_addr: SocketAddr, provider: &'a P) -> Self {
         Self {
             remote_addr,
@@ -90,11 +90,11 @@ impl<'a, P: RuntimeProvider> TcpClientStreamBuilder<'a, P> {
         self
     }
 
-    /// Establishes the TCP connection and returns a [`DnsExchange`] wrapped around the stream.
+    /// Establishes the TCP connection and returns a [`DnsRequestSender`] wrapped around the stream.
     ///
     /// The background task driving the connection is spawned on the provider's handle, so the
-    /// provider must be kept alive for as long as the returned `DnsExchange` is used.
-    pub async fn connect(self) -> Result<DnsExchange<P>, NetError> {
+    /// provider must be kept alive for as long as the returned sender is used.
+    pub async fn connect(self) -> Result<impl DnsRequestSender, NetError> {
         let Self {
             remote_addr,
             bind_addr,
@@ -126,7 +126,7 @@ impl<'a, P: RuntimeProvider> TcpClientStreamBuilder<'a, P> {
         if let Some(signer) = signer {
             multiplexer = multiplexer.with_signer(signer);
         }
-        let (exchange, bg) = DnsExchange::from_stream(multiplexer);
+        let (exchange, bg) = DnsExchange::<P>::from_stream(multiplexer);
         handle.spawn_bg(bg);
         Ok(exchange)
     }

@@ -29,7 +29,7 @@ use crate::proto::op::{DnsResponse, SerialMessage};
 use crate::runtime::Time;
 
 mod dns_exchange;
-pub use dns_exchange::DnsExchange;
+pub(crate) use dns_exchange::DnsExchange;
 
 pub mod dns_handle;
 pub use dns_handle::{DnsHandle, DnsStreamHandle};
