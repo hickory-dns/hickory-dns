@@ -23,15 +23,14 @@ use parking_lot::Mutex;
 use tracing::{debug, error, trace, warn};
 
 use crate::{
+    DnsRequest, DnsRequestOptions,
     error::{DnsError, NetError, NoRecords},
     proto::{
         dnssec::{
             Proof, TrustAnchors, Verifier,
             rdata::{DNSKEY, DNSSECRData, DS, RRSIG},
         },
-        op::{
-            DnsRequest, DnsRequestOptions, DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
-        },
+        op::{DnsResponse, Edns, Message, OpCode, Query, ResponseCode},
         rr::{LowerName, Name, RData, Record, RecordRef, RecordType, RrKey},
     },
     runtime::{RuntimeProvider, Time},

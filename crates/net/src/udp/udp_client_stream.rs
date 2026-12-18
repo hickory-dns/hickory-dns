@@ -14,8 +14,9 @@ use std::sync::Arc;
 use futures_util::{FutureExt, StreamExt, pin_mut, stream::FuturesUnordered};
 use tracing::{debug, trace, warn};
 
+use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DEFAULT_RETRY_FLOOR, DnsRequest, DnsResponse, SerialMessage};
+use crate::proto::op::{DEFAULT_RETRY_FLOOR, DnsResponse, SerialMessage};
 #[cfg(feature = "__dnssec")]
 use crate::proto::rr::TSigner;
 use crate::runtime::{DnsUdpSocket, RuntimeProvider, Time};
@@ -137,7 +138,7 @@ impl<P: RuntimeProvider> UdpRequest<P> {
 
 impl<P: RuntimeProvider> Request for UdpRequest<P> {
     async fn send(&self) -> Result<DnsResponse, NetError> {
-        let original_query = self.request.original_query();
+        let original_query = &self.request.original_query;
         #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
         let mut request = self.request.clone();
 
@@ -485,8 +486,9 @@ mod tests {
 
     use super::*;
     use crate::{
+        DnsRequestOptions,
         proto::{
-            op::{DnsRequestOptions, Message, Query, ResponseCode},
+            op::{Message, Query, ResponseCode},
             rr::{Name, RData, Record, RecordType, rdata::NULL},
         },
         runtime::{TokioRuntimeProvider, TokioTime},

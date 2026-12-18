@@ -13,6 +13,7 @@ use tokio::net::UdpSocket;
 use hickory_integration::TestClientStream;
 use hickory_integration::example_zone::create_example;
 use hickory_integration::{GOOGLE_V4, TEST3_V4};
+use hickory_net::DnsRequest;
 use hickory_net::NetError;
 #[cfg(feature = "__dnssec")]
 use hickory_net::client::DnssecClient;
@@ -25,7 +26,7 @@ use hickory_net::xfer::{DnsHandle, DnsMultiplexer};
 use hickory_proto::dnssec::TrustAnchors;
 #[cfg(feature = "__dnssec")]
 use hickory_proto::op::ResponseCode;
-use hickory_proto::op::{DnsRequest, Edns, Message, Query};
+use hickory_proto::op::{Edns, Message, Query};
 use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption, NSIDPayload};
 use hickory_proto::rr::{DNSClass, Name, RData, RecordType, rdata::A};
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]

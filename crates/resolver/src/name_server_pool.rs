@@ -41,13 +41,14 @@ use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts, ServerOrderingStrategy},
     name_server::{ConnectionPolicy, NameServer},
     net::{
-        ConnectionProvider, DnsError, NetError, NetworkContext, NoRecords,
+        ConnectionProvider, DnsError, DnsRequest, DnsRequestOptions, NetError, NetworkContext,
+        NoRecords,
         runtime::{RuntimeProvider, Time},
         xfer::{DnsHandle, Protocol},
     },
     proto::{
         access_control::AccessControlSet,
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, OpCode, Query, ResponseCode},
+        op::{DnsResponse, OpCode, Query, ResponseCode},
         rr::{
             Name, RData, Record, RecordType,
             rdata::{
@@ -1150,8 +1151,8 @@ mod tests {
     use crate::config::{NameServerConfig, ResolverConfig, ServerOrderingStrategy};
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
     use crate::net::xfer::{DnsHandle, DnsRequestSender, RetryDnsHandle};
-    use crate::net::{ConnectionConfig, ConnectionProvider, NetworkConfig};
-    use crate::proto::op::{DnsRequestOptions, Message, Query};
+    use crate::net::{ConnectionConfig, ConnectionProvider, DnsRequestOptions, NetworkConfig};
+    use crate::proto::op::{Message, Query};
     use crate::proto::rr::{DNSClass, Name, RecordType};
 
     /// Servers sharing a TLS server name are pushed apart so the parallel

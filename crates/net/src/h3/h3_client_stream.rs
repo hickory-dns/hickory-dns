@@ -23,10 +23,10 @@ use tokio::time::timeout;
 use tracing::{debug, warn};
 
 use super::{ALPN_H3, BodyStream};
+use crate::DnsRequest;
 use crate::error::NetError;
 use crate::http::{HttpSender, RequestContext, SetHeaders, Version, fetch_body};
 use crate::proto::ProtoError;
-use crate::proto::op::DnsRequest;
 use crate::quic::QuicSocket;
 use crate::quic::connect_quic;
 use crate::tls::client_config;
@@ -297,7 +297,8 @@ mod tests {
     use tokio::task::JoinSet;
 
     use super::*;
-    use crate::proto::op::{DnsRequestOptions, Edns, Message, Query};
+    use crate::DnsRequestOptions;
+    use crate::proto::op::{Edns, Message, Query};
     use crate::proto::rr::{Name, RData, RecordType};
 
     #[tokio::test]

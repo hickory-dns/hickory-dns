@@ -14,6 +14,7 @@ use time::OffsetDateTime;
 
 use super::DnssecDnsHandle;
 use crate::{
+    DnsRequest, DnsRequestOptions,
     error::{DnsError, NetError},
     proto::{
         dnssec::{
@@ -21,7 +22,7 @@ use crate::{
             crypto::Ed25519SigningKey,
             rdata::{DNSKEY, DNSSECRData, DS, NSEC, RRSIG},
         },
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, Message, Query, ResponseCode},
+        op::{DnsResponse, Message, Query, ResponseCode},
         rr::{
             DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType,
             rdata::{A, CNAME, NS, SOA},

@@ -9,10 +9,11 @@ use core::future::Future;
 use std::sync::Arc;
 
 use super::Client;
+use crate::DnsRequest;
 use crate::dnssec::DnssecDnsHandle;
 use crate::error::NetError;
 use crate::proto::dnssec::TrustAnchors;
-use crate::proto::op::{DnsRequest, DnsResponse};
+use crate::proto::op::DnsResponse;
 use crate::runtime::{TokioRuntimeProvider, TokioTime};
 use crate::xfer::{DnsExchangeBackground, DnsExchangeStream, DnsHandle};
 

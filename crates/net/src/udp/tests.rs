@@ -9,11 +9,7 @@ use std::{println, process, thread};
 use futures_util::stream::StreamExt;
 use tracing::debug;
 
-use crate::NetError;
-use crate::proto::op::{
-    DEFAULT_MAX_PAYLOAD_LEN, DnsRequest, DnsRequestOptions, DnsResponse, Message, Query,
-    SerialMessage,
-};
+use crate::proto::op::{DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Message, Query, SerialMessage};
 use crate::proto::rr::rdata::NULL;
 use crate::proto::rr::{Name, RData, Record, RecordType};
 use crate::runtime::{DnsUdpSocket, RuntimeProvider};
@@ -21,6 +17,7 @@ use crate::udp::udp_stream::NextRandomUdpSocket;
 use crate::udp::{UdpClientStream, UdpStream};
 use crate::xfer::DnsRequestSender;
 use crate::xfer::dns_handle::DnsStreamHandle;
+use crate::{DnsRequest, DnsRequestOptions, NetError};
 
 /// Test next random udpsocket.
 pub(super) async fn next_random_socket_test(provider: impl RuntimeProvider) {
