@@ -41,7 +41,7 @@ use crate::http::DEFAULT_QUERY_PATH;
 #[cfg(feature = "__quic")]
 use crate::quic::QuicClientStream;
 #[cfg(feature = "__tls")]
-use crate::tls::{client_config, default_provider, tls_exchange};
+use crate::tls::{TlsClientStreamBuilder, client_config, default_provider};
 use crate::{
     NetError,
     runtime::RuntimeProvider,
@@ -143,19 +143,43 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     )));
                 };
 
-                let exchange = tls_exchange(
-                    remote_addr,
-                    config.bind_addr,
+                let (
+                    server_name,
+                    tls_config,
+                    bind_addr,
+                    connect_timeout,
+                    timeout,
+                    max_active_requests,
+                    provider,
+                ) = (
                     server_name.to_owned(),
                     cx.tls_config(*disable_sni),
-                    cx.config.timeout,
+                    config.bind_addr,
                     cx.config.connect_timeout,
-                    Some(cx.config.max_active_requests),
+                    cx.config.timeout,
+                    cx.config.max_active_requests,
                     self.clone(),
                 );
 
                 Ok(Box::pin(async move {
-                    Ok(Arc::new(exchange.await?) as Arc<dyn DnsRequestSender>)
+                    let mut builder = TlsClientStreamBuilder::new(
+                        remote_addr,
+                        server_name,
+                        tls_config,
+                        &provider,
+                    );
+
+                    if let Some(bind_addr) = bind_addr {
+                        builder = builder.with_bind_addr(bind_addr);
+                    }
+
+                    let exchange = builder
+                        .with_connect_timeout(connect_timeout)
+                        .with_timeout(timeout)
+                        .with_max_active_requests(max_active_requests)
+                        .connect()
+                        .await?;
+                    Ok(Arc::new(exchange) as Arc<dyn DnsRequestSender>)
                 }))
             }
             #[cfg(feature = "__https")]
