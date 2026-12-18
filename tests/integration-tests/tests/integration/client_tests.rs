@@ -52,9 +52,8 @@ impl TestClientConnection {
     }
 
     async fn to_multiplexer(&self, signer: TSigner) -> DnsMultiplexer<TestClientStream> {
-        let (future, handle) = TestClientStream::new(self.catalog.clone());
-        let client_stream = future.await.expect("failed to connect");
-        DnsMultiplexer::new(client_stream, handle).with_signer(signer)
+        let (stream, handle) = TestClientStream::new(self.catalog.clone());
+        DnsMultiplexer::new(stream, handle).with_signer(signer)
     }
 }
 
