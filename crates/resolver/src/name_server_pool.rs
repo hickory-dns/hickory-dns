@@ -41,13 +41,14 @@ use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts, ServerOrderingStrategy},
     name_server::{ConnectionPolicy, NameServer},
     net::{
-        ConnectionProvider, DnsError, NetError, NetworkContext, NoRecords,
+        ConnectionProvider, DnsError, DnsRequest, DnsRequestOptions, NetError, NetworkContext,
+        NoRecords,
         runtime::{RuntimeProvider, Time},
         xfer::{DnsHandle, Protocol},
     },
     proto::{
         access_control::AccessControlSet,
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, OpCode, Query, ResponseCode},
+        op::{DnsResponse, OpCode, Query, ResponseCode},
         rr::{
             Name, RData, Record, RecordType,
             rdata::{
@@ -141,11 +142,15 @@ impl<P: ConnectionProvider> DnsHandle for NameServerPool<P> {
     fn lookup(
         &self,
         query: Query,
-        mut options: DnsRequestOptions,
+        options: DnsRequestOptions,
     ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
         debug!("querying: {} {:?}", query.name, query.query_type);
-        options.case_randomization = self.state.cx.options.case_randomization;
-        self.send(DnsRequest::from_query(query, options))
+        let mut request = DnsRequest::from_query(query, options);
+        if self.state.cx.network.config.case_randomization {
+            request.randomize_case();
+        }
+
+        self.send(request)
     }
 
     fn send(
@@ -377,7 +382,7 @@ impl<P: ConnectionProvider> PoolState<P> {
                     // Set the retry interval to 1.2 times the current decayed SRTT
                     let retry_interval =
                         Duration::from_micros((server.decayed_srtt() * 1.2) as u64);
-                    request.options_mut().retry_interval = retry_interval;
+                    request.options.retry_interval = retry_interval;
                     debug!(?retry_interval, ip = ?server.ip(), "setting retry_interval");
 
                     let future = server.clone().send(request, policy, &self.cx);
@@ -1150,8 +1155,8 @@ mod tests {
     use crate::config::{NameServerConfig, ResolverConfig, ServerOrderingStrategy};
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
     use crate::net::xfer::{DnsHandle, DnsRequestSender, RetryDnsHandle};
-    use crate::net::{ConnectionConfig, ConnectionProvider, NetworkConfig};
-    use crate::proto::op::{DnsRequestOptions, Message, Query};
+    use crate::net::{ConnectionConfig, ConnectionProvider, DnsRequestOptions, NetworkConfig};
+    use crate::proto::op::{Message, Query};
     use crate::proto::rr::{DNSClass, Name, RecordType};
 
     /// Servers sharing a TLS server name are pushed apart so the parallel
@@ -1515,11 +1520,7 @@ mod tests {
         subscribe();
 
         let conn_provider = TokioRuntimeProvider::default();
-        let opts = ResolverOpts {
-            try_tcp_on_error: true,
-            ..ResolverOpts::default()
-        };
-
+        let opts = ResolverOpts::default();
         let tcp = NameServerConfig::tcp(IpAddr::from([8, 8, 8, 8]));
         let name_server = Arc::new(NameServer::new([], tcp, &opts, conn_provider));
         let name_servers = vec![name_server];

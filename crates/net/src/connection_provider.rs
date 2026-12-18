@@ -17,6 +17,7 @@ use std::time::Duration;
 
 #[cfg(feature = "__https")]
 use crate::h2::HttpsClientStream;
+use crate::tcp::TcpClientStreamBuilder;
 #[cfg(feature = "__tls")]
 use rustls::DigitallySignedStruct;
 #[cfg(feature = "__tls")]
@@ -40,11 +41,10 @@ use crate::http::DEFAULT_QUERY_PATH;
 #[cfg(feature = "__quic")]
 use crate::quic::QuicClientStream;
 #[cfg(feature = "__tls")]
-use crate::tls::{client_config, default_provider, tls_exchange};
+use crate::tls::{TlsClientStreamBuilder, client_config, default_provider};
 use crate::{
     NetError,
     runtime::RuntimeProvider,
-    tcp::TcpClientStream,
     udp::UdpClientStream,
     xfer::{CONNECT_TIMEOUT, DnsRequestSender, Protocol},
 };
@@ -53,8 +53,9 @@ use crate::{
 /// This trait is designed for customization.
 ///
 /// Connections that need to be driven (implementing
-/// [`DnsExchangeStream`](crate::xfer::DnsExchangeStream)) can be wrapped in a
-/// [`DnsExchange`](crate::xfer::DnsExchange) with its background task spawned.
+/// [`DnsClientStream`](crate::xfer::DnsClientStream)) can be wrapped with
+/// [`DnsMultiplexer::client()`](crate::xfer::DnsMultiplexer::client), which spawns the
+/// background task.
 pub trait ConnectionProvider: 'static + Clone + Send + Sync + Unpin {
     /// Ths future is responsible for spawning any background tasks as necessary.
     type FutureConn: Future<Output = Result<Arc<dyn DnsRequestSender>, NetError>> + Send + 'static;
@@ -106,17 +107,27 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 }))
             }
             (ProtocolConfig::Tcp, _) => {
-                let exchange = TcpClientStream::exchange(
-                    remote_addr,
+                let (bind_addr, connect_timeout, timeout, max_active_requests, provider) = (
                     config.bind_addr,
                     cx.config.connect_timeout,
                     cx.config.timeout,
-                    Some(cx.config.max_active_requests),
+                    cx.config.max_active_requests,
                     self.clone(),
                 );
 
                 Ok(Box::pin(async move {
-                    Ok(Arc::new(exchange.await?) as Arc<dyn DnsRequestSender>)
+                    let mut builder = TcpClientStreamBuilder::new(remote_addr, &provider);
+                    if let Some(addr) = bind_addr {
+                        builder = builder.with_bind_addr(addr);
+                    }
+
+                    let exchange = builder
+                        .with_connect_timeout(connect_timeout)
+                        .with_request_timeout(timeout)
+                        .with_max_active_requests(max_active_requests)
+                        .connect()
+                        .await?;
+                    Ok(Arc::new(exchange) as Arc<dyn DnsRequestSender>)
                 }))
             }
             #[cfg(feature = "__tls")]
@@ -133,19 +144,43 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                     )));
                 };
 
-                let exchange = tls_exchange(
-                    remote_addr,
-                    config.bind_addr,
+                let (
+                    server_name,
+                    tls_config,
+                    bind_addr,
+                    connect_timeout,
+                    timeout,
+                    max_active_requests,
+                    provider,
+                ) = (
                     server_name.to_owned(),
                     cx.tls_config(*disable_sni),
-                    cx.config.timeout,
+                    config.bind_addr,
                     cx.config.connect_timeout,
-                    Some(cx.config.max_active_requests),
+                    cx.config.timeout,
+                    cx.config.max_active_requests,
                     self.clone(),
                 );
 
                 Ok(Box::pin(async move {
-                    Ok(Arc::new(exchange.await?) as Arc<dyn DnsRequestSender>)
+                    let mut builder = TlsClientStreamBuilder::new(
+                        remote_addr,
+                        server_name,
+                        tls_config,
+                        &provider,
+                    );
+
+                    if let Some(bind_addr) = bind_addr {
+                        builder = builder.with_bind_addr(bind_addr);
+                    }
+
+                    let exchange = builder
+                        .with_connect_timeout(connect_timeout)
+                        .with_timeout(timeout)
+                        .with_max_active_requests(max_active_requests)
+                        .connect()
+                        .await?;
+                    Ok(Arc::new(exchange) as Arc<dyn DnsRequestSender>)
                 }))
             }
             #[cfg(feature = "__https")]
@@ -557,6 +592,14 @@ pub struct NetworkConfig {
     /// prevent those prompts from being displayed. If os_port_selection is true, avoid_local_udp_ports
     /// will be ignored.
     pub os_port_selection: bool,
+    /// Enable case randomization.
+    ///
+    /// Randomize the case of letters in query names, and require that responses preserve the case
+    /// of the query name, in order to mitigate spoofing attacks. This is only applied over UDP.
+    ///
+    /// This implements the mechanism described in
+    /// [draft-vixie-dnsext-dns0x20-00](https://datatracker.ietf.org/doc/html/draft-vixie-dnsext-dns0x20-00).
+    pub case_randomization: bool,
     /// Per-connection timeout for TCP/TLS/QUIC connect attempts.
     ///
     /// This controls how long a single connection attempt (TCP SYN + TLS/QUIC handshake) is
@@ -576,6 +619,7 @@ impl Default for NetworkConfig {
             max_active_requests: default_max_active_requests(),
             avoid_local_udp_ports: Arc::new(HashSet::new()),
             os_port_selection: false,
+            case_randomization: false,
             connect_timeout: default_connect_timeout(),
         }
     }

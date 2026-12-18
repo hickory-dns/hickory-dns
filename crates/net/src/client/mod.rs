@@ -33,19 +33,20 @@ use futures_util::{
 use tracing::debug;
 
 use crate::{
+    DnsRequest, DnsRequestOptions,
     error::NetError,
     proto::{
         ProtoError,
         op::{
-            DEFAULT_MAX_PAYLOAD_LEN, DnsRequest, DnsRequestOptions, DnsResponse, Edns, Message,
-            OpCode, Query, ResponseCode, update_message,
+            DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
+            update_message,
         },
         rr::{DNSClass, Name, RData, Record, RecordSet, RecordType, SerialNumber, rdata::SOA},
     },
     runtime::RuntimeProvider,
     xfer::{
-        BufDnsStreamHandle, DnsClientStream, DnsExchange, DnsExchangeBackground, DnsExchangeStream,
-        DnsHandle, DnsMultiplexer, DnsRequestSender, DnsResponseStream,
+        BufDnsStreamHandle, DnsClientStream, DnsExchange, DnsExchangeStream, DnsHandle,
+        DnsMultiplexer, DnsRequestSender, DnsResponseStream,
     },
 };
 
@@ -82,7 +83,7 @@ impl<P: RuntimeProvider> Client<P> {
     pub fn new<S: DnsClientStream>(
         stream: S,
         stream_handle: BufDnsStreamHandle,
-    ) -> (Self, DnsExchangeBackground<DnsMultiplexer<S>, P::Timer>) {
+    ) -> (Self, impl Future<Output = ()>) {
         Self::with_timeout(stream, stream_handle, Duration::from_secs(5))
     }
 
@@ -99,16 +100,14 @@ impl<P: RuntimeProvider> Client<P> {
         stream: S,
         stream_handle: BufDnsStreamHandle,
         timeout_duration: Duration,
-    ) -> (Self, DnsExchangeBackground<DnsMultiplexer<S>, P::Timer>) {
+    ) -> (Self, impl Future<Output = ()>) {
         Self::from_stream(DnsMultiplexer::new(stream, stream_handle).with_timeout(timeout_duration))
     }
 
     /// Creates a Client from an existing [`DnsExchangeStream`]
     ///
     /// The returned background task must be spawned to drive the stream.
-    pub fn from_stream<S: DnsExchangeStream>(
-        stream: S,
-    ) -> (Self, DnsExchangeBackground<S, P::Timer>) {
+    pub fn from_stream<S: DnsExchangeStream>(stream: S) -> (Self, impl Future<Output = ()>) {
         let (exchange, bg) = DnsExchange::<P>::from_stream(stream);
         (Self::from_sender(Arc::new(exchange)), bg)
     }
@@ -193,8 +192,10 @@ pub trait ClientHandle: 'static + Clone + DnsHandle + Send {
     ) -> impl Future<Output = Result<DnsResponse, NetError>> + Send {
         let mut query = Query::new(name, query_type);
         query.set_query_class(query_class);
-        let mut options = DnsRequestOptions::default();
-        options.use_edns = self.is_using_edns();
+        let options = DnsRequestOptions {
+            use_edns: self.is_using_edns(),
+            ..DnsRequestOptions::default()
+        };
         self.lookup(query, options)
     }
 

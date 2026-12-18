@@ -394,8 +394,6 @@ pub struct ResolverOpts {
     /// Preserve all intermediate records in the lookup response, such as CNAME records
     #[cfg_attr(feature = "serde", serde(default = "default_preserve_intermediates"))]
     pub preserve_intermediates: bool,
-    /// Try queries over TCP if they fail over UDP.
-    pub try_tcp_on_error: bool,
     /// The server ordering strategy that the resolver should use.
     pub server_ordering_strategy: ServerOrderingStrategy,
     /// Request upstream recursive resolvers to not perform any recursion.
@@ -403,14 +401,6 @@ pub struct ResolverOpts {
     /// This is true by default, disabling this is useful for requesting single records, but may prevent successful resolution.
     #[cfg_attr(feature = "serde", serde(default = "default_recursion_desired"))]
     pub recursion_desired: bool,
-    /// Enable case randomization.
-    ///
-    /// Randomize the case of letters in query names, and require that responses preserve the case
-    /// of the query name, in order to mitigate spoofing attacks. This is only applied over UDP.
-    ///
-    /// This implements the mechanism described in
-    /// [draft-vixie-dnsext-dns0x20-00](https://datatracker.ietf.org/doc/html/draft-vixie-dnsext-dns0x20-00).
-    pub case_randomization: bool,
     /// Path to a DNSSEC trust anchor file.
     ///
     /// If this is provided, `validate` will automatically be set to `true`, enabling DNSSEC validation.
@@ -422,7 +412,7 @@ pub struct ResolverOpts {
     pub deny_answers: Vec<IpNet>,
     /// Configure the EDNS UDP payload size used in queries.
     ///
-    /// See [DnsRequestOptions::edns_payload_len][crate::proto::op::DnsRequestOptions::edns_payload_len].
+    /// See [DnsRequestOptions::edns_payload_len][crate::net::DnsRequestOptions::edns_payload_len].
     #[cfg_attr(feature = "serde", serde(default = "default_edns_payload_len"))]
     pub edns_payload_len: u16,
     /// Report the IP of the name server for query result metrics.
@@ -470,10 +460,8 @@ impl Default for ResolverOpts {
             // Defaults to `true` to match the behavior of dig and nslookup.
             preserve_intermediates: default_preserve_intermediates(),
 
-            try_tcp_on_error: false,
             server_ordering_strategy: ServerOrderingStrategy::default(),
             recursion_desired: default_recursion_desired(),
-            case_randomization: false,
             trust_anchor: None,
             allow_answers: vec![],
             deny_answers: vec![],
@@ -960,10 +948,8 @@ mod tests {
         assert_eq!(code.negative_max_ttl, json.negative_max_ttl);
         assert_eq!(code.num_concurrent_reqs, json.num_concurrent_reqs);
         assert_eq!(code.preserve_intermediates, json.preserve_intermediates);
-        assert_eq!(code.try_tcp_on_error, json.try_tcp_on_error);
         assert_eq!(code.recursion_desired, json.recursion_desired);
         assert_eq!(code.server_ordering_strategy, json.server_ordering_strategy);
-        assert_eq!(code.case_randomization, json.case_randomization);
         assert_eq!(code.trust_anchor, json.trust_anchor);
         #[cfg(feature = "metrics")]
         assert_eq!(

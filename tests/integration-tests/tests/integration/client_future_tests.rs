@@ -1,3 +1,5 @@
+#[cfg(all(feature = "__dnssec", feature = "sqlite"))]
+use std::future::Future;
 use std::{
     net::{IpAddr, Ipv4Addr},
     str::FromStr,
@@ -12,22 +14,19 @@ use hickory_integration::{
     GOOGLE_V4, GOOGLE_V6, NeverReturnsClientStream, TEST3_V4, TestClientStream,
     example_zone::create_example,
 };
+#[cfg(all(feature = "__dnssec", feature = "sqlite"))]
+use hickory_net::xfer::DnsMultiplexer;
 use hickory_net::{
-    DnsHandle, NetError,
+    DnsHandle, DnsRequest, NetError,
     client::{Client, ClientHandle},
     runtime::TokioRuntimeProvider,
-    tcp::TcpClientStream,
+    tcp::TcpClientStreamBuilder,
     udp::UdpClientStream,
-};
-#[cfg(all(feature = "__dnssec", feature = "sqlite"))]
-use hickory_net::{
-    runtime::TokioTime,
-    xfer::{DnsExchangeBackground, DnsMultiplexer},
 };
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::rr::{RData, Record, TSigner, rdata::A, rdata::tsig::TsigAlgorithm};
 use hickory_proto::{
-    op::{DnsRequest, Edns, Message, Query, ResponseCode},
+    op::{Edns, Message, Query, ResponseCode},
     rr::{
         DNSClass, Name, RecordSet, RecordType,
         rdata::opt::{EdnsCode, EdnsOption},
@@ -45,8 +44,7 @@ async fn test_query_nonet() {
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (mut client, bg) = Client::new(stream, sender);
     tokio::spawn(bg);
 
@@ -82,9 +80,13 @@ async fn test_query_udp_ipv6() {
 #[tokio::test]
 async fn test_query_tcp_ipv4() {
     subscribe();
-    let (future, sender) = TcpClientStream::new(GOOGLE_V4, None, None, TokioRuntimeProvider::new());
-    let (mut client, bg) = Client::new(future.await.expect("client failed to connect"), sender);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let mut client = Client::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(GOOGLE_V4, &provider)
+            .connect()
+            .await
+            .expect("client failed to connect"),
+    ));
 
     // TODO: timeouts on these requests so that the test doesn't hang
     test_query(&mut client).await;
@@ -95,9 +97,13 @@ async fn test_query_tcp_ipv4() {
 #[ignore]
 async fn test_query_tcp_ipv6() {
     subscribe();
-    let (future, sender) = TcpClientStream::new(GOOGLE_V6, None, None, TokioRuntimeProvider::new());
-    let (mut client, bg) = Client::new(future.await.expect("client failed to connect"), sender);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let mut client = Client::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(GOOGLE_V6, &provider)
+            .connect()
+            .await
+            .expect("client failed to connect"),
+    ));
 
     // TODO: timeouts on these requests so that the test doesn't hang
     test_query(&mut client).await;
@@ -214,8 +220,7 @@ async fn test_notify() {
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (mut client, bg) = Client::<TokioRuntimeProvider>::new(stream, sender);
     tokio::spawn(bg);
 
@@ -241,7 +246,7 @@ async fn test_notify() {
 async fn create_tsig_ready_client() -> (
     (
         Client<TokioRuntimeProvider>,
-        DnsExchangeBackground<DnsMultiplexer<TestClientStream>, TokioTime>,
+        impl Future<Output = ()> + Send + 'static,
     ),
     Name,
 ) {
@@ -267,8 +272,7 @@ async fn create_tsig_ready_client() -> (
     let mut catalog = Catalog::new();
     catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
 
-    let (future, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
-    let stream = future.await.expect("failed to connect");
+    let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer));
     ((client, bg), origin.into())
 }
@@ -956,12 +960,11 @@ async fn test_timeout_query_udp() {
 async fn test_timeout_query_tcp() {
     subscribe();
 
-    let (future, _) = TcpClientStream::new(
-        TEST3_V4,
-        None,
-        Some(std::time::Duration::from_millis(1)),
-        TokioRuntimeProvider::new(),
-    );
+    let provider = TokioRuntimeProvider::default();
+    let result = TcpClientStreamBuilder::new(TEST3_V4, &provider)
+        .with_connect_timeout(std::time::Duration::from_millis(1))
+        .connect()
+        .await;
 
-    assert!(future.await.is_err());
+    assert!(result.is_err());
 }

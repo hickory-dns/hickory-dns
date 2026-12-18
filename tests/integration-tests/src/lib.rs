@@ -59,20 +59,15 @@ pub struct TestClientStream {
 }
 
 impl TestClientStream {
-    pub fn new(
-        catalog: Arc<Mutex<Catalog>>,
-    ) -> (
-        BoxFuture<'static, Result<Self, NetError>>,
-        BufDnsStreamHandle,
-    ) {
+    pub fn new(catalog: Arc<Mutex<Catalog>>) -> (Self, BufDnsStreamHandle) {
         let (message_sender, outbound_messages) = BufDnsStreamHandle::new(([0, 0, 0, 0], 0).into());
-
-        let stream = Box::pin(future::ok(Self {
-            catalog,
-            outbound_messages,
-        }));
-
-        (stream, message_sender)
+        (
+            Self {
+                catalog,
+                outbound_messages,
+            },
+            message_sender,
+        )
     }
 }
 

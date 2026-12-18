@@ -14,8 +14,9 @@ use std::sync::Arc;
 use futures_util::{FutureExt, StreamExt, pin_mut, stream::FuturesUnordered};
 use tracing::{debug, trace, warn};
 
+use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DEFAULT_RETRY_FLOOR, DnsRequest, DnsResponse, SerialMessage};
+use crate::proto::op::{DEFAULT_RETRY_FLOOR, DnsResponse, SerialMessage};
 #[cfg(feature = "__dnssec")]
 use crate::proto::rr::TSigner;
 use crate::runtime::{DnsUdpSocket, RuntimeProvider, Time};
@@ -70,7 +71,7 @@ impl<P> Display for UdpClientStream<P> {
 
 impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
     fn send(&self, request: DnsRequest) -> DnsResponseStream {
-        let retry_interval_time = request.options().retry_interval;
+        let retry_interval_time = request.options.retry_interval;
         let request = UdpRequest::new(request, self);
 
         let max_retries = self.max_retries;
@@ -108,7 +109,6 @@ struct UdpRequest<P> {
     now: u64,
     bind_addr: Option<SocketAddr>,
     os_port_selection: bool,
-    case_randomization: bool,
     recv_buf_size: usize,
 }
 
@@ -117,7 +117,6 @@ impl<P: RuntimeProvider> UdpRequest<P> {
         Self {
             avoid_local_ports: stream.avoid_local_ports.clone(),
             recv_buf_size: MAX_RECEIVE_BUFFER_SIZE.min(request.max_payload() as usize),
-            case_randomization: request.options().case_randomization,
             name_server: stream.name_server,
             // Only smuggle in the signer if we are going to use it.
             #[cfg(feature = "__dnssec")]
@@ -137,7 +136,7 @@ impl<P: RuntimeProvider> UdpRequest<P> {
 
 impl<P: RuntimeProvider> Request for UdpRequest<P> {
     async fn send(&self) -> Result<DnsResponse, NetError> {
-        let original_query = self.request.original_query();
+        let original_query = &self.request.original_query;
         #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
         let mut request = self.request.clone();
 
@@ -286,7 +285,7 @@ impl<P: RuntimeProvider> Request for UdpRequest<P> {
                 && response_queries
                     .iter()
                     .all(|elem| request_queries.contains(elem));
-            if self.case_randomization
+            if original_query.is_some()
                 && question_matches
                 && !response_queries.iter().all(|elem| {
                     request_queries
@@ -307,16 +306,14 @@ impl<P: RuntimeProvider> Request for UdpRequest<P> {
             }
 
             // overwrite the query with the original query if case randomization may have been used
-            if self.case_randomization {
-                if let Some(original_query) = original_query {
-                    let mut response_message = response.into_message();
-                    for response_query in response_message.queries.iter_mut() {
-                        if response_query == original_query {
-                            *response_query = original_query.clone();
-                        }
+            if let Some(original_query) = original_query {
+                let mut response_message = response.into_message();
+                for response_query in response_message.queries.iter_mut() {
+                    if response_query == original_query {
+                        *response_query = original_query.clone();
                     }
-                    response = DnsResponse::from_message(response_message)?;
                 }
+                response = DnsResponse::from_message(response_message)?;
             }
 
             debug!("received message id: {}", response.id);
@@ -485,8 +482,9 @@ mod tests {
 
     use super::*;
     use crate::{
+        DnsRequestOptions,
         proto::{
-            op::{DnsRequestOptions, Message, Query, ResponseCode},
+            op::{Message, Query, ResponseCode},
             rr::{Name, RData, Record, RecordType, rdata::NULL},
         },
         runtime::{TokioRuntimeProvider, TokioTime},

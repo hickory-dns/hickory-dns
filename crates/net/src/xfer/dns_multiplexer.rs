@@ -12,14 +12,18 @@ use core::{
     task::{Context, Poll},
     time::Duration,
 };
-use std::collections::{HashMap, hash_map::Entry};
 use std::io;
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    future::Future,
+    marker::PhantomData,
+};
 
 use futures_channel::mpsc;
 use futures_util::{
     FutureExt,
     future::BoxFuture,
-    stream::{Stream, StreamExt},
+    stream::{Peekable, Stream, StreamExt},
 };
 use rand::RngExt;
 use tracing::debug;
@@ -27,10 +31,17 @@ use tracing::debug;
 use super::{
     BufDnsStreamHandle, DnsClientStream, DnsExchangeStream, DnsResponseStream, ignore_send,
 };
-use crate::proto::op::{DnsRequest, DnsResponse, SerialMessage};
 #[cfg(feature = "__dnssec")]
 use crate::proto::rr::{TSigVerifier, TSigner};
-use crate::{DnsStreamHandle, error::NetError, runtime::Time};
+use crate::{
+    DnsHandle, DnsRequest, DnsStreamHandle,
+    error::NetError,
+    proto::op::{DnsResponse, SerialMessage},
+    runtime::{RuntimeProvider, Spawn, Time},
+    xfer::{
+        BufDnsRequestStreamHandle, DEFAULT_STREAM_BUFFER_SIZE, DnsRequestSender, OneshotDnsRequest,
+    },
+};
 
 struct ActiveRequest {
     // the completion is the channel for a response to the original request
@@ -97,6 +108,26 @@ pub struct DnsMultiplexer<S> {
 }
 
 impl<S: DnsClientStream> DnsMultiplexer<S> {
+    /// Creates a new DNS client using the provided stream and runtime provider.
+    ///
+    /// This function wraps the stream in a `DnsMultiplexer` and spawns the necessary background
+    /// driver using the provided runtime provider. The provider must be kept alive for as long
+    /// as the returned handle is used.
+    ///
+    /// # Returns
+    ///
+    /// An implementation of `DnsHandle` that can be used to send DNS queries and receive responses.
+    pub fn client<P: RuntimeProvider>(
+        stream: S,
+        sender: BufDnsStreamHandle,
+        provider: &P,
+    ) -> impl DnsHandle {
+        let multiplexer = Self::new(stream, sender);
+        let (client, driver) = DnsExchange::<P>::from_stream(multiplexer);
+        provider.create_handle().spawn_bg(driver);
+        client
+    }
+
     /// Spawns a new DnsMultiplexer Stream.
     ///
     /// This uses a default timeout of 5 seconds for all requests unless changed with
@@ -214,7 +245,7 @@ impl<S: DnsClientStream> DnsExchangeStream for DnsMultiplexer<S> {
             Err(e) => return e.into(),
         };
 
-        let (mut request, _) = request.into_parts();
+        let mut request = request.message;
         request.metadata.id = query_id;
 
         #[cfg(feature = "__dnssec")]
@@ -369,6 +400,154 @@ impl<S: DnsClientStream> Stream for DnsMultiplexer<S> {
     }
 }
 
+/// This is a generic Exchange implemented over multiplexed DNS connection providers.
+///
+/// The underlying [`DnsExchangeStream`] is expected to multiplex any I/O connections.
+/// DnsExchange assumes that the underlying stream is responsible for this.
+#[must_use = "futures do nothing unless polled"]
+pub(crate) struct DnsExchange<P> {
+    sender: BufDnsRequestStreamHandle<P>,
+}
+
+impl<P: RuntimeProvider> DnsExchange<P> {
+    /// Wraps a [`DnsExchangeStream`] in a buffered, cloneable [`DnsHandle`].
+    ///
+    /// Returns a `DnsExchange` handle and a background future that must be spawned
+    /// to drive I/O. The handle can be cloned and shared across tasks; requests are
+    /// buffered in an internal channel and forwarded to the underlying stream by the
+    /// background task.
+    pub(crate) fn from_stream<S: DnsExchangeStream>(stream: S) -> (Self, impl Future<Output = ()>) {
+        let (sender, outbound_messages) = mpsc::channel(DEFAULT_STREAM_BUFFER_SIZE);
+        (
+            Self {
+                sender: BufDnsRequestStreamHandle {
+                    sender,
+                    _phantom: PhantomData,
+                },
+            },
+            DnsExchangeBackground {
+                io_stream: stream,
+                outbound_messages: outbound_messages.peekable(),
+                marker: PhantomData::<P::Timer>,
+            },
+        )
+    }
+}
+
+impl<P: Clone> Clone for DnsExchange<P> {
+    fn clone(&self) -> Self {
+        Self {
+            sender: self.sender.clone(),
+        }
+    }
+}
+
+impl<P: RuntimeProvider> DnsHandle for DnsExchange<P> {
+    type Runtime = P;
+
+    async fn send(&self, request: DnsRequest) -> Result<DnsResponse, NetError> {
+        let mut stream = self.sender.send(request);
+        match stream.next().await {
+            Some(result) => result,
+            None => Err(NetError::Timeout),
+        }
+    }
+}
+
+impl<P: RuntimeProvider> DnsRequestSender for DnsExchange<P> {
+    fn send(&self, request: DnsRequest) -> DnsResponseStream {
+        self.sender.send(request)
+    }
+}
+
+/// This background future is responsible for driving all network operations for the DNS protocol.
+///
+/// It must be spawned before any DNS messages are sent.
+#[must_use = "futures do nothing unless polled"]
+struct DnsExchangeBackground<S, TE> {
+    io_stream: S,
+    outbound_messages: Peekable<mpsc::Receiver<OneshotDnsRequest>>,
+    marker: PhantomData<TE>,
+}
+
+impl<S, TE> DnsExchangeBackground<S, TE> {
+    fn pollable_split(&mut self) -> (&mut S, &mut Peekable<mpsc::Receiver<OneshotDnsRequest>>) {
+        (&mut self.io_stream, &mut self.outbound_messages)
+    }
+}
+
+impl<S: DnsExchangeStream, TE: Time> Future for DnsExchangeBackground<S, TE> {
+    type Output = ();
+
+    #[allow(clippy::unused_unit)]
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let (io_stream, outbound_messages) = self.pollable_split();
+        let mut io_stream = Pin::new(io_stream);
+        let mut outbound_messages = Pin::new(outbound_messages);
+
+        // this will not accept incoming data while there is data to send
+        //  makes this self throttling.
+        loop {
+            // poll the underlying stream, to drive it...
+            match io_stream.as_mut().poll_next(cx) {
+                // The stream is ready
+                Poll::Ready(Some(Ok(()))) => (),
+                Poll::Pending => {
+                    if io_stream.is_shutdown() {
+                        // the io_stream is in a shutdown state, we are only waiting for final results...
+                        return Poll::Pending;
+                    }
+
+                    // NotReady and not shutdown, see if there are more messages to send
+                    ()
+                } // underlying stream is complete.
+                Poll::Ready(None) => {
+                    debug!("io_stream is done, shutting down");
+                    return Poll::Ready(());
+                }
+                Poll::Ready(Some(Err(error))) => {
+                    debug!(
+                        %error,
+                        "io_stream hit an error, shutting down"
+                    );
+
+                    return Poll::Ready(());
+                }
+            }
+
+            // then see if there is more to send
+            match outbound_messages.as_mut().poll_next(cx) {
+                // already handled above, here to make sure the poll() pops the next message
+                Poll::Ready(Some(dns_request)) => {
+                    // if there is no peer, this connection should die...
+                    let OneshotDnsRequest { request, sender } = dns_request;
+
+                    // Try to forward the `DnsResponseStream` to the requesting task. If we fail,
+                    // it must be because the requesting task has gone away / is no longer
+                    // interested. In that case, we can just log a warning, but there's no need
+                    // to take any more serious measures (such as shutting down this task).
+                    match sender.send(io_stream.send(request)) {
+                        Ok(()) => (),
+                        Err(_) => {
+                            debug!("failed to associate send_message response to the sender");
+                        }
+                    }
+                }
+                // On not ready, this is our time to return...
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(None) => {
+                    // if there is nothing that can use this connection to send messages, then this is done...
+                    io_stream.shutdown();
+
+                    // now we'll await the stream to shutdown... see io_stream poll above
+                }
+            }
+
+            // else we loop to poll on the outbound_messages
+        }
+    }
+}
+
 const QOS_MAX_RECEIVE_MSGS: usize = 100; // max number of messages to receive from the UDP socket
 
 /// Buffer size for per-query response channels.
@@ -393,7 +572,8 @@ mod test {
     use test_support::subscribe;
 
     use super::*;
-    use crate::proto::op::{DnsRequestOptions, Message, Query};
+    use crate::DnsRequestOptions;
+    use crate::proto::op::{Message, Query};
     use crate::proto::rr::rdata::{NS, SOA};
     use crate::proto::rr::{Name, RData, Record, RecordType};
     use crate::proto::serialize::binary::BinEncodable;

@@ -23,15 +23,14 @@ use parking_lot::Mutex;
 use tracing::{debug, error, trace, warn};
 
 use crate::{
+    DnsRequest, DnsRequestOptions,
     error::{DnsError, NetError, NoRecords},
     proto::{
         dnssec::{
             Proof, TrustAnchors, Verifier,
             rdata::{DNSKEY, DNSSECRData, DS, RRSIG},
         },
-        op::{
-            DnsRequest, DnsRequestOptions, DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
-        },
+        op::{DnsResponse, Edns, Message, OpCode, Query, ResponseCode},
         rr::{LowerName, Name, RData, Record, RecordRef, RecordType, RrKey},
     },
     runtime::{RuntimeProvider, Time},
@@ -1188,7 +1187,7 @@ impl<H: DnsHandle> DnsHandle for DnssecDnsHandle<H> {
 
     async fn send(&self, mut request: DnsRequest) -> Result<DnsResponse, NetError> {
         // backstop
-        if self.request_depth > request.options().max_request_depth {
+        if self.request_depth > request.options.max_request_depth {
             error!("exceeded max validation depth");
             return Err(NetError::from("exceeded max validation depth"));
         }
@@ -1209,7 +1208,7 @@ impl<H: DnsHandle> DnsHandle for DnssecDnsHandle<H> {
 
         request.metadata.authentic_data = true;
         request.metadata.checking_disabled = false;
-        let options = *request.options();
+        let options = request.options;
 
         let result = self.handle.send(request).await;
         let message = self

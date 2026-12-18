@@ -13,12 +13,12 @@ use test_support::{
 };
 
 use hickory_net::{
-    NetworkConfig, NetworkContext,
+    DnsRequestOptions, NetworkConfig, NetworkContext,
     xfer::{DnsHandle, Protocol},
 };
 use hickory_proto::{
     ProtoError,
-    op::{DnsRequestOptions, Message, Query, ResponseCode},
+    op::{Message, Query, ResponseCode},
     rr::{Name, RecordType},
 };
 use hickory_resolver::{
@@ -48,19 +48,21 @@ async fn test_shared_lookup() -> Result<(), ProtoError> {
 
     // Ensure the first query is still active when the second is polled
     let provider = DelayedBindProvider::new(MockProvider::new(handler), Duration::from_millis(10));
-    let mut opts = ResolverOpts::default();
-    opts.case_randomization = true;
+    let opts = ResolverOpts::default();
     let name_server = Arc::new(NameServer::new(
         [],
         NameServerConfig::udp(query_ip.into()),
         &opts,
         provider,
     ));
+
+    let mut network = NetworkConfig::default();
+    network.case_randomization = true;
     let pool = NameServerPool::from_nameservers(
         vec![name_server],
         Arc::new(PoolContext::new(
             opts,
-            NetworkContext::new(NetworkConfig::default()).unwrap(),
+            NetworkContext::new(network).unwrap(),
         )),
     );
 

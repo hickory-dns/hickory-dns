@@ -23,9 +23,9 @@ use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tracing::{debug, warn};
 
+use crate::DnsRequest;
 use crate::error::NetError;
 use crate::http::{HttpSender, RequestContext, SetHeaders, Version, fetch_body};
-use crate::proto::op::DnsRequest;
 use crate::runtime::iocompat::AsyncIoStdAsTokio;
 use crate::runtime::{DnsTcpStream, RuntimeProvider};
 use crate::xfer::{CONNECT_TIMEOUT, DnsRequestSender, DnsResponseStream};
@@ -212,7 +212,8 @@ mod tests {
     use test_support::subscribe;
 
     use super::*;
-    use crate::proto::op::{DnsRequestOptions, Edns, Message, Query};
+    use crate::DnsRequestOptions;
+    use crate::proto::op::{Edns, Message, Query};
     use crate::proto::rr::{Name, RData, RecordType};
     use crate::runtime::TokioRuntimeProvider;
     use crate::tls::client_config;

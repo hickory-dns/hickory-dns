@@ -26,10 +26,13 @@ use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts},
     name_server::NameServer,
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
-    net::{ConnectionProvider, DnsError, DnsHandle, NetError, NetworkContext, NoRecords},
+    net::{
+        ConnectionProvider, DnsError, DnsHandle, DnsRequestOptions, NetError, NetworkContext,
+        NoRecords,
+    },
     proto::{
         access_control::{AccessControlSet, AccessControlSetBuilder},
-        op::{DnsRequestOptions, Message, Query},
+        op::{Message, Query},
         rr::{
             LowerName, Name,
             RData::{self, CNAME},
@@ -96,25 +99,25 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         } = options;
 
         network.config.avoid_local_udp_ports = Arc::new(avoid_local_udp_ports);
+        network.config.case_randomization = case_randomization;
 
         debug!(
             "Using cache sizes {}/{}",
             ns_cache_size, response_cache_size
         );
 
-        let mut pool_context =
-            PoolContext::new(recursor_opts(case_randomization, edns_payload_len), network)
-                .with_probe_budget(
-                    opportunistic_encryption
-                        .max_concurrent_probes()
-                        .unwrap_or_default(),
-                )
-                .with_answer_filter(
-                    AccessControlSetBuilder::new("answers")
-                        .allow(allow_answers.iter()) // no recommended exceptions
-                        .deny(deny_answers.iter()) // no recommend default filters
-                        .build()?,
-                );
+        let mut pool_context = PoolContext::new(recursor_opts(edns_payload_len), network)
+            .with_probe_budget(
+                opportunistic_encryption
+                    .max_concurrent_probes()
+                    .unwrap_or_default(),
+            )
+            .with_answer_filter(
+                AccessControlSetBuilder::new("answers")
+                    .allow(allow_answers.iter()) // no recommended exceptions
+                    .deny(deny_answers.iter()) // no recommend default filters
+                    .build()?,
+            );
         pool_context.opportunistic_encryption = opportunistic_encryption;
         if let Some(state) = encrypted_transport_state {
             pool_context = pool_context.with_transport_state(state);
@@ -1122,8 +1125,8 @@ impl Drop for InFlightCnames<'_> {
 mod for_dnssec {
     use super::*;
     use crate::{
-        net::{DnsHandle, NetError},
-        proto::op::{DnsRequest, DnsResponse, OpCode},
+        net::{DnsHandle, DnsRequest, NetError},
+        proto::op::{DnsResponse, OpCode},
     };
 
     impl<P: ConnectionProvider> DnsHandle for RecursorDnsHandle<P> {
@@ -1161,7 +1164,7 @@ mod for_dnssec {
     }
 }
 
-fn recursor_opts(case_randomization: bool, edns_payload_len: u16) -> ResolverOpts {
+fn recursor_opts(edns_payload_len: u16) -> ResolverOpts {
     ResolverOpts {
         ndots: 0,
         edns0: true,
@@ -1170,7 +1173,6 @@ fn recursor_opts(case_randomization: bool, edns_payload_len: u16) -> ResolverOpt
         preserve_intermediates: true,
         recursion_desired: false,
         num_concurrent_reqs: 1,
-        case_randomization,
         edns_payload_len,
         ..ResolverOpts::default()
     }

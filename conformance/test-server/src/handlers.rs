@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use data_encoding::BASE32_DNSSEC;
 use hickory_net::{
-    client::Client, runtime::TokioRuntimeProvider, tcp::TcpClientStream, xfer::DnsHandle,
+    DnsRequest, DnsRequestOptions, client::Client, runtime::TokioRuntimeProvider,
+    tcp::TcpClientStreamBuilder, xfer::DnsHandle,
 };
 use hickory_proto::{
     dnssec::{
@@ -12,7 +13,7 @@ use hickory_proto::{
         crypto::EcdsaSigningKey,
         rdata::{DNSKEY, DNSSECRData, NSEC, NSEC3, NSEC3PARAM, RRSIG},
     },
-    op::{DnsRequest, DnsRequestOptions, Edns, Message, MessageType, Query, ResponseCode},
+    op::{Edns, Message, MessageType, Query, ResponseCode},
     rr::{
         DNSClass, RData, Record, RecordSet, RecordType,
         domain::Name,
@@ -24,7 +25,10 @@ use std::{
     net::IpAddr,
     ops::Deref,
     path::Path,
-    sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
+    },
     time::Duration,
 };
 use time::OffsetDateTime;
@@ -873,14 +877,12 @@ impl BogusNoDataInsteadOfCname {
 #[async_trait]
 impl Handler for BogusNoDataInsteadOfCname {
     async fn handle(&self, bytes: &[u8], transport: Transport) -> Result<Option<Vec<u8>>> {
-        let (future, sender) = TcpClientStream::new(
-            (self.ip_address, 53).into(),
-            None,
-            None,
-            TokioRuntimeProvider::new(),
-        );
-        let (client, bg) = Client::<TokioRuntimeProvider>::new(future.await?, sender);
-        tokio::spawn(bg);
+        let provider = TokioRuntimeProvider::default();
+        let client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(
+            TcpClientStreamBuilder::new((self.ip_address, 53).into(), &provider)
+                .connect()
+                .await?,
+        ));
 
         let query_message = Message::from_vec(bytes).context("erorr parsing query into message")?;
         let max_message_size = max_message_size(&query_message, transport);
@@ -1032,14 +1034,12 @@ impl Handler for ServfailRrsetHandler {
 
 /// Forwards a query over TCP and returns the response with the original id restored.
 async fn proxy_query(ip_address: IpAddr, query_message: Message) -> Result<Message> {
-    let (future, sender) = TcpClientStream::new(
-        (ip_address, 53).into(),
-        None,
-        None,
-        TokioRuntimeProvider::new(),
-    );
-    let (client, bg) = Client::<TokioRuntimeProvider>::new(future.await?, sender);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(
+        TcpClientStreamBuilder::new((ip_address, 53).into(), &provider)
+            .connect()
+            .await?,
+    ));
 
     let id = query_message.id;
     let query_request = DnsRequest::new(query_message, DnsRequestOptions::default());

@@ -34,7 +34,7 @@ use hickory_net::{
     NetError,
     client::{Client, ClientHandle},
     runtime::{RuntimeProvider, TokioRuntimeProvider},
-    tcp::TcpClientStream,
+    tcp::TcpClientStreamBuilder,
     udp::UdpClientStream,
 };
 #[cfg(feature = "__dnssec")]
@@ -450,12 +450,12 @@ async fn tcp<P: RuntimeProvider>(
     let nameserver = opts.nameserver;
 
     println!("; using tcp:{nameserver}");
-    let (future, sender) = TcpClientStream::new(nameserver, None, None, provider);
-    let (client, bg) = Client::<P>::new(future.await?, sender);
-
-    let handle = tokio::spawn(bg);
+    let client = Client::<P>::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(nameserver, &provider)
+            .connect()
+            .await?,
+    ));
     handle_request(opts.class, opts.command, client).await?;
-    drop(handle);
 
     Ok(())
 }

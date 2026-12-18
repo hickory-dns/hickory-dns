@@ -33,11 +33,11 @@ use crate::{
     lookup_ip::{LookupIp, LookupIpFuture},
     name_server_pool::{NameServerPool, NameServerTransportState, PoolContext},
     net::{
-        ConnectionProvider, NetError, NetworkConfig, NetworkContext,
+        ConnectionProvider, DnsRequest, DnsRequestOptions, NetError, NetworkConfig, NetworkContext,
         xfer::{DnsHandle, RetryDnsHandle},
     },
     proto::{
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, Query},
+        op::{DnsResponse, Query},
         rr::domain::is_onion,
         rr::{IntoName, Name, RData, Record, RecordType},
     },
@@ -352,7 +352,6 @@ impl<R: ConnectionProvider> Resolver<R> {
         request_opts.recursion_desired = self.context.options.recursion_desired;
         request_opts.use_edns = self.context.options.edns0;
         request_opts.edns_payload_len = self.context.options.edns_payload_len;
-        request_opts.case_randomization = self.context.options.case_randomization;
 
         // Set DNSSEC OK bit when DNSSEC validation is enabled
         #[cfg(feature = "__dnssec")]
@@ -840,7 +839,6 @@ pub(crate) mod testing {
         let mut resolver_builder =
             Resolver::builder_with_config(ResolverConfig::udp_and_tcp(&GOOGLE), handle);
         resolver_builder.options_mut().validate = true;
-        resolver_builder.options_mut().try_tcp_on_error = true;
         let resolver = resolver_builder.build().unwrap();
 
         let response = resolver
@@ -1247,7 +1245,6 @@ mod tests {
     use crate::config::{CLOUDFLARE, GOOGLE, ResolverConfig, ResolverOpts};
     use crate::lookup_ip::tests::{empty, error, mock, v4_message};
     use crate::net::DnsError;
-    use crate::net::xfer::DnsExchange;
     #[cfg(feature = "__dnssec")]
     use crate::proto::dnssec::{SigningKey, crypto::Ed25519SigningKey};
 
@@ -1268,10 +1265,6 @@ mod tests {
 
         assert!(is_send_t::<Resolver<TokioRuntimeProvider>>());
         assert!(is_sync_t::<Resolver<TokioRuntimeProvider>>());
-
-        assert!(is_send_t::<DnsRequest>());
-        assert!(is_send_t::<LookupIpFuture<DnsExchange<TokioRuntimeProvider>>>());
-        assert!(is_send_t::<LookupFuture<DnsExchange<TokioRuntimeProvider>>>());
     }
 
     #[tokio::test]
@@ -1693,7 +1686,6 @@ mod tests {
         async fn quic_test(config: ResolverConfig, tls_config: rustls::ClientConfig) {
             let mut resolver_builder =
                 TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-            resolver_builder.options_mut().try_tcp_on_error = true;
             // Prefer IPv4 addresses for this test.
             resolver_builder.options_mut().server_ordering_strategy =
                 ServerOrderingStrategy::UserProvidedOrder;
@@ -1732,10 +1724,10 @@ mod tests {
 
         #[cfg(feature = "__https")]
         async fn https_test(config: ResolverConfig) {
-            let mut resolver_builder =
-                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-            resolver_builder.options_mut().try_tcp_on_error = true;
-            let resolver = resolver_builder.build().unwrap();
+            let resolver =
+                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
+                    .build()
+                    .unwrap();
 
             let response = resolver
                 .lookup_ip("www.example.com.")
@@ -1769,10 +1761,10 @@ mod tests {
 
         #[cfg(feature = "__tls")]
         async fn tls_test(config: ResolverConfig) {
-            let mut resolver_builder =
-                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-            resolver_builder.options_mut().try_tcp_on_error = true;
-            let resolver = resolver_builder.build().unwrap();
+            let resolver =
+                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
+                    .build()
+                    .unwrap();
 
             let response = resolver
                 .lookup_ip("www.example.com.")

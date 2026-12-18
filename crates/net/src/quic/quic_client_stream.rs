@@ -20,8 +20,9 @@ use quinn::{
 use tokio::time::timeout;
 
 use crate::{
+    DnsRequest,
     error::NetError,
-    proto::op::{DnsRequest, DnsResponse},
+    proto::op::DnsResponse,
     quic::quic_stream::QuicStream,
     tls::client_config,
     udp::UdpSocket,
@@ -53,7 +54,7 @@ impl QuicClientStream {
 
     async fn inner_send(
         connection: Connection,
-        message: DnsRequest,
+        request: DnsRequest,
     ) -> Result<DnsResponse, NetError> {
         let (send_stream, recv_stream) = connection.open_bi().await.map_err(NetError::from)?;
 
@@ -61,7 +62,7 @@ impl QuicClientStream {
         //  QUIC stream for each query. The server then uses the same stream to provide all the response messages for that query.
         let mut stream = QuicStream::new(send_stream, recv_stream);
 
-        stream.send(message.into_parts().0).await?;
+        stream.send(request.message).await?;
 
         // The client MUST send the DNS query over the selected stream,
         // and MUST indicate through the STREAM FIN mechanism that no further data will be sent on that stream.

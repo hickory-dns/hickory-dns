@@ -9,12 +9,13 @@ use core::future::Future;
 use std::sync::Arc;
 
 use super::Client;
+use crate::DnsRequest;
 use crate::dnssec::DnssecDnsHandle;
 use crate::error::NetError;
 use crate::proto::dnssec::TrustAnchors;
-use crate::proto::op::{DnsRequest, DnsResponse};
-use crate::runtime::{TokioRuntimeProvider, TokioTime};
-use crate::xfer::{DnsExchangeBackground, DnsExchangeStream, DnsHandle};
+use crate::proto::op::DnsResponse;
+use crate::runtime::TokioRuntimeProvider;
+use crate::xfer::{DnsExchangeStream, DnsHandle};
 
 /// A DNSSEC Client implemented over futures-rs.
 ///
@@ -40,7 +41,7 @@ impl DnssecClient {
     /// Returns a DNSSEC verifying client with the default TrustAnchor
     pub async fn connect<F, S>(
         connect_future: F,
-    ) -> Result<(Self, DnsExchangeBackground<S, TokioTime>), NetError>
+    ) -> Result<(Self, impl Future<Output = ()>), NetError>
     where
         S: DnsExchangeStream,
         F: Future<Output = Result<S, NetError>> + 'static + Send + Unpin,
@@ -101,9 +102,7 @@ where
     }
 
     /// Construct the new client
-    pub async fn build(
-        mut self,
-    ) -> Result<(DnssecClient, DnsExchangeBackground<S, TokioTime>), NetError> {
+    pub async fn build(mut self) -> Result<(DnssecClient, impl Future<Output = ()>), NetError> {
         let trust_anchor = Arc::new(self.trust_anchor.take().unwrap_or_default());
         let (client, bg) = Client::from_stream(self.connect_future.await?);
         Ok((DnssecClient::from_client(client, trust_anchor), bg))

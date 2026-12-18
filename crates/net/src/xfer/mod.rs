@@ -23,17 +23,16 @@ use futures_util::stream::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
+use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DnsRequest, DnsResponse, SerialMessage};
+use crate::proto::op::{DnsResponse, SerialMessage};
 use crate::runtime::Time;
-
-mod dns_exchange;
-pub use dns_exchange::{DnsExchange, DnsExchangeBackground};
 
 pub mod dns_handle;
 pub use dns_handle::{DnsHandle, DnsStreamHandle};
 
 pub mod dns_multiplexer;
+pub(crate) use dns_multiplexer::DnsExchange;
 pub use dns_multiplexer::DnsMultiplexer;
 
 pub mod retry_dns_handle;
@@ -199,16 +198,6 @@ impl BufDnsStreamHandle {
         };
 
         (this, receiver)
-    }
-
-    /// Associates a different remote address for any responses.
-    ///
-    /// This is mainly useful in server use cases where the incoming address is only known after receiving a packet.
-    pub fn with_remote_addr(&self, remote_addr: SocketAddr) -> Self {
-        Self {
-            remote_addr,
-            sender: self.sender.clone(),
-        }
     }
 }
 

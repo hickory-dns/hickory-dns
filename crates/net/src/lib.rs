@@ -3,7 +3,11 @@
 #![warn(clippy::dbg_macro, clippy::print_stdout, missing_docs)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+use core::ops::{Deref, DerefMut};
+use core::time::Duration;
+
 pub use hickory_proto as proto;
+use proto::op::{DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_RETRY_FLOOR, Edns, Message, Query};
 
 pub mod client;
 
@@ -43,3 +47,147 @@ mod connection_provider;
 pub use connection_provider::{
     ConnectionConfig, ConnectionProvider, NetworkConfig, NetworkContext, ProtocolConfig,
 };
+
+/// A DNS request object
+///
+/// This wraps a DNS Message for requests. It also has request options associated for controlling certain features of the DNS protocol handlers.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DnsRequest {
+    message: Message,
+    /// The options associated with this DNS request.
+    pub options: DnsRequestOptions,
+    /// If case randomization was replied to the request, this holds the original query.
+    original_query: Option<Query>,
+}
+
+impl DnsRequest {
+    /// Build a new `DnsRequest` from a `Query` and `DnsRequestOptions`.
+    pub fn from_query(query: Query, options: DnsRequestOptions) -> Self {
+        let mut message = Message::query();
+        message.queries.push(query);
+        message.metadata.recursion_desired = options.recursion_desired;
+
+        if options.use_edns {
+            message
+                .edns
+                .get_or_insert_with(Edns::new)
+                .set_max_payload(options.edns_payload_len)
+                .set_dnssec_ok(options.edns_set_dnssec_ok);
+        }
+
+        Self {
+            message,
+            options,
+            original_query: None,
+        }
+    }
+
+    /// Returns a new DnsRequest object
+    pub fn new(message: Message, options: DnsRequestOptions) -> Self {
+        Self {
+            message,
+            options,
+            original_query: None,
+        }
+    }
+
+    /// Randomizes the case of the query name in the DNS request
+    pub fn randomize_case(&mut self) {
+        if let Some(query) = self.message.queries.first_mut() {
+            let original = query.clone();
+            query.name.randomize_label_case();
+            self.original_query = Some(original);
+        }
+    }
+}
+
+impl Deref for DnsRequest {
+    type Target = Message;
+    fn deref(&self) -> &Self::Target {
+        &self.message
+    }
+}
+
+impl DerefMut for DnsRequest {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.message
+    }
+}
+
+impl From<Message> for DnsRequest {
+    fn from(message: Message) -> Self {
+        Self::new(message, DnsRequestOptions::default())
+    }
+}
+
+/// A set of options for expressing options to how requests should be treated
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DnsRequestOptions {
+    // TODO: add EDNS options here?
+    /// When true, will add EDNS options to the request.
+    pub use_edns: bool,
+    /// EDNS UDP payload size.
+    ///
+    /// Sets the requestor's UDP payload size in the EDNS(0) OPT pseudo-RR in outgoing requests.
+    /// This tells other servers when they need to truncate their responses. Smaller payload sizes
+    /// require more queries with large responses to be retried over TCP, while larger payload sizes
+    /// lead to large responses being fragmented or dropped if they exceed the MTU of a network.
+    ///
+    /// See <https://www.dnsflagday.net/2020/> and
+    /// [RFC 9715](https://www.rfc-editor.org/rfc/rfc9715.html) for discussion.
+    pub edns_payload_len: u16,
+    /// When true, sets the DO bit in the EDNS options
+    pub edns_set_dnssec_ok: bool,
+    /// Specifies maximum request depth for DNSSEC validation.
+    pub max_request_depth: usize,
+    /// set recursion desired (or not) for any requests
+    pub recursion_desired: bool,
+    /// Retry interval for unreliable transport protocols (plain UDP). Any value lower than the
+    /// retry_interval_floor value set by a protocol implementer will effectively
+    /// be ignored, but higher values will result in less frequent retries.
+    pub retry_interval: Duration,
+}
+
+impl Default for DnsRequestOptions {
+    fn default() -> Self {
+        Self {
+            max_request_depth: 26,
+            use_edns: true,
+            edns_payload_len: DEFAULT_MAX_PAYLOAD_LEN,
+            edns_set_dnssec_ok: false,
+            recursion_desired: true,
+            // We use the default value for the retry interval floor here as a good starting point.
+            retry_interval: DEFAULT_RETRY_FLOOR,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::rr::{Name, RecordType};
+
+    #[test]
+    fn from_query_default_includes_edns() {
+        let query = Query::new(Name::from_ascii("example.com.").unwrap(), RecordType::A);
+        let request = DnsRequest::from_query(query, DnsRequestOptions::default());
+        assert!(request.edns.is_some());
+        assert_eq!(request.max_payload(), DEFAULT_MAX_PAYLOAD_LEN);
+    }
+
+    #[test]
+    fn from_query_edns_disabled_no_opt() {
+        let query = Query::new(Name::from_ascii("example.com.").unwrap(), RecordType::A);
+        let request = DnsRequest::from_query(
+            query,
+            DnsRequestOptions {
+                use_edns: false,
+                ..DnsRequestOptions::default()
+            },
+        );
+
+        assert!(request.edns.is_none());
+        assert_eq!(request.max_payload(), 512);
+    }
+}
