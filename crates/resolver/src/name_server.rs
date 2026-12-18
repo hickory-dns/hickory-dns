@@ -1171,12 +1171,13 @@ mod tests {
             NetworkContext::new(network).unwrap(),
         ));
 
-        let mut request_options = DnsRequestOptions::default();
-        request_options.case_randomization = true;
         let ns = Arc::new(NameServer::new([], config, &cx.options, provider));
         let response = ns
             .send(
-                DnsRequest::from_query(Query::new(name.clone(), RecordType::NULL), request_options),
+                DnsRequest::from_query(
+                    Query::new(name.clone(), RecordType::NULL),
+                    DnsRequestOptions::default(),
+                ),
                 ConnectionPolicy::default(),
                 &cx,
             )
