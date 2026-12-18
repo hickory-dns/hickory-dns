@@ -109,7 +109,6 @@ struct UdpRequest<P> {
     now: u64,
     bind_addr: Option<SocketAddr>,
     os_port_selection: bool,
-    case_randomization: bool,
     recv_buf_size: usize,
 }
 
@@ -118,7 +117,6 @@ impl<P: RuntimeProvider> UdpRequest<P> {
         Self {
             avoid_local_ports: stream.avoid_local_ports.clone(),
             recv_buf_size: MAX_RECEIVE_BUFFER_SIZE.min(request.max_payload() as usize),
-            case_randomization: request.options.case_randomization,
             name_server: stream.name_server,
             // Only smuggle in the signer if we are going to use it.
             #[cfg(feature = "__dnssec")]
@@ -287,7 +285,7 @@ impl<P: RuntimeProvider> Request for UdpRequest<P> {
                 && response_queries
                     .iter()
                     .all(|elem| request_queries.contains(elem));
-            if self.case_randomization
+            if original_query.is_some()
                 && question_matches
                 && !response_queries.iter().all(|elem| {
                     request_queries
@@ -308,16 +306,14 @@ impl<P: RuntimeProvider> Request for UdpRequest<P> {
             }
 
             // overwrite the query with the original query if case randomization may have been used
-            if self.case_randomization {
-                if let Some(original_query) = original_query {
-                    let mut response_message = response.into_message();
-                    for response_query in response_message.queries.iter_mut() {
-                        if response_query == original_query {
-                            *response_query = original_query.clone();
-                        }
+            if let Some(original_query) = original_query {
+                let mut response_message = response.into_message();
+                for response_query in response_message.queries.iter_mut() {
+                    if response_query == original_query {
+                        *response_query = original_query.clone();
                     }
-                    response = DnsResponse::from_message(response_message)?;
                 }
+                response = DnsResponse::from_message(response_message)?;
             }
 
             debug!("received message id: {}", response.id);
