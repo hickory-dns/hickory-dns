@@ -394,8 +394,6 @@ pub struct ResolverOpts {
     /// Preserve all intermediate records in the lookup response, such as CNAME records
     #[cfg_attr(feature = "serde", serde(default = "default_preserve_intermediates"))]
     pub preserve_intermediates: bool,
-    /// Try queries over TCP if they fail over UDP.
-    pub try_tcp_on_error: bool,
     /// The server ordering strategy that the resolver should use.
     pub server_ordering_strategy: ServerOrderingStrategy,
     /// Request upstream recursive resolvers to not perform any recursion.
@@ -462,7 +460,6 @@ impl Default for ResolverOpts {
             // Defaults to `true` to match the behavior of dig and nslookup.
             preserve_intermediates: default_preserve_intermediates(),
 
-            try_tcp_on_error: false,
             server_ordering_strategy: ServerOrderingStrategy::default(),
             recursion_desired: default_recursion_desired(),
             trust_anchor: None,
@@ -951,7 +948,6 @@ mod tests {
         assert_eq!(code.negative_max_ttl, json.negative_max_ttl);
         assert_eq!(code.num_concurrent_reqs, json.num_concurrent_reqs);
         assert_eq!(code.preserve_intermediates, json.preserve_intermediates);
-        assert_eq!(code.try_tcp_on_error, json.try_tcp_on_error);
         assert_eq!(code.recursion_desired, json.recursion_desired);
         assert_eq!(code.server_ordering_strategy, json.server_ordering_strategy);
         assert_eq!(code.trust_anchor, json.trust_anchor);

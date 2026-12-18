@@ -1520,11 +1520,7 @@ mod tests {
         subscribe();
 
         let conn_provider = TokioRuntimeProvider::default();
-        let opts = ResolverOpts {
-            try_tcp_on_error: true,
-            ..ResolverOpts::default()
-        };
-
+        let opts = ResolverOpts::default();
         let tcp = NameServerConfig::tcp(IpAddr::from([8, 8, 8, 8]));
         let name_server = Arc::new(NameServer::new([], tcp, &opts, conn_provider));
         let name_servers = vec![name_server];
