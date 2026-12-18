@@ -71,7 +71,7 @@ impl<P> Display for UdpClientStream<P> {
 
 impl<P: RuntimeProvider> DnsRequestSender for UdpClientStream<P> {
     fn send(&self, request: DnsRequest) -> DnsResponseStream {
-        let retry_interval_time = request.options().retry_interval;
+        let retry_interval_time = request.options.retry_interval;
         let request = UdpRequest::new(request, self);
 
         let max_retries = self.max_retries;
@@ -118,7 +118,7 @@ impl<P: RuntimeProvider> UdpRequest<P> {
         Self {
             avoid_local_ports: stream.avoid_local_ports.clone(),
             recv_buf_size: MAX_RECEIVE_BUFFER_SIZE.min(request.max_payload() as usize),
-            case_randomization: request.options().case_randomization,
+            case_randomization: request.options.case_randomization,
             name_server: stream.name_server,
             // Only smuggle in the signer if we are going to use it.
             #[cfg(feature = "__dnssec")]
