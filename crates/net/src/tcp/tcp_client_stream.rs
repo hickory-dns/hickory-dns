@@ -62,7 +62,7 @@ impl<S: DnsTcpStream> TcpClientStream<S> {
     }
 
     /// Wraps the TcpStream in TcpClientStream
-    pub fn from_stream(tcp_stream: TcpStream<S>) -> Self {
+    pub(crate) fn from_stream(tcp_stream: TcpStream<S>) -> Self {
         Self { tcp_stream }
     }
 }
