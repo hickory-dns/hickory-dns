@@ -702,14 +702,19 @@ async fn create_local_client(
 
     let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::new());
     let stream = future.await.expect("connection failed");
-    let (client, bg) = match signer {
-        None => Client::new(stream, sender),
-        Some(signer) => {
-            Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer))
+    match signer {
+        None => {
+            let (client, driver) = Client::new(stream, sender);
+            tokio::spawn(driver);
+            client
         }
-    };
-    tokio::spawn(bg);
-    client
+        Some(signer) => {
+            let (client, driver) =
+                Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer));
+            tokio::spawn(driver);
+            client
+        }
+    }
 }
 
 async fn fetch_parse_check_metrics(socket_ports: &SocketPorts) -> Scrape {

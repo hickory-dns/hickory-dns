@@ -43,9 +43,7 @@ impl<P: RuntimeProvider> DnsExchange<P> {
     /// to drive I/O. The handle can be cloned and shared across tasks; requests are
     /// buffered in an internal channel and forwarded to the underlying stream by the
     /// background task.
-    pub fn from_stream<S: DnsExchangeStream>(
-        stream: S,
-    ) -> (Self, DnsExchangeBackground<S, P::Timer>) {
+    pub fn from_stream<S: DnsExchangeStream>(stream: S) -> (Self, impl Future<Output = ()>) {
         let (sender, outbound_messages) = mpsc::channel(DEFAULT_STREAM_BUFFER_SIZE);
         (
             Self {
@@ -57,7 +55,7 @@ impl<P: RuntimeProvider> DnsExchange<P> {
             DnsExchangeBackground {
                 io_stream: stream,
                 outbound_messages: outbound_messages.peekable(),
-                marker: PhantomData,
+                marker: PhantomData::<P::Timer>,
             },
         )
     }
@@ -93,7 +91,7 @@ impl<P: RuntimeProvider> DnsRequestSender for DnsExchange<P> {
 ///
 /// It must be spawned before any DNS messages are sent.
 #[must_use = "futures do nothing unless polled"]
-pub struct DnsExchangeBackground<S, TE> {
+pub(crate) struct DnsExchangeBackground<S, TE> {
     io_stream: S,
     outbound_messages: Peekable<mpsc::Receiver<OneshotDnsRequest>>,
     marker: PhantomData<TE>,

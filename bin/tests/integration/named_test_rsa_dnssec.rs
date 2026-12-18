@@ -2,6 +2,7 @@
 #![cfg(not(windows))]
 
 use std::env;
+use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use hickory_net::client::Client;
 use hickory_net::dnssec::DnssecDnsHandle;
 use hickory_net::runtime::{RuntimeProvider, TokioRuntimeProvider};
 use hickory_net::tcp::TcpClientStream;
-use hickory_net::xfer::{DnsExchangeBackground, DnsMultiplexer, Protocol};
+use hickory_net::xfer::Protocol;
 use hickory_net::{DnsHandle, DnsRequestOptions};
 use hickory_proto::{
     dnssec::{Algorithm, TrustAnchors},
@@ -38,10 +39,7 @@ fn trust_anchor(public_key_path: &Path, algorithm: Algorithm) -> Arc<TrustAnchor
 async fn standard_tcp_conn<P: RuntimeProvider>(
     port: u16,
     provider: P,
-) -> (
-    Client<P>,
-    DnsExchangeBackground<DnsMultiplexer<TcpClientStream<P::Tcp>>, P::Timer>,
-) {
+) -> (Client<P>, impl Future<Output = ()>) {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let (future, sender) = TcpClientStream::new(addr, None, None, provider);
     Client::<P>::new(future.await.expect("new Client failed"), sender)
