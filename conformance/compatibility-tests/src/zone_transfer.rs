@@ -9,14 +9,14 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use futures::TryStreamExt;
 use time::Duration;
 
 use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_net::tcp::TcpClientStream;
-use hickory_net::xfer::DnsMultiplexer;
+use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_proto::rr::{Name, RData, Record, RecordType, rdata::A};
 use test_support::subscribe;
 
@@ -78,13 +78,13 @@ async fn test_zone_transfer() {
 
     let ns = ns.start().unwrap();
     let socket = SocketAddr::new(IpAddr::V4(ns.ipv4_addr()), 53);
-    let (future, sender) =
-        TcpClientStream::new(socket, None, None, TokioRuntimeProvider::default());
-    let stream = future.await.expect("failed to connect");
-    let multiplexer = DnsMultiplexer::new(stream, sender);
-
-    let (mut client, driver) = Client::<TokioRuntimeProvider>::from_stream(multiplexer);
-    tokio::spawn(driver);
+    let provider = TokioRuntimeProvider::default();
+    let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(socket, &provider)
+            .connect()
+            .await
+            .expect("failed to connect"),
+    ));
 
     let name = Name::from_str("example.net.").unwrap();
     let result = client

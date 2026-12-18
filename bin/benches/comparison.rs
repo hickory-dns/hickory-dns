@@ -17,9 +17,8 @@ use tokio::runtime::Runtime;
 
 use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_net::tcp::TcpClientStream;
+use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::udp::UdpClientStream;
-use hickory_net::xfer::DnsMultiplexer;
 use hickory_proto::op::ResponseCode;
 use hickory_proto::rr::rdata::A;
 use hickory_proto::rr::{DNSClass, Name, RData, RecordType};
@@ -158,10 +157,11 @@ fn hickory_tcp_bench(b: &mut Bencher) {
 
     let io_loop = Runtime::new().unwrap();
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, server_port));
-    let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::new());
-    let stream = io_loop.block_on(future).expect("failed to connect");
-    let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender));
-    io_loop.spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let exchange = io_loop
+        .block_on(TcpClientStreamBuilder::new(addr, &provider).connect())
+        .expect("failed to connect");
+    let client = Client::from_sender(Arc::new(exchange));
     bench(b, &io_loop, client);
 
     // cleaning up the named process
@@ -232,10 +232,11 @@ fn bind_tcp_bench(b: &mut Bencher) {
 
     let io_loop = Runtime::new().unwrap();
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, server_port));
-    let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::new());
-    let stream = io_loop.block_on(future).expect("failed to connect");
-    let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender));
-    io_loop.spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let exchange = io_loop
+        .block_on(TcpClientStreamBuilder::new(addr, &provider).connect())
+        .expect("failed to connect");
+    let client = Client::from_sender(Arc::new(exchange));
     bench(b, &io_loop, client);
 
     // cleaning up the named process

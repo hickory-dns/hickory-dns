@@ -19,9 +19,11 @@ use hickory_net::NetError;
 use hickory_net::client::DnssecClient;
 use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_net::tcp::TcpClientStream;
+use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::udp::UdpClientStream;
-use hickory_net::xfer::{DnsHandle, DnsMultiplexer};
+use hickory_net::xfer::DnsHandle;
+#[cfg(all(feature = "__dnssec", feature = "sqlite"))]
+use hickory_net::xfer::DnsMultiplexer;
 #[cfg(feature = "__dnssec")]
 use hickory_proto::dnssec::TrustAnchors;
 #[cfg(feature = "__dnssec")]
@@ -71,24 +73,29 @@ async fn udp_dnssec_client(addr: SocketAddr) -> DnssecClient {
     )
 }
 
-async fn tcp_client(addr: SocketAddr) -> Client<TokioRuntimeProvider> {
-    let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::default());
-    let stream = future.await.expect("failed to connect");
-    let multiplexer = DnsMultiplexer::new(stream, sender);
-    let (client, driver) = Client::from_stream(multiplexer);
-    tokio::spawn(driver);
-    client
+async fn tcp_client(
+    addr: SocketAddr,
+    provider: &TokioRuntimeProvider,
+) -> Client<TokioRuntimeProvider> {
+    Client::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(addr, provider)
+            .connect()
+            .await
+            .expect("failed to connect"),
+    ))
 }
 
 #[cfg(feature = "__dnssec")]
-async fn tcp_dnssec_client(addr: SocketAddr) -> DnssecClient {
-    let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::default());
-    let stream = future.await.expect("failed to connect");
-    let multiplexer = DnsMultiplexer::new(stream, sender);
-    let (client, driver) = Client::from_stream(multiplexer);
-    let client = DnssecClient::from_client(client, Arc::new(TrustAnchors::default()));
-    tokio::spawn(driver);
-    client
+async fn tcp_dnssec_client(addr: SocketAddr, provider: &TokioRuntimeProvider) -> DnssecClient {
+    DnssecClient::from_client(
+        Client::from_sender(Arc::new(
+            TcpClientStreamBuilder::new(addr, provider)
+                .connect()
+                .await
+                .expect("failed to connect"),
+        )),
+        Arc::new(TrustAnchors::default()),
+    )
 }
 
 /// Returns a client for a local catalog-backed server, so client tests do not depend on public DNS.
@@ -128,7 +135,8 @@ async fn test_query_edns() {
 #[ignore]
 async fn test_query_tcp() {
     subscribe();
-    let client = tcp_client(GOOGLE_V4).await;
+    let provider = TokioRuntimeProvider::default();
+    let client = tcp_client(GOOGLE_V4, &provider).await;
     test_query(client).await;
 }
 
@@ -227,7 +235,8 @@ async fn test_secure_query_example_udp() {
 #[cfg(feature = "__dnssec")]
 async fn test_secure_query_example_tcp() {
     subscribe();
-    let client = tcp_dnssec_client(GOOGLE_V4).await;
+    let provider = TokioRuntimeProvider::default();
+    let client = tcp_dnssec_client(GOOGLE_V4, &provider).await;
     test_secure_query_example(client).await;
 }
 
@@ -278,20 +287,14 @@ async fn test_timeout_query_udp() {
 #[tokio::test]
 async fn test_timeout_query_tcp() {
     subscribe();
-    let (future, sender) = TcpClientStream::new(
-        TEST3_V4,
-        None,
-        Some(std::time::Duration::from_millis(1)),
-        TokioRuntimeProvider::default(),
-    );
+    let provider = TokioRuntimeProvider::default();
+    let result = TcpClientStreamBuilder::new(TEST3_V4, &provider)
+        .with_connect_timeout(std::time::Duration::from_millis(1))
+        .connect()
+        .await;
 
-    match future.await {
+    match result {
         Err(NetError::Timeout) => {}
-        Ok(stream) => {
-            let _ =
-                Client::<TokioRuntimeProvider>::from_stream(DnsMultiplexer::new(stream, sender));
-            panic!("expected timeout")
-        }
         _ => panic!("expected timeout"),
     }
 }
@@ -352,7 +355,8 @@ async fn test_nsec_query_example_udp() {
 #[cfg(feature = "__dnssec")]
 async fn test_nsec_query_example_tcp() {
     subscribe();
-    let client = tcp_dnssec_client(GOOGLE_V4).await;
+    let provider = TokioRuntimeProvider::default();
+    let client = tcp_dnssec_client(GOOGLE_V4, &provider).await;
     test_nsec_query_example(client).await;
 }
 
@@ -374,7 +378,8 @@ async fn test_nsec_query_example(mut client: DnssecClient) {
 async fn test_nsec_query_type() {
     subscribe();
 
-    let mut client = tcp_dnssec_client(GOOGLE_V4).await;
+    let provider = TokioRuntimeProvider::default();
+    let mut client = tcp_dnssec_client(GOOGLE_V4, &provider).await;
 
     let name = Name::from_str("www.example.com").unwrap();
     let response = client
@@ -395,7 +400,8 @@ async fn test_nsec3_nxdomain() {
 
     let name = Name::from_labels(vec!["a", "b", "c", "iana", "org"]).unwrap();
 
-    let mut client = tcp_dnssec_client(GOOGLE_V4).await;
+    let provider = TokioRuntimeProvider::default();
+    let mut client = tcp_dnssec_client(GOOGLE_V4, &provider).await;
     let response = client
         .query(name, DNSClass::IN, RecordType::NS)
         .await

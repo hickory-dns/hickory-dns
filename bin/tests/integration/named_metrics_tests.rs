@@ -31,10 +31,9 @@ use hickory_net::NetError;
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_net::dnssec::DnssecDnsHandle;
 use hickory_net::{
-    DnsMultiplexer,
     client::{Client, ClientHandle},
     runtime::TokioRuntimeProvider,
-    tcp::TcpClientStream,
+    tcp::TcpClientStreamBuilder,
     xfer::Protocol,
 };
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
@@ -200,7 +199,8 @@ async fn test_request_response() {
 
     let server = TestServer::start("example_forwarder.toml");
     let metrics = {
-        let mut client = create_local_client(&server.ports, None).await;
+        let provider = TokioRuntimeProvider::default();
+        let mut client = create_local_client(&server.ports, None, &provider).await;
         let response = client
             .query(
                 Name::from_str("localhost.").unwrap(),
@@ -389,7 +389,8 @@ async fn test_blocklist_metrics() {
 
     let server = TestServer::start("chained_blocklist.toml");
     let metrics = {
-        let mut client = create_local_client(&server.ports, None).await;
+        let provider = TokioRuntimeProvider::default();
+        let mut client = create_local_client(&server.ports, None, &provider).await;
         let response = retry_client_lookup(
             &mut client,
             Name::from_str("example.com.").unwrap(),
@@ -436,7 +437,8 @@ async fn test_consulting_blocklist_metrics() {
 
     let server = TestServer::start("consulting_blocklist.toml");
     let metrics = {
-        let mut client = create_local_client(&server.ports, None).await;
+        let provider = TokioRuntimeProvider::default();
+        let mut client = create_local_client(&server.ports, None, &provider).await;
         let response = retry_client_lookup(
             &mut client,
             Name::from_str("example.com.").unwrap(),
@@ -501,7 +503,8 @@ async fn test_updates() {
         )
         .unwrap();
 
-        let client = create_local_client(&server.ports, Some(signer)).await;
+        let provider = TokioRuntimeProvider::default();
+        let client = create_local_client(&server.ports, Some(signer), &provider).await;
         let mut client = DnssecDnsHandle::with_trust_anchor(client, Arc::new(trust_anchor));
 
         let rrset_create = Record::from_rdata(
@@ -580,7 +583,8 @@ async fn test_opp_enc_metrics() {
     // path to not conflict with the `named_rfc_9539_tests.rs` smoke test.
     let server = TestServer::start("example_recursor_opportunistic_enc_2.toml");
     let metrics = &{
-        let mut client = create_local_client(&server.ports, None).await;
+        let provider = TokioRuntimeProvider::default();
+        let mut client = create_local_client(&server.ports, None, &provider).await;
 
         // Note: this query is handled by a zone file, and not exercising the recursor.
         // We make the query principally to have a mechanism to wait until the server
@@ -626,7 +630,8 @@ async fn test_recursor_metrics() {
 
     let server = TestServer::start("example_recursor.toml");
     let metrics = &{
-        let mut client = create_local_client(&server.ports, None).await;
+        let provider = TokioRuntimeProvider::default();
+        let mut client = create_local_client(&server.ports, None, &provider).await;
 
         for _ in 0..2 {
             let _ = client
@@ -660,7 +665,8 @@ async fn test_recursor_dnssec_metrics() {
 
     let server = TestServer::start("example_recursor_dnssec.toml");
     let metrics = &{
-        let mut client = create_local_client(&server.ports, None).await;
+        let provider = TokioRuntimeProvider::default();
+        let mut client = create_local_client(&server.ports, None, &provider).await;
 
         for _ in 0..2 {
             let _ = client
@@ -696,25 +702,18 @@ async fn test_recursor_dnssec_metrics() {
 async fn create_local_client(
     socket_ports: &SocketPorts,
     signer: Option<TSigner>,
+    provider: &TokioRuntimeProvider,
 ) -> Client<TokioRuntimeProvider> {
     let dns_port = socket_ports.get_v4(ServerProtocol::Dns(Protocol::Tcp));
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, dns_port.expect("no dns tcp port")));
-
-    let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::new());
-    let stream = future.await.expect("connection failed");
-    match signer {
-        None => {
-            let (client, driver) = Client::new(stream, sender);
-            tokio::spawn(driver);
-            client
-        }
-        Some(signer) => {
-            let (client, driver) =
-                Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer));
-            tokio::spawn(driver);
-            client
-        }
+    let mut builder = TcpClientStreamBuilder::new(addr, provider);
+    if let Some(signer) = signer {
+        builder = builder.with_signer(signer);
     }
+
+    Client::from_sender(Arc::new(
+        builder.connect().await.expect("connection failed"),
+    ))
 }
 
 async fn fetch_parse_check_metrics(socket_ports: &SocketPorts) -> Scrape {

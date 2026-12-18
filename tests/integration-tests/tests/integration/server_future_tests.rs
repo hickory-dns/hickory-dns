@@ -20,11 +20,13 @@ use tokio::net::UdpSocket;
 use hickory_integration::example_zone::create_example;
 use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_net::tcp::TcpClientStream;
+use hickory_net::tcp::TcpClientStreamBuilder;
 #[cfg(feature = "__tls")]
 use hickory_net::tls::{default_provider, tls_client_connect_with_bind_addr};
 use hickory_net::udp::UdpClientStream;
-use hickory_net::xfer::{DnsHandle, DnsMultiplexer};
+use hickory_net::xfer::DnsHandle;
+#[cfg(feature = "__tls")]
+use hickory_net::xfer::DnsMultiplexer;
 use hickory_net::{DnsRequest, NetError};
 use hickory_proto::op::{Message, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::{A, OPT};
@@ -70,7 +72,10 @@ async fn test_server_www_tcp() {
     let server_continue2 = server_continue.clone();
 
     let server = tokio::spawn(server_thread_tcp(tcp_listener, server_continue2));
-    let client = tokio::spawn(client_thread_www(lazy_tcp_client(ipaddr)));
+    let client = tokio::spawn(async move {
+        let provider = TokioRuntimeProvider::default();
+        client_thread_www(lazy_tcp_client(ipaddr, &provider)).await
+    });
 
     let client_result = client.await;
     assert!(client_result.is_ok(), "client failed: {client_result:?}");
@@ -173,7 +178,8 @@ async fn test_server_form_error_on_multiple_queries_tcp() {
     let server_continue2 = server_continue.clone();
 
     let server = tokio::spawn(server_thread_tcp(tcp_listener, server_continue2));
-    let client = lazy_tcp_client(server_addr).await;
+    let provider = TokioRuntimeProvider::default();
+    let client = lazy_tcp_client(server_addr, &provider).await;
 
     // build the message
     let query_a = Query::new(Name::from_str("www.example.com.").unwrap(), RecordType::A);
@@ -264,13 +270,16 @@ async fn lazy_udp_client(addr: SocketAddr) -> Client<TokioRuntimeProvider> {
     Client::from_sender(Arc::new(conn))
 }
 
-async fn lazy_tcp_client(addr: SocketAddr) -> Client<TokioRuntimeProvider> {
-    let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::default());
-    let stream = future.await.expect("failed to connect");
-    let multiplexer = DnsMultiplexer::new(stream, sender);
-    let (client, driver) = Client::from_stream(multiplexer);
-    tokio::spawn(driver);
-    client
+async fn lazy_tcp_client(
+    addr: SocketAddr,
+    provider: &TokioRuntimeProvider,
+) -> Client<TokioRuntimeProvider> {
+    Client::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(addr, provider)
+            .connect()
+            .await
+            .expect("failed to connect"),
+    ))
 }
 
 #[cfg(feature = "__tls")]
