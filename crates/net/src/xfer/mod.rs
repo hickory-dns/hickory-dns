@@ -28,13 +28,11 @@ use crate::error::NetError;
 use crate::proto::op::{DnsResponse, SerialMessage};
 use crate::runtime::Time;
 
-mod dns_exchange;
-pub(crate) use dns_exchange::DnsExchange;
-
 pub mod dns_handle;
 pub use dns_handle::{DnsHandle, DnsStreamHandle};
 
 pub mod dns_multiplexer;
+pub(crate) use dns_multiplexer::DnsExchange;
 pub use dns_multiplexer::DnsMultiplexer;
 
 pub mod retry_dns_handle;
