@@ -9,7 +9,7 @@ use futures::executor::block_on;
 use hickory_net::client::{Client, ClientHandle, MemoizeClientHandle};
 use hickory_net::dnssec::DnssecDnsHandle;
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_net::tcp::TcpClientStream;
+use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::udp::UdpClientStream;
 use hickory_proto::dnssec::TrustAnchors;
 use hickory_proto::op::ResponseCode;
@@ -303,9 +303,13 @@ where
         })
         .unwrap();
 
-    let (future, sender) = TcpClientStream::new(GOOGLE_V4, None, None, TokioRuntimeProvider::new());
-    let (client, bg) = Client::new(future.await.expect("client failed to connect"), sender);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let client = Client::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(GOOGLE_V4, &provider)
+            .connect()
+            .await
+            .expect("client failed to connect"),
+    ));
 
     let client = MemoizeClientHandle::new(client);
     let secure_client = DnssecDnsHandle::new(client);

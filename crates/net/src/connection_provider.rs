@@ -106,19 +106,27 @@ impl<P: RuntimeProvider> ConnectionProvider for P {
                 }))
             }
             (ProtocolConfig::Tcp, _) => {
-                let mut builder = TcpClientStreamBuilder::new(remote_addr, self.clone());
-                if let Some(addr) = config.bind_addr {
-                    builder = builder.with_bind_addr(addr);
-                }
-
-                let exchange = builder
-                    .with_connect_timeout(cx.config.connect_timeout)
-                    .with_request_timeout(cx.config.timeout)
-                    .with_max_active_requests(cx.config.max_active_requests)
-                    .connect();
+                let (bind_addr, connect_timeout, timeout, max_active_requests, provider) = (
+                    config.bind_addr,
+                    cx.config.connect_timeout,
+                    cx.config.timeout,
+                    cx.config.max_active_requests,
+                    self.clone(),
+                );
 
                 Ok(Box::pin(async move {
-                    Ok(Arc::new(exchange.await?) as Arc<dyn DnsRequestSender>)
+                    let mut builder = TcpClientStreamBuilder::new(remote_addr, &provider);
+                    if let Some(addr) = bind_addr {
+                        builder = builder.with_bind_addr(addr);
+                    }
+
+                    let exchange = builder
+                        .with_connect_timeout(connect_timeout)
+                        .with_request_timeout(timeout)
+                        .with_max_active_requests(max_active_requests)
+                        .connect()
+                        .await?;
+                    Ok(Arc::new(exchange) as Arc<dyn DnsRequestSender>)
                 }))
             }
             #[cfg(feature = "__tls")]

@@ -20,7 +20,7 @@ use hickory_net::{
     DnsHandle, DnsRequest, NetError,
     client::{Client, ClientHandle},
     runtime::TokioRuntimeProvider,
-    tcp::TcpClientStream,
+    tcp::TcpClientStreamBuilder,
     udp::UdpClientStream,
 };
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
@@ -80,9 +80,13 @@ async fn test_query_udp_ipv6() {
 #[tokio::test]
 async fn test_query_tcp_ipv4() {
     subscribe();
-    let (future, sender) = TcpClientStream::new(GOOGLE_V4, None, None, TokioRuntimeProvider::new());
-    let (mut client, bg) = Client::new(future.await.expect("client failed to connect"), sender);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let mut client = Client::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(GOOGLE_V4, &provider)
+            .connect()
+            .await
+            .expect("client failed to connect"),
+    ));
 
     // TODO: timeouts on these requests so that the test doesn't hang
     test_query(&mut client).await;
@@ -93,9 +97,13 @@ async fn test_query_tcp_ipv4() {
 #[ignore]
 async fn test_query_tcp_ipv6() {
     subscribe();
-    let (future, sender) = TcpClientStream::new(GOOGLE_V6, None, None, TokioRuntimeProvider::new());
-    let (mut client, bg) = Client::new(future.await.expect("client failed to connect"), sender);
-    tokio::spawn(bg);
+    let provider = TokioRuntimeProvider::default();
+    let mut client = Client::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(GOOGLE_V6, &provider)
+            .connect()
+            .await
+            .expect("client failed to connect"),
+    ));
 
     // TODO: timeouts on these requests so that the test doesn't hang
     test_query(&mut client).await;
@@ -952,12 +960,11 @@ async fn test_timeout_query_udp() {
 async fn test_timeout_query_tcp() {
     subscribe();
 
-    let (future, _) = TcpClientStream::new(
-        TEST3_V4,
-        None,
-        Some(std::time::Duration::from_millis(1)),
-        TokioRuntimeProvider::new(),
-    );
+    let provider = TokioRuntimeProvider::default();
+    let result = TcpClientStreamBuilder::new(TEST3_V4, &provider)
+        .with_connect_timeout(std::time::Duration::from_millis(1))
+        .connect()
+        .await;
 
-    assert!(future.await.is_err());
+    assert!(result.is_err());
 }

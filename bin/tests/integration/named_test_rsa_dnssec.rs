@@ -2,7 +2,6 @@
 #![cfg(not(windows))]
 
 use std::env;
-use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
@@ -12,7 +11,7 @@ use hickory_dns::dnssec::key_from_file;
 use hickory_net::client::Client;
 use hickory_net::dnssec::DnssecDnsHandle;
 use hickory_net::runtime::{RuntimeProvider, TokioRuntimeProvider};
-use hickory_net::tcp::TcpClientStream;
+use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::xfer::Protocol;
 use hickory_net::{DnsHandle, DnsRequestOptions};
 use hickory_proto::{
@@ -36,13 +35,14 @@ fn trust_anchor(public_key_path: &Path, algorithm: Algorithm) -> Arc<TrustAnchor
     Arc::new(trust_anchor)
 }
 
-async fn standard_tcp_conn<P: RuntimeProvider>(
-    port: u16,
-    provider: P,
-) -> (Client<P>, impl Future<Output = ()>) {
+async fn standard_tcp_conn<P: RuntimeProvider>(port: u16, provider: &P) -> Client<P> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let (future, sender) = TcpClientStream::new(addr, None, None, provider);
-    Client::<P>::new(future.await.expect("new Client failed"), sender)
+    Client::<P>::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(addr, provider)
+            .connect()
+            .await
+            .expect("new Client failed"),
+    ))
 }
 
 async fn generic_test(config_toml: &str, key_path: &str, algorithm: Algorithm) {
@@ -58,14 +58,12 @@ async fn generic_test(config_toml: &str, key_path: &str, algorithm: Algorithm) {
     let tcp_port = server.ports.get_v4(Protocol::Tcp);
 
     // verify all records are present
-    let (client, bg) = standard_tcp_conn(tcp_port.expect("no tcp port"), provider.clone()).await;
-    tokio::spawn(bg);
+    let client = standard_tcp_conn(tcp_port.expect("no tcp port"), &provider).await;
     query_all_dnssec(client, algorithm).await;
 
     // test that request with Dnssec client is successful, i.e. validates chain
     let trust_anchor = trust_anchor(&server_path.join(key_path), algorithm);
-    let (client, bg) = standard_tcp_conn(tcp_port.expect("no tcp port"), provider).await;
-    tokio::spawn(bg);
+    let client = standard_tcp_conn(tcp_port.expect("no tcp port"), &provider).await;
     let mut client = DnssecDnsHandle::with_trust_anchor(client, trust_anchor);
 
     query_a(&mut client).await;
@@ -195,9 +193,7 @@ async fn test_rrsig_ttl() {
     options.edns_set_dnssec_ok = true;
 
     {
-        let client = standard_tcp_conn(tcp_port.expect("no tcp port"), provider.clone());
-        let (client, bg) = client.await;
-        tokio::spawn(bg);
+        let client = standard_tcp_conn(tcp_port.expect("no tcp port"), &provider).await;
 
         // query www.example.com. expected ttl is 86400.
         let query = Query::new("www.example.com.".parse().unwrap(), RecordType::A);
@@ -225,9 +221,7 @@ async fn test_rrsig_ttl() {
     }
 
     {
-        let client = standard_tcp_conn(tcp_port.expect("no tcp port"), provider.clone());
-        let (client, bg) = client.await;
-        tokio::spawn(bg);
+        let client = standard_tcp_conn(tcp_port.expect("no tcp port"), &provider).await;
 
         // query shortlived.example.com. expected ttl is 900.
         let query = Query::new("shortlived.example.com.".parse().unwrap(), RecordType::A);

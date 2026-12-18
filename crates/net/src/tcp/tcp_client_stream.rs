@@ -9,7 +9,6 @@ use core::net::SocketAddr;
 use core::pin::Pin;
 use core::task::{Context, Poll, ready};
 use core::time::Duration;
-use std::future::Future;
 
 use futures_util::{StreamExt, stream::Stream};
 use tracing::warn;
@@ -17,6 +16,8 @@ use tracing::warn;
 use super::{REQUEST_TIMEOUT, TcpStream};
 use crate::error::NetError;
 use crate::proto::op::SerialMessage;
+#[cfg(feature = "__dnssec")]
+use crate::proto::rr::TSigner;
 #[cfg(feature = "tokio")]
 use crate::runtime::TokioTime;
 #[cfg(feature = "tokio")]
@@ -25,67 +26,29 @@ use crate::runtime::{DnsTcpStream, RuntimeProvider, Spawn};
 use crate::xfer::{CONNECT_TIMEOUT, DnsClientStream, DnsExchange};
 use crate::{BufDnsStreamHandle, DnsMultiplexer};
 
-/// Tcp client stream
-///
-/// Use with `hickory_client::client::DnsMultiplexer` impls
-#[must_use = "futures do nothing unless polled"]
-pub struct TcpClientStream<S>
-where
-    S: DnsTcpStream,
-{
-    tcp_stream: TcpStream<S>,
-}
-
-impl<S: DnsTcpStream> TcpClientStream<S> {
-    /// Create a new TcpClientStream
-    pub fn new<P: RuntimeProvider<Tcp = S>>(
-        peer_addr: SocketAddr,
-        bind_addr: Option<SocketAddr>,
-        timeout: Option<Duration>,
-        provider: P,
-    ) -> (
-        impl Future<Output = Result<Self, NetError>> + Send + 'static,
-        BufDnsStreamHandle,
-    ) {
-        let (sender, outbound_messages) = BufDnsStreamHandle::new(peer_addr);
-        (
-            async move {
-                let tcp = provider.connect_tcp(peer_addr, bind_addr, timeout).await?;
-                Ok(Self::from_stream(TcpStream::from_stream_with_receiver(
-                    tcp,
-                    peer_addr,
-                    outbound_messages,
-                )))
-            },
-            sender,
-        )
-    }
-
-    /// Wraps the TcpStream in TcpClientStream
-    pub(crate) fn from_stream(tcp_stream: TcpStream<S>) -> Self {
-        Self { tcp_stream }
-    }
-}
-
 /// Builder for creating a TCP client stream with configurable options
-pub struct TcpClientStreamBuilder<P> {
+pub struct TcpClientStreamBuilder<'a, P> {
     remote_addr: SocketAddr,
     bind_addr: Option<SocketAddr>,
     connect_timeout: Duration,
     request_timeout: Duration,
     max_active_requests: Option<usize>,
-    provider: P,
+    #[cfg(feature = "__dnssec")]
+    signer: Option<TSigner>,
+    provider: &'a P,
 }
 
-impl<P: RuntimeProvider> TcpClientStreamBuilder<P> {
+impl<'a, P: RuntimeProvider> TcpClientStreamBuilder<'a, P> {
     /// Create a new [`DnsExchange`] wrapped around a multiplexed [`TcpClientStream`]
-    pub fn new(remote_addr: SocketAddr, provider: P) -> Self {
+    pub fn new(remote_addr: SocketAddr, provider: &'a P) -> Self {
         Self {
             remote_addr,
             bind_addr: None,
             connect_timeout: CONNECT_TIMEOUT,
             request_timeout: REQUEST_TIMEOUT,
             max_active_requests: None,
+            #[cfg(feature = "__dnssec")]
+            signer: None,
             provider,
         }
     }
@@ -120,7 +83,17 @@ impl<P: RuntimeProvider> TcpClientStreamBuilder<P> {
         self
     }
 
+    /// Sets a signer to TSIG authenticate requests
+    #[cfg(feature = "__dnssec")]
+    pub fn with_signer(mut self, signer: TSigner) -> Self {
+        self.signer = Some(signer);
+        self
+    }
+
     /// Establishes the TCP connection and returns a [`DnsExchange`] wrapped around the stream.
+    ///
+    /// The background task driving the connection is spawned on the provider's handle, so the
+    /// provider must be kept alive for as long as the returned `DnsExchange` is used.
     pub async fn connect(self) -> Result<DnsExchange<P>, NetError> {
         let Self {
             remote_addr,
@@ -128,22 +101,52 @@ impl<P: RuntimeProvider> TcpClientStreamBuilder<P> {
             connect_timeout,
             request_timeout,
             max_active_requests,
+            #[cfg(feature = "__dnssec")]
+            signer,
             provider,
         } = self;
 
         let mut handle = provider.create_handle();
-        let (future, sender) =
-            TcpClientStream::new(remote_addr, bind_addr, Some(connect_timeout), provider);
+        let (sender, outbound_messages) = BufDnsStreamHandle::new(remote_addr);
 
-        // TODO: need config for Signer...
-        let mut multiplexer =
-            DnsMultiplexer::new(future.await?, sender).with_timeout(request_timeout);
+        let tcp = provider
+            .connect_tcp(remote_addr, bind_addr, Some(connect_timeout))
+            .await?;
+        let stream = TcpClientStream::from_stream(TcpStream::from_stream_with_receiver(
+            tcp,
+            remote_addr,
+            outbound_messages,
+        ));
+
+        let mut multiplexer = DnsMultiplexer::new(stream, sender).with_timeout(request_timeout);
         if let Some(max) = max_active_requests {
             multiplexer = multiplexer.with_max_active_requests(max);
+        }
+        #[cfg(feature = "__dnssec")]
+        if let Some(signer) = signer {
+            multiplexer = multiplexer.with_signer(signer);
         }
         let (exchange, bg) = DnsExchange::from_stream(multiplexer);
         handle.spawn_bg(bg);
         Ok(exchange)
+    }
+}
+
+/// Tcp client stream
+///
+/// Use with `hickory_client::client::DnsMultiplexer` impls
+#[must_use = "futures do nothing unless polled"]
+pub struct TcpClientStream<S>
+where
+    S: DnsTcpStream,
+{
+    tcp_stream: TcpStream<S>,
+}
+
+impl<S: DnsTcpStream> TcpClientStream<S> {
+    /// Wraps the TcpStream in TcpClientStream
+    pub(crate) fn from_stream(tcp_stream: TcpStream<S>) -> Self {
+        Self { tcp_stream }
     }
 }
 
