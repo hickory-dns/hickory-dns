@@ -32,12 +32,13 @@ use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts, ServerOrderingStrategy},
     name_server_pool::{NameServerTransportState, PoolContext},
     net::{
-        ConnectionConfig, ConnectionProvider, DnsError, NetError, NoRecords,
+        ConnectionConfig, ConnectionProvider, DnsError, DnsRequest, DnsRequestOptions, NetError,
+        NoRecords,
         runtime::{RuntimeProvider, Spawn},
         xfer::{DnsRequestSender, Protocol},
     },
     proto::{
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, Query, ResponseCode},
+        op::{DnsResponse, Query, ResponseCode},
         rr::{Name, RecordType},
     },
 };
@@ -1050,8 +1051,10 @@ mod tests {
 
     use super::*;
     use crate::net::runtime::TokioRuntimeProvider;
-    use crate::net::{ConnectionConfig, NetworkConfig, NetworkContext};
-    use crate::proto::op::{DnsRequest, DnsRequestOptions, Message, Query, ResponseCode};
+    use crate::net::{
+        ConnectionConfig, DnsRequest, DnsRequestOptions, NetworkConfig, NetworkContext,
+    };
+    use crate::proto::op::{Message, Query, ResponseCode};
     use crate::proto::rr::rdata::NULL;
     use crate::proto::rr::{Name, RData, Record, RecordType};
 
@@ -2596,8 +2599,8 @@ mod reconnect_tests {
     use super::{ConnectionPolicy, NameServer};
     use crate::config::{NameServerConfig, ResolverOpts};
     use crate::name_server_pool::PoolContext;
-    use crate::net::{NetError, NetworkConfig, NetworkContext};
-    use crate::proto::op::{DnsRequest, DnsRequestOptions, Query};
+    use crate::net::{DnsRequest, DnsRequestOptions, NetError, NetworkConfig, NetworkContext};
+    use crate::proto::op::Query;
     use crate::proto::rr::{Name, RecordType};
 
     fn connection_closed() -> NetError {

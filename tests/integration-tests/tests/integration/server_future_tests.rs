@@ -18,7 +18,6 @@ use tokio::net::TcpListener;
 use tokio::net::UdpSocket;
 
 use hickory_integration::example_zone::create_example;
-use hickory_net::NetError;
 use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStream;
@@ -26,7 +25,8 @@ use hickory_net::tcp::TcpClientStream;
 use hickory_net::tls::{default_provider, tls_client_connect_with_bind_addr};
 use hickory_net::udp::UdpClientStream;
 use hickory_net::xfer::{DnsHandle, DnsMultiplexer};
-use hickory_proto::op::{DnsRequest, Message, OpCode, Query, ResponseCode};
+use hickory_net::{DnsRequest, NetError};
+use hickory_proto::op::{Message, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::{A, OPT};
 use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use hickory_server::Server;

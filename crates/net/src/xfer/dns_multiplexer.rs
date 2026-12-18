@@ -27,10 +27,14 @@ use tracing::debug;
 use super::{
     BufDnsStreamHandle, DnsClientStream, DnsExchangeStream, DnsResponseStream, ignore_send,
 };
-use crate::proto::op::{DnsRequest, DnsResponse, SerialMessage};
 #[cfg(feature = "__dnssec")]
 use crate::proto::rr::{TSigVerifier, TSigner};
-use crate::{DnsStreamHandle, error::NetError, runtime::Time};
+use crate::{
+    DnsRequest, DnsStreamHandle,
+    error::NetError,
+    proto::op::{DnsResponse, SerialMessage},
+    runtime::Time,
+};
 
 struct ActiveRequest {
     // the completion is the channel for a response to the original request
@@ -393,7 +397,8 @@ mod test {
     use test_support::subscribe;
 
     use super::*;
-    use crate::proto::op::{DnsRequestOptions, Message, Query};
+    use crate::DnsRequestOptions;
+    use crate::proto::op::{Message, Query};
     use crate::proto::rr::rdata::{NS, SOA};
     use crate::proto::rr::{Name, RData, Record, RecordType};
     use crate::proto::serialize::binary::BinEncodable;

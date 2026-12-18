@@ -16,12 +16,13 @@ use std::{
 use bytes::Buf;
 use futures_util::{AsyncRead, AsyncWrite};
 use hickory_net::{
+    DnsRequest,
     runtime::{DnsTcpStream, DnsUdpSocket, RuntimeProvider, TokioHandle, TokioTime},
     tls::default_provider,
     xfer::{DnsHandle, DnsRequestSender, DnsResponseStream, Protocol},
 };
 use hickory_proto::{
-    op::{DnsRequest, Message, OpCode, Query, ResponseCode},
+    op::{Message, OpCode, Query, ResponseCode},
     rr::{
         Name, RData, Record, RecordType,
         rdata::{A, CNAME, NS, SOA, TXT},

@@ -23,8 +23,9 @@ use futures_util::stream::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
+use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DnsRequest, DnsResponse, SerialMessage};
+use crate::proto::op::{DnsResponse, SerialMessage};
 use crate::runtime::Time;
 
 mod dns_exchange;

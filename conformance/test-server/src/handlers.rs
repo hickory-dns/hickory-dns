@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use data_encoding::BASE32_DNSSEC;
 use hickory_net::{
-    client::Client, runtime::TokioRuntimeProvider, tcp::TcpClientStream, xfer::DnsHandle,
+    DnsRequest, DnsRequestOptions, client::Client, runtime::TokioRuntimeProvider,
+    tcp::TcpClientStream, xfer::DnsHandle,
 };
 use hickory_proto::{
     dnssec::{
@@ -12,7 +13,7 @@ use hickory_proto::{
         crypto::EcdsaSigningKey,
         rdata::{DNSKEY, DNSSECRData, NSEC, NSEC3, NSEC3PARAM, RRSIG},
     },
-    op::{DnsRequest, DnsRequestOptions, Edns, Message, MessageType, Query, ResponseCode},
+    op::{Edns, Message, MessageType, Query, ResponseCode},
     rr::{
         DNSClass, RData, Record, RecordSet, RecordType,
         domain::Name,

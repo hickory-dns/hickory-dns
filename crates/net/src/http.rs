@@ -21,8 +21,9 @@ use http::{
 };
 use tracing::{debug, warn};
 
+use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DnsRequest, DnsResponse, OpCode};
+use crate::proto::op::{DnsResponse, OpCode};
 use crate::xfer::DnsResponseStream;
 
 pub(crate) struct RequestContext {

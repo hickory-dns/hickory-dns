@@ -13,12 +13,12 @@ use test_support::{
 };
 
 use hickory_net::{
-    NetworkConfig, NetworkContext,
+    DnsRequestOptions, NetworkConfig, NetworkContext,
     xfer::{DnsHandle, Protocol},
 };
 use hickory_proto::{
     ProtoError,
-    op::{DnsRequestOptions, Message, Query, ResponseCode},
+    op::{Message, Query, ResponseCode},
     rr::{Name, RecordType},
 };
 use hickory_resolver::{

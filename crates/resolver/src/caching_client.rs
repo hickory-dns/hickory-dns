@@ -19,9 +19,9 @@ use crate::proto::dnssec::DnssecSummary;
 use crate::{
     cache::{MAX_TTL, ResponseCache, TtlConfig},
     lookup::Lookup,
-    net::{DnsError, NetError, NoRecords, xfer::DnsHandle},
+    net::{DnsError, DnsRequestOptions, NetError, NoRecords, xfer::DnsHandle},
     proto::{
-        op::{DnsRequestOptions, DnsResponse, Message, OpCode, Query, ResponseCode},
+        op::{DnsResponse, Message, OpCode, Query, ResponseCode},
         rr::{
             DNSClass, Name, RData, Record, RecordRef, RecordType,
             domain::ResolverUsage,

@@ -1,8 +1,8 @@
-use hickory_net::DnsHandle;
 use hickory_net::client::Client;
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::udp::UdpClientStream;
-use hickory_proto::op::{DEFAULT_MAX_PAYLOAD_LEN, DnsRequest, Edns, Message, Query};
+use hickory_net::{DnsHandle, DnsRequest};
+use hickory_proto::op::{DEFAULT_MAX_PAYLOAD_LEN, Edns, Message, Query};
 use hickory_proto::rr::rdata::{A, SOA};
 use hickory_proto::rr::{Name, RData, Record, RecordSet, RecordType, RrKey};
 use hickory_server::Server;

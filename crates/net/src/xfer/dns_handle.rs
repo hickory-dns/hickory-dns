@@ -12,8 +12,9 @@ use core::future::Future;
 use tracing::debug;
 
 use crate::{
+    DnsRequest, DnsRequestOptions,
     error::NetError,
-    proto::op::{DnsRequest, DnsRequestOptions, DnsResponse, Query, SerialMessage},
+    proto::op::{DnsResponse, Query, SerialMessage},
     runtime::RuntimeProvider,
 };
 
