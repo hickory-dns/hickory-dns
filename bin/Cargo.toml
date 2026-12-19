@@ -105,6 +105,9 @@ tikv-jemallocator = { workspace = true, optional = true }
 libc.workspace = true
 sd-notify = { workspace = true, optional = true }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
+
 [dev-dependencies]
 bytes.workspace = true
 futures-executor = { workspace = true, default-features = false, features = ["std"] }
