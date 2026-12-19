@@ -198,6 +198,34 @@ async fn bogus_nodata_unrelated_insecure_record() {
     );
 }
 
+/// A bounded number of the RRSIGs over a DNSKEY RRset are validated. Each one costs a signature
+/// verification against the authenticated keys in the RRset, so an authoritative server could
+/// otherwise charge a validator an arbitrary amount of work for one query.
+#[tokio::test]
+async fn dnskey_rrsig_limit() {
+    subscribe();
+
+    let child = Name::from_ascii("child.example.com.").unwrap();
+
+    // A handful of RRSIGs ahead of the valid one is still within the limit.
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    let answers = padded_dnskey_rrset(&fixture.root, 4);
+    fixture.respond(&Name::root(), RecordType::DNSKEY, answers, []);
+    fixture.respond(&child, RecordType::DS, [], []);
+    let (handle, _) = fixture.build();
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Insecure);
+
+    // Past the limit, the valid RRSIG at the end is never reached.
+    let mut fixture = MockHandleBuilder::new(Parent::Insecure);
+    let answers = padded_dnskey_rrset(&fixture.root, 64);
+    fixture.respond(&Name::root(), RecordType::DNSKEY, answers, []);
+    fixture.respond(&child, RecordType::DS, [], []);
+    let (handle, _) = fixture.build();
+    let response = lookup_child_a(&handle).await.unwrap();
+    assert_eq!(response.answers[0].proof, Proof::Bogus);
+}
+
 #[tokio::test]
 async fn cname_loop_error() {
     subscribe();
@@ -401,6 +429,29 @@ fn sign(records: impl IntoIterator<Item = Record>, signer: &DnssecSigner) -> Vec
         TTL,
         RData::DNSSEC(DNSSECRData::RRSIG(rrsig)),
     ));
+    records
+}
+
+/// The signed root DNSKEY RRset, with `unverifiable` RRSIGs placed ahead of the valid one.
+fn padded_dnskey_rrset(signer: &DnssecSigner, unverifiable: usize) -> Vec<Record> {
+    let mut records = sign([dnskey(signer)], signer);
+    let valid = records.pop().expect("sign() appends an RRSIG");
+    let RData::DNSSEC(DNSSECRData::RRSIG(rrsig)) = &valid.data else {
+        unreachable!("sign() appends an RRSIG");
+    };
+
+    // The same signature inputs, so each of these reaches a signature verification, paired with a
+    // signature that does not pass it.
+    let padding = RRSIG::from_sig(rrsig.input().clone(), vec![0; rrsig.sig().len()]);
+    for _ in 0..unverifiable {
+        records.push(Record::from_rdata(
+            valid.name.clone(),
+            TTL,
+            RData::DNSSEC(DNSSECRData::RRSIG(padding.clone())),
+        ));
+    }
+
+    records.push(valid);
     records
 }
 
