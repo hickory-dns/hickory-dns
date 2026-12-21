@@ -692,13 +692,13 @@ impl ServerSetup<'_> {
         Ok(())
     }
 
-    /// Computes the timeout to be passed to `TimeoutStream`.
+    /// Computes the timeout to be passed to the TCP and TLS transports.
     ///
     /// This adds the request timeout and idle timeout together, or returns None if either timeout
-    /// has been disabled. Since `TimeoutStream` applies a timeout to the combination of waiting
-    /// for the next request to begin and waiting for the request to be read to the end, we need
-    /// to combine these two timeout configuration parameters. If either timeout has been disabled,
-    /// then `TimeoutStream`'s timeout should be disabled entirely.
+    /// has been disabled. The transport applies it to the combination of waiting for the next
+    /// request to begin and waiting for the request to be read to the end, so we need to combine
+    /// these two timeout configuration parameters. If either timeout has been disabled, the
+    /// transport timeout should be disabled entirely.
     fn stream_timeout(&self) -> Option<Duration> {
         match (self.request_timeout, self.idle_timeout) {
             (Some(request_timeout), Some(idle_timeout)) => Some(request_timeout + idle_timeout),

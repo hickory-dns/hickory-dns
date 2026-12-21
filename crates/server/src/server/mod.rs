@@ -27,12 +27,6 @@ use ipnet::IpNet;
 #[cfg(feature = "__tls")]
 use rustls::{ServerConfig, server::ResolvesServerCert};
 use tokio::task::JoinSet;
-#[cfg(any(
-    feature = "__tls",
-    feature = "__quic",
-    feature = "__https",
-    feature = "__h3"
-))]
 use tokio::time::{error::Elapsed, timeout};
 #[cfg(feature = "__tls")]
 use tokio_rustls::TlsAcceptor;
@@ -76,8 +70,6 @@ mod quic_handler;
 pub use quic_handler::Quic;
 mod request_handler;
 pub use request_handler::{Request, RequestHandler, ResponseInfo};
-mod timeout_stream;
-pub use timeout_stream::TimeoutStream;
 
 // TODO, would be nice to have a Slab for buffers here...
 /// A Futures based implementation of a DNS server
@@ -505,15 +497,18 @@ async fn stream_handler(
     stream_timeout: Option<Duration>,
     cx: &ServerContext<impl RequestHandler>,
 ) {
-    let (buf_stream, stream_handle) = TcpStream::from_stream(stream, src_addr);
-    let mut timeout_stream = TimeoutStream::new(buf_stream, stream_timeout);
+    let (mut stream, stream_handle) = TcpStream::from_stream(stream, src_addr);
 
-    while let Some(message) = timeout_stream.next().await {
-        let message = match message {
-            Ok(message) => message,
-            Err(error) => {
+    loop {
+        let message = match optional_timeout(stream_timeout, stream.next()).await {
+            Ok(Some(Ok(message))) => message,
+            Ok(None) => return,
+            Ok(Some(Err(error))) => {
                 debug!(%src_addr, %error, "error in {protocol} request stream");
-                // we're going to bail on this connection...
+                return;
+            }
+            Err(_) => {
+                debug!(%src_addr, "timeout waiting for {protocol} request");
                 return;
             }
         };
@@ -960,12 +955,6 @@ fn is_unrecoverable_socket_error(err: &io::Error) -> bool {
 }
 
 /// Optionally applies a timeout to a future.
-#[cfg(any(
-    feature = "__tls",
-    feature = "__quic",
-    feature = "__https",
-    feature = "__h3"
-))]
 async fn optional_timeout<T>(
     timeout_opt: Option<Duration>,
     future: impl Future<Output = T>,

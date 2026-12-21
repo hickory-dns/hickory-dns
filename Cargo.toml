@@ -76,8 +76,8 @@ webpki-roots = "1"
 # net proto
 quinn = { version = "0.11.2", default-features = false }
 h2 = "0.4.0"
-h3 = "0.0.8"
-h3-quinn = "0.0.10"
+h3 = "0.0.9"
+h3-quinn = "0.0.12"
 http = "1.1"
 
 # systemd

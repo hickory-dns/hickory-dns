@@ -11,16 +11,15 @@ use core::mem;
 use core::net::SocketAddr;
 use core::pin::Pin;
 use core::task::{Context, Poll};
-use core::time::Duration;
 use std::io;
 
 use futures_io::IoSlice;
 use futures_util::stream::Stream;
-use futures_util::{self, future::Future, ready};
+use futures_util::{self, ready};
 use tracing::{debug, trace};
 
 use crate::proto::op::SerialMessage;
-use crate::runtime::{DnsTcpStream, Time};
+use crate::runtime::DnsTcpStream;
 use crate::xfer::{BufDnsStreamHandle, StreamReceiver};
 
 /// Current state while writing to the remote of the TCP connection
@@ -79,22 +78,6 @@ impl<S: DnsTcpStream> TcpStream<S> {
         self.peer_addr
     }
 
-    fn pollable_split(
-        &mut self,
-    ) -> (
-        &mut S,
-        &mut StreamReceiver,
-        &mut Option<WriteTcpState>,
-        &mut ReadTcpState,
-    ) {
-        (
-            &mut self.socket,
-            &mut self.outbound_messages,
-            &mut self.send_state,
-            &mut self.read_state,
-        )
-    }
-
     /// Initializes a TcpStream with an established connection.
     ///
     /// Uses the default buffer size (32) for the outbound message queue.
@@ -105,27 +88,6 @@ impl<S: DnsTcpStream> TcpStream<S> {
     /// * `peer_addr` - address of the remote peer
     pub fn from_stream(stream: S, peer_addr: SocketAddr) -> (Self, BufDnsStreamHandle) {
         let (message_sender, outbound_messages) = BufDnsStreamHandle::new(peer_addr);
-        let stream = Self::from_stream_with_receiver(stream, peer_addr, outbound_messages);
-        (stream, message_sender)
-    }
-
-    /// Initializes a TcpStream with an established connection and explicit buffer size.
-    ///
-    /// Use this when you need a larger buffer to handle high message rates without
-    /// dropping messages due to backpressure.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - the established IO stream for communication
-    /// * `peer_addr` - address of the remote peer
-    /// * `buffer_size` - maximum number of messages that can be queued for sending
-    pub fn from_stream_with_buffer_size(
-        stream: S,
-        peer_addr: SocketAddr,
-        buffer_size: usize,
-    ) -> (Self, BufDnsStreamHandle) {
-        let (message_sender, outbound_messages) =
-            BufDnsStreamHandle::with_buffer_size(peer_addr, buffer_size);
         let stream = Self::from_stream_with_receiver(stream, peer_addr, outbound_messages);
         (stream, message_sender)
     }
@@ -147,70 +109,21 @@ impl<S: DnsTcpStream> TcpStream<S> {
             peer_addr,
         }
     }
-
-    /// Creates a new future of the eventually establish a IO stream connection or fail trying
-    ///
-    /// # Arguments
-    ///
-    /// * `future` - underlying stream future which this tcp stream relies on
-    /// * `name_server` - the IP and Port of the DNS server to connect to
-    /// * `timeout` - connection timeout
-    pub fn with_future<F: Future<Output = Result<S, io::Error>> + Send + 'static>(
-        future: F,
-        name_server: SocketAddr,
-        timeout: Duration,
-    ) -> (
-        impl Future<Output = Result<Self, io::Error>> + Send,
-        BufDnsStreamHandle,
-    ) {
-        let (message_sender, outbound_messages) = BufDnsStreamHandle::new(name_server);
-        let stream_fut = Self::connect_with_future(future, name_server, timeout, outbound_messages);
-
-        (stream_fut, message_sender)
-    }
-
-    async fn connect_with_future<F: Future<Output = Result<S, io::Error>> + Send + 'static>(
-        future: F,
-        name_server: SocketAddr,
-        timeout: Duration,
-        outbound_messages: StreamReceiver,
-    ) -> Result<Self, io::Error> {
-        let socket = S::Time::timeout(timeout, future).await??;
-        debug!("TCP connection established to: {}", name_server);
-        Ok(Self {
-            socket,
-            outbound_messages,
-            send_state: None,
-            read_state: ReadTcpState::LenBytes {
-                pos: 0,
-                bytes: [0u8; 2],
-            },
-            peer_addr: name_server,
-        })
-    }
 }
 
-impl<S: DnsTcpStream> Stream for TcpStream<S> {
-    type Item = io::Result<SerialMessage>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let peer = self.peer_addr;
-        let (socket, outbound_messages, send_state, read_state) = self.pollable_split();
-        let mut socket = Pin::new(socket);
-        let mut outbound_messages = Pin::new(outbound_messages);
-
-        // this will not accept incoming data while there is data to send
-        //  makes this self throttling.
-        // TODO: it might be interesting to try and split the sending and receiving futures.
+impl<S: DnsTcpStream> TcpStream<S> {
+    /// Writes queued messages until all are written and flushed, or the socket is not ready.
+    fn poll_send(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut socket = Pin::new(&mut self.socket);
         loop {
             // in the case we are sending, send it all?
-            if send_state.is_some() {
+            if self.send_state.is_some() {
                 // sending...
-                match send_state {
+                match &mut self.send_state {
                     Some(WriteTcpState::LenBytes { pos, length, bytes }) => {
                         let wrote = ready!(socket.as_mut().poll_write_vectored(
                             cx,
-                            &[IoSlice::new(&length[*pos..]), IoSlice::new(bytes)]
+                            &[IoSlice::new(&length[*pos..]), IoSlice::new(bytes)],
                         ))?;
                         *pos += wrote;
                     }
@@ -225,40 +138,40 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
                 }
 
                 // get current state
-                let current_state = send_state.take();
+                let current_state = self.send_state.take();
 
                 // switch states
                 match current_state {
                     Some(WriteTcpState::LenBytes { pos, length, bytes }) => {
                         if pos < length.len() {
-                            *send_state = Some(WriteTcpState::LenBytes { pos, length, bytes });
+                            self.send_state = Some(WriteTcpState::LenBytes { pos, length, bytes });
                         } else if pos < length.len() + bytes.len() {
-                            *send_state = Some(WriteTcpState::Bytes {
+                            self.send_state = Some(WriteTcpState::Bytes {
                                 pos: pos - length.len(),
                                 bytes,
                             });
                         } else {
-                            *send_state = Some(WriteTcpState::Flushing);
+                            self.send_state = Some(WriteTcpState::Flushing);
                         }
                     }
                     Some(WriteTcpState::Bytes { pos, bytes }) => {
                         if pos < bytes.len() {
-                            *send_state = Some(WriteTcpState::Bytes { pos, bytes });
+                            self.send_state = Some(WriteTcpState::Bytes { pos, bytes });
                         } else {
                             // At this point we successfully delivered the entire message.
                             //  flush
-                            *send_state = Some(WriteTcpState::Flushing);
+                            self.send_state = Some(WriteTcpState::Flushing);
                         }
                     }
                     Some(WriteTcpState::Flushing) => {
                         // At this point we successfully delivered the entire message.
-                        send_state.take();
+                        self.send_state.take();
                     }
                     None => (),
                 };
             } else {
                 // then see if there is more to send
-                match outbound_messages.as_mut().poll_next(cx)
+                match Pin::new(&mut self.outbound_messages).poll_next(cx)
                     // .map_err(|()| io::Error::new(io::ErrorKind::Other, "unknown"))?
                 {
                     // already handled above, here to make sure the poll() pops the next message
@@ -268,28 +181,28 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
 
                         // This is an error if the destination is not our peer (this is TCP after all)
                         //  This will kill the connection...
-                        if peer != dst {
-                            return Poll::Ready(Some(Err(io::Error::new(
+                        if self.peer_addr != dst {
+                            return Poll::Ready(Err(io::Error::new(
                                 io::ErrorKind::InvalidData,
-                                format!("mismatched peer: {peer} and dst: {dst}"),
-                            ))));
+                                format!("mismatched peer: {} and dst: {dst}", self.peer_addr),
+                            )));
                         }
 
                         // will return if the socket will block
                         // the length is 16 bits
                         let Ok(len) = u16::try_from(buffer.len()) else {
-                            return Poll::Ready(Some(Err(io::Error::new(
+                            return Poll::Ready(Err(io::Error::new(
                                 io::ErrorKind::InvalidData,
                                 format!(
                                     "message of {} bytes does not fit the 16-bit TCP length prefix",
                                     buffer.len()
                                 ),
-                            ))));
+                            )));
                         };
                         let len = len.to_be_bytes();
 
                         debug!("sending message len: {} to: {}", buffer.len(), dst);
-                        *send_state = Some(WriteTcpState::LenBytes {
+                        self.send_state = Some(WriteTcpState::LenBytes {
                             pos: 0,
                             length: len,
                             bytes: buffer,
@@ -297,23 +210,35 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
                     }
                     // now we get to drop through to the receives...
                     // TODO: should we also return None if there are no more messages to send?
-                    Poll::Pending => break,
+                    Poll::Pending => return Poll::Ready(Ok(())),
                     Poll::Ready(None) => {
                         debug!("no messages to send");
-                        break;
+                        return Poll::Ready(Ok(()));
                     }
                 }
             }
         }
+    }
+}
 
-        let mut ret_buf = None;
+impl<S: DnsTcpStream> Stream for TcpStream<S> {
+    type Item = io::Result<SerialMessage>;
 
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = &mut *self;
+
+        // Queued messages are written before anything is read.
+        if let Err(error) = ready!(this.poll_send(cx)) {
+            return Poll::Ready(Some(Err(error)));
+        }
+
+        let mut socket = Pin::new(&mut this.socket);
         // this will loop while there is data to read, or the data has been read, or an IO
         //  event would block
-        while ret_buf.is_none() {
+        loop {
             // Evaluates the next state. If None is the result, then no state change occurs,
             //  if Some(_) is returned, then that will be used as the next state.
-            let new_state: Option<ReadTcpState> = match read_state {
+            let new_state: Option<ReadTcpState> = match &mut this.read_state {
                 ReadTcpState::LenBytes { pos, bytes } => {
                     // debug!("reading length {}", bytes.len());
                     let read = ready!(socket.as_mut().poll_read(cx, &mut bytes[*pos..]))?;
@@ -381,22 +306,13 @@ impl<S: DnsTcpStream> Stream for TcpStream<S> {
             // this will move to the next state,
             //  if it was a completed receipt of bytes, then it will move out the bytes
             if let Some(state) = new_state {
-                if let ReadTcpState::Bytes { pos, bytes } = mem::replace(read_state, state) {
+                if let ReadTcpState::Bytes { pos, bytes } =
+                    mem::replace(&mut this.read_state, state)
+                {
                     assert_eq!(pos, bytes.len());
-                    ret_buf = Some(bytes);
+                    return Poll::Ready(Some(Ok(SerialMessage::new(bytes, this.peer_addr))));
                 }
             }
-        }
-
-        // if the buffer is ready, return it, if not we're Pending
-        if let Some(buffer) = ret_buf {
-            let src_addr = self.peer_addr;
-            Poll::Ready(Some(Ok(SerialMessage::new(buffer, src_addr))))
-        } else {
-            debug!("bottomed out");
-            // at a minimum the outbound_messages should have been polled,
-            //  which will wake this future up later...
-            Poll::Pending
         }
     }
 }

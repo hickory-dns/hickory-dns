@@ -632,8 +632,15 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
                 .find(|r| r.record_type() == RecordType::NS)
             {
                 let zone_name = LowerName::from(&ns_record.name);
-                self.delegation_cache
-                    .insert(zone_name, response.clone(), now);
+                if let Some(parent_zone) = ns.zone() {
+                    // Check that this zone didn't give us a referral to itself. Otherwise, this
+                    // could potentially be used in a ghost domain attack to extend the TTL of a
+                    // cache entry from a different name server.
+                    if parent_zone.zone_of(&zone_name) && &*zone_name != parent_zone {
+                        self.delegation_cache
+                            .insert(zone_name, response.clone(), now);
+                    }
+                }
             }
         } else {
             self.response_cache.insert(query, Ok(response.clone()), now);
