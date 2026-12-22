@@ -21,6 +21,7 @@ use std::{
 };
 
 use anyhow::Context;
+use fastbloom::BloomFilter;
 use serde::Deserialize;
 use tracing::{info, trace, warn};
 
@@ -100,7 +101,7 @@ impl BlocklistZoneHandler {
         let mut handler = Self {
             origin: origin.into(),
             store: if config.bloom_filter {
-                BlocklistStore::Hashed(HashedBlocklist::default())
+                BlocklistStore::Hashed(Box::default())
             } else {
                 BlocklistStore::Names(HashSet::new())
             },
@@ -442,7 +443,7 @@ impl ZoneHandler for BlocklistZoneHandler {
 /// How block list entries are stored in memory.
 enum BlocklistStore {
     /// Each entry as a 64-bit hash, behind a Bloom filter.
-    Hashed(HashedBlocklist),
+    Hashed(Box<HashedBlocklist>),
     /// Each entry as a domain name.
     Names(HashSet<LowerName>),
 }
@@ -538,18 +539,17 @@ impl NameHasher {
 
 /// A set of name hashes: a sorted `Vec<u64>` (8 bytes per name) with a Bloom filter in front.
 ///
-/// Most queried names are not blocked.  The Bloom filter rejects most of them with two memory
-/// reads instead of a binary search, which takes one cache miss per step on a large list.  It
-/// uses at least 16 bits per name, rounded up to a power of two, and k = 2: the two bit indices
-/// are the two 32-bit halves of the name's hash.  This gives about 1.4% false positives at 16 bits
-/// per name.  A false positive only costs a binary search; it never blocks a name.
+/// Most queried names are not blocked.  The Bloom filter rejects most of them before the binary
+/// search, which takes one cache miss per step on a large list.  It uses 16 bits per name and two
+/// hash functions, for about 1.4% false positives.  More hash functions would lower that rate,
+/// but make every rejection slower, and a false positive only costs a binary search: it never
+/// blocks a name.
 #[derive(Default)]
 struct HashedNameSet {
     /// Sorted and deduplicated after `rebuild()`.
     hashes: Vec<u64>,
-    bloom: Vec<u64>,
-    /// Number of bits in `bloom` minus one; the number of bits is a power of two.
-    bloom_mask: usize,
+    /// `None` while the set is empty.
+    bloom: Option<BloomFilter>,
 }
 
 impl HashedNameSet {
@@ -564,22 +564,16 @@ impl HashedNameSet {
         self.hashes.dedup();
         self.hashes.shrink_to_fit();
 
-        if self.hashes.is_empty() {
-            self.bloom = Vec::new();
-            self.bloom_mask = 0;
-            return;
-        }
-
-        let bits = (self.hashes.len() * Self::BLOOM_BITS_PER_ENTRY)
-            .next_power_of_two()
-            .max(64);
-        self.bloom = vec![0; bits / 64];
-        self.bloom_mask = bits - 1;
-        for &hash in &self.hashes {
-            for bit in self.bloom_bits(hash) {
-                self.bloom[bit / 64] |= 1 << (bit % 64);
+        // `BloomFilter::with_num_bits()` panics if it is given zero bits.
+        self.bloom = (!self.hashes.is_empty()).then(|| {
+            let mut bloom =
+                BloomFilter::with_num_bits(self.hashes.len() * Self::BLOOM_BITS_PER_ENTRY)
+                    .hashes(Self::BLOOM_HASHES);
+            for &hash in &self.hashes {
+                bloom.insert_hash(hash);
             }
-        }
+            bloom
+        });
     }
 
     fn contains(&self, hash: u64) -> bool {
@@ -590,27 +584,18 @@ impl HashedNameSet {
         self.hashes.len()
     }
 
-    /// Whether both of the hash's bits are set in the Bloom filter.  If not, the set does not
-    /// contain the hash.
+    /// Whether the Bloom filter may contain the hash.  If not, the set does not contain it.
     fn bloom_contains(&self, hash: u64) -> bool {
-        !self.bloom.is_empty()
-            && self
-                .bloom_bits(hash)
-                .iter()
-                .all(|&bit| self.bloom[bit / 64] & (1 << (bit % 64)) != 0)
+        self.bloom
+            .as_ref()
+            .is_some_and(|bloom| bloom.contains_hash(hash))
     }
 
-    /// The Bloom filter bits of a hash.  Truncating each half of the hash to `usize` is lossless
-    /// after masking, since the mask is below the number of bits in the filter.
-    fn bloom_bits(&self, hash: u64) -> [usize; 2] {
-        [
-            hash as usize & self.bloom_mask,
-            (hash >> 32) as usize & self.bloom_mask,
-        ]
-    }
-
-    /// Minimum number of Bloom filter bits per entry.
+    /// Number of Bloom filter bits per entry.
     const BLOOM_BITS_PER_ENTRY: usize = 16;
+
+    /// Number of Bloom filter hash functions.
+    const BLOOM_HASHES: u32 = 2;
 }
 
 /// Consult action enum.  Controls how consult lookups are handled.
