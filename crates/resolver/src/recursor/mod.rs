@@ -468,9 +468,6 @@ impl<P: ConnectionProvider> ValidatingRecursor<P> {
             {
                 self.metrics.cache_hit_counter.increment(1);
                 self.metrics
-                    .dnssec_metrics
-                    .increment_proof_counter(&response);
-                self.metrics
                     .validated_cache_size
                     .set(self.validated_response_cache.entry_count() as f64);
             }
@@ -482,6 +479,10 @@ impl<P: ConnectionProvider> ValidatingRecursor<P> {
             // if the cached response is a referral, or if any record is indeterminate, fall
             // through and perform DNSSEC validation
             if response.authoritative && none_indeterminate {
+                #[cfg(feature = "metrics")]
+                self.metrics
+                    .dnssec_metrics
+                    .increment_proof_counter(&response);
                 let result = response.maybe_strip_dnssec_records(query_has_dnssec_ok);
                 #[cfg(feature = "metrics")]
                 self.metrics

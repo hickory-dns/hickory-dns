@@ -1151,6 +1151,7 @@ mod for_dnssec {
             };
 
             let mut msg = Message::query();
+            msg.metadata.authoritative = response.authoritative;
 
             msg.add_answers(response.answers.iter().cloned());
             msg.add_authorities(response.authorities.iter().cloned());
