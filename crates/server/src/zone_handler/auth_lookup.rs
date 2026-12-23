@@ -134,10 +134,8 @@ impl<'a> IntoIterator for &'a AuthLookup {
 
 /// An iterator over a ZoneHandler lookup
 #[non_exhaustive]
-#[derive(Default)]
 pub enum AuthLookupIter<'r> {
     /// The empty set
-    #[default]
     Empty,
     /// An iteration over a set of Records
     Records(LookupRecordsIter<'r>),
