@@ -299,13 +299,13 @@ impl DNSKEY {
         {
             let mut encoder = BinEncoder::new(&mut buf);
             encoder.name_encoding = NameEncoding::UncompressedLowercase;
-            if let Err(e) = name
+            if let Err(error) = name
                 .to_lowercase()
                 .emit(&mut encoder)
                 .and_then(|_| self.emit(&mut encoder))
             {
-                tracing::warn!("error serializing dnskey: {e}");
-                return Err(format!("error serializing dnskey: {e}").into());
+                tracing::warn!(%error, "error serializing dnskey");
+                return Err(format!("error serializing dnskey: {error}").into());
             }
         }
 

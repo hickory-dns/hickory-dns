@@ -724,7 +724,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         //  subsequent to a failure of the server.
         if let Some(journal) = &*self.journal.lock().await {
             if let Err(error) = journal.insert_records(serial, records) {
-                error!("could not persist update records: {error}");
+                error!(%error, "could not persist update records");
                 return Err(ResponseCode::ServFail);
             }
         }
@@ -936,7 +936,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         };
 
         if let Err(error) = journal.insert_record(new_serial, soa_record) {
-            error!("could not persist updated SOA record: {error}");
+            error!(%error, "could not persist updated SOA record");
             return Err(ResponseCode::ServFail);
         }
 

@@ -907,8 +907,8 @@ impl InnerInMemory {
 
             let rrsig = match RRSIG::from_rrset(rr_set, zone_class, inception, signer) {
                 Ok(rrsig) => rrsig,
-                Err(err) => {
-                    error!("could not create RRSIG for rrset: {err}");
+                Err(error) => {
+                    error!(%error, "could not create RRSIG for rrset");
                     continue;
                 }
             };

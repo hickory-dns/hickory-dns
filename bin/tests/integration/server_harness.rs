@@ -183,8 +183,8 @@ impl TestServer {
                         print!("SRV: {line}");
                         line.clear();
                     }
-                    Err(err) => {
-                        warn!("could not read remaining stdout: {err}");
+                    Err(error) => {
+                        warn!(%error, "could not read remaining stdout");
                         break;
                     }
                 }

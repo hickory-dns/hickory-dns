@@ -71,8 +71,8 @@ impl<'a> RrsetVerificationContext<'a> {
 
             let tag = match dnskey.data().calculate_key_tag() {
                 Ok(tag) => tag,
-                Err(e) => {
-                    warn!("unable to calculate key tag: {e:?}; skipping key");
+                Err(error) => {
+                    warn!(%error, "unable to calculate key tag; skipping key");
                     return None;
                 }
             };
@@ -81,7 +81,7 @@ impl<'a> RrsetVerificationContext<'a> {
                 Some(n_keys) => {
                     *n_keys += 1;
                     if *n_keys > MAX_KEY_TAG_COLLISIONS {
-                        warn!("too many ({n_keys}) DNSKEYs with key tag {tag}; skipping");
+                        warn!(n_keys, tag, "too many DNSKEYs with same key tag; skipping");
                         return None;
                     }
                 }

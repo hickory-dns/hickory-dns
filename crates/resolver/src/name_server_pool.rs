@@ -962,8 +962,8 @@ mod opportunistic_encryption_persistence {
             loop {
                 T::delay_for(*save_interval).await;
                 trace!(path = %path.display(), ?save_interval, "persisting opportunistic encryption state");
-                if let Err(e) = self.save(&*cx.transport_state.lock().await) {
-                    error!("failed to save opportunistic encryption state: {e}");
+                if let Err(error) = self.save(&*cx.transport_state.lock().await) {
+                    error!(%error, "failed to save opportunistic encryption state");
                 }
             }
         }
