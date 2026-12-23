@@ -85,8 +85,9 @@ impl ActiveRequest {
     }
 
     /// Sends an error
-    fn complete_with_error(mut self, error: NetError) {
-        ignore_send(self.completion.try_send(Err(error)));
+    fn complete_with_error(self, error: NetError) {
+        // Each sender has a guaranteed slot, so a clone can send even if the channel is full.
+        ignore_send(self.completion.clone().try_send(Err(error)));
     }
 }
 
@@ -810,6 +811,20 @@ mod test {
             r = response.take(1).try_collect::<Vec<_>>() => r.unwrap(),
         };
         assert_eq!(response.len(), 1);
+    }
+
+    /// A requester that has left its channel full still learns that the request timed out.
+    #[tokio::test(start_paused = true)]
+    async fn test_multiplexer_reports_timeout_to_a_slow_requester() {
+        subscribe();
+        let (query, answers) = a_query_answers(50);
+        let mut multiplexer = get_mocked_multiplexer(answers).await;
+        let response = multiplexer.send(query);
+        tokio::time::timeout(Duration::from_secs(1), multiplexer.next())
+            .await
+            .unwrap_err();
+        let responses = response.collect::<Vec<_>>().await;
+        assert!(matches!(responses.last(), Some(Err(NetError::Timeout))));
     }
 
     #[tokio::test]
