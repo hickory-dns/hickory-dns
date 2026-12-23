@@ -286,10 +286,11 @@ impl<R: ConnectionProvider> Resolver<R> {
             }
 
             for search in self.search.iter().rev() {
-                let name_search = name.clone().append_domain(search);
+                let name_search = name.clone().append_name(search);
 
                 match name_search {
-                    Ok(name_search) => {
+                    Ok(mut name_search) => {
+                        name_search.set_fqdn(true);
                         if !names.contains(&name_search) {
                             names.push(name_search);
                         }
@@ -302,10 +303,11 @@ impl<R: ConnectionProvider> Resolver<R> {
             }
 
             if let Some(domain) = &self.domain {
-                let name_search = name.clone().append_domain(domain);
+                let name_search = name.clone().append_name(domain);
 
                 match name_search {
-                    Ok(name_search) => {
+                    Ok(mut name_search) => {
+                        name_search.set_fqdn(true);
                         if !names.contains(&name_search) {
                             names.push(name_search);
                         }

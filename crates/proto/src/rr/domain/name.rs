@@ -259,18 +259,12 @@ impl Name {
     ///
     /// let local = Name::from_str("www").unwrap();
     /// let domain = Name::from_str("example.com").unwrap();
-    /// assert!(!domain.is_fqdn());
-    ///
     /// let name = local.clone().append_name(&domain).unwrap();
     /// assert_eq!(name, Name::from_str("www.example.com").unwrap());
-    /// assert!(!name.is_fqdn());
     ///
-    /// // see also `Name::append_domain`
     /// let domain = Name::from_str("example.com.").unwrap();
-    /// assert!(domain.is_fqdn());
     /// let name = local.append_name(&domain).unwrap();
     /// assert_eq!(name, Name::from_str("www.example.com.").unwrap());
-    /// assert!(name.is_fqdn());
     /// ```
     pub fn append_name(mut self, other: &Self) -> Result<Self, ProtoError> {
         for label in other.iter() {
@@ -279,29 +273,6 @@ impl Name {
 
         self.is_fqdn = other.is_fqdn;
         Ok(self)
-    }
-
-    /// Appends the `domain` to `self`, making the new `Name` an FQDN
-    ///
-    /// This is an alias for `append_name` with the added effect of marking the new `Name` as
-    /// a fully-qualified-domain-name.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use std::str::FromStr;
-    /// use hickory_proto::rr::domain::Name;
-    ///
-    /// let local = Name::from_str("www").unwrap();
-    /// let domain = Name::from_str("example.com").unwrap();
-    /// let name = local.append_domain(&domain).unwrap();
-    /// assert_eq!(name, Name::from_str("www.example.com.").unwrap());
-    /// assert!(name.is_fqdn())
-    /// ```
-    pub fn append_domain(self, domain: &Self) -> Result<Self, ProtoError> {
-        let mut this = self.append_name(domain)?;
-        this.set_fqdn(true);
-        Ok(this)
     }
 
     /// Creates a new Name with all labels lowercased
@@ -672,7 +643,9 @@ impl Name {
         if label.is_empty() && !local.is_empty() {
             name.set_fqdn(true);
         } else if let Some(other) = origin {
-            return name.append_domain(other);
+            let mut output = name.append_name(other)?;
+            output.set_fqdn(true);
+            return Ok(output);
         }
 
         Ok(name)
@@ -2169,7 +2142,7 @@ mod tests {
         let sfx = Name::from_ascii("xxxxxxx.yyyyy.zzz").unwrap();
 
         let error = n
-            .append_domain(&sfx)
+            .append_name(&sfx)
             .expect_err("should have errored, too long");
 
         match error {
