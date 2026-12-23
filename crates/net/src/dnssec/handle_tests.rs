@@ -427,13 +427,10 @@ fn unsigned_soa(name: &Name) -> Record {
         name.clone(),
         TTL,
         RData::SOA(SOA::new(
-            Name::from_ascii("ns.")
-                .unwrap()
-                .append_domain(name)
-                .unwrap(),
+            Name::from_ascii("ns.").unwrap().append_name(name).unwrap(),
             Name::from_ascii("admin.")
                 .unwrap()
-                .append_domain(name)
+                .append_name(name)
                 .unwrap(),
             1,
             3600,
@@ -450,7 +447,7 @@ fn ns(name: &Name) -> Record {
         TTL,
         RData::NS(NS(Name::from_ascii("ns.")
             .unwrap()
-            .append_domain(name)
+            .append_name(name)
             .unwrap())),
     )
 }
