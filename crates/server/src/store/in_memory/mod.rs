@@ -39,7 +39,7 @@ use crate::{
         LookupRecords, ZoneHandler, ZoneTransfer, ZoneType,
     },
 };
-use anyhow::{Context, anyhow};
+use anyhow::Context;
 use hickory_proto::rr::TSigResponseContext;
 #[cfg(feature = "__dnssec")]
 use time::OffsetDateTime;
@@ -101,7 +101,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
                 RData::SOA(soa) => Some(soa),
                 _ => None,
             })
-            .ok_or_else(|| anyhow!("SOA record must be present: {origin}"))?;
+            .with_context(|| format!("SOA record must be present: {origin}"))?;
         let serial = soa.serial;
 
         let iter = records.into_values();
