@@ -306,7 +306,6 @@ impl<'a> IntoIterator for &'a LookupRecords {
 
 /// Iterator over lookup records
 #[non_exhaustive]
-#[derive(Default)]
 pub enum LookupRecordsIter<'r> {
     /// An iteration over a single RecordSet
     RecordsIter(RrsetRecords<'r>),
@@ -315,7 +314,6 @@ pub enum LookupRecordsIter<'r> {
     /// An iteration over a slice of records
     SliceIter(Iter<'r, Record>),
     /// An empty set
-    #[default]
     Empty,
 }
 
