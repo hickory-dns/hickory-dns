@@ -215,11 +215,11 @@ impl<S: DnsUdpSocket + 'static> SealedTransport for Udp<S> {
             debug!("received udp request from: {}", src_addr);
 
             // verify that the src address is safe for responses
-            if let Err(e) = sanitize_src_address(src_addr) {
+            if let Err(error) = sanitize_src_address(src_addr) {
                 warn!(
-                    "address can not be responded to {src_addr}: {e}",
-                    src_addr = src_addr,
-                    e = e
+                    %error,
+                    %src_addr,
+                    "address can not be responded to"
                 );
                 continue;
             }

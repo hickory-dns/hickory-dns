@@ -983,8 +983,8 @@ impl<P: ConnectionProvider> RecursorDnsHandle<P> {
         while let Some(next) = futures.next().await {
             let response = match next {
                 Ok(response) => response,
-                Err(e) => {
-                    warn!("append_ips_from_lookup: resolution failed failed: {e}");
+                Err(error) => {
+                    warn!(%error, "append_ips_from_lookup: resolution failed");
                     continue;
                 }
             };

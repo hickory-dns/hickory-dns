@@ -281,13 +281,13 @@ impl<C: DnsHandle> LookupContext<C> {
                 let ips = first.append(second);
                 Ok(ips)
             }
-            (Ok(ips), Err(e)) | (Err(e), Ok(ips)) => {
-                debug!("one of ipv4 or ipv6 lookup failed: {e}");
+            (Ok(ips), Err(error)) | (Err(error), Ok(ips)) => {
+                debug!(%error, "one of ipv4 or ipv6 lookup failed");
                 Ok(ips)
             }
-            (Err(e1), Err(e2)) => {
-                debug!("both of ipv4 or ipv6 lookup failed e1: {e1}, e2: {e2}");
-                Err(e1)
+            (Err(error_1), Err(error_2)) => {
+                debug!(%error_1, %error_2, "both of ipv4 and ipv6 lookups failed");
+                Err(error_1)
             }
         }
     }

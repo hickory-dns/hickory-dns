@@ -195,16 +195,16 @@ impl<P: RuntimeProvider> Future for NextRandomUdpSocket<P> {
                             io::ErrorKind::PermissionDenied | io::ErrorKind::AddrInUse
                         ) && this.attempted < ATTEMPT_RANDOM + 1 =>
                     {
-                        debug!("unable to bind port, attempt: {}: {io}", this.attempted);
+                        debug!(attempt = this.attempted, error = %io, "unable to bind port");
                         this.attempted += 1;
                         None
                     }
-                    Poll::Ready(Err(err)) => {
-                        debug!("failed to bind port: {err}");
-                        return Poll::Ready(Err(err));
+                    Poll::Ready(Err(error)) => {
+                        debug!(%error, "failed to bind port");
+                        return Poll::Ready(Err(error));
                     }
                     Poll::Pending => {
-                        debug!("unable to bind port, attempt: {}", this.attempted);
+                        debug!(attempt = this.attempted, "unable to bind port");
                         this.future = Some(future);
                         return Poll::Pending;
                     }

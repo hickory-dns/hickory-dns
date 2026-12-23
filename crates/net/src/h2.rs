@@ -192,8 +192,8 @@ pub fn connect(
 
         debug!("h2 connection established to: {name_server}");
         tokio::spawn(async {
-            if let Err(e) = driver.await {
-                warn!("h2 connection failed: {e}");
+            if let Err(error) = driver.await {
+                warn!(%error, "h2 connection failed");
             }
         });
 
