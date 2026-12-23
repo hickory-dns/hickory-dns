@@ -148,7 +148,7 @@ pub fn key_from_file(path: &Path, algorithm: Algorithm) -> anyhow::Result<Box<dy
 
     let key = match trim_ascii_start(&buf).starts_with(b"-----BEGIN ") {
         true => PrivateKeyDer::from_pem_slice(&buf)
-            .map_err(|e| anyhow!("could not read pem from {}: {e}", path.display()))?,
+            .with_context(|| format!("could not read pem from {}", path.display()))?,
         false => PrivateKeyDer::try_from(&*buf)
             .map_err(|e| anyhow!("could not read der from {}: {e}", path.display()))?,
     };

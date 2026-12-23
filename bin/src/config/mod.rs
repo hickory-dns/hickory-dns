@@ -772,7 +772,7 @@ impl TlsCertConfig {
             let key_path = zone_dir.join(&self.private_key);
             info!("loading TLS PKCS8 key from PEM: {}", key_path.display());
             PrivateKeyDer::from_pem_file(&key_path)
-                .map_err(|e| anyhow!("failed to read key from {}: {e}", key_path.display()))?
+                .with_context(|| format!("failed to read key from {}", key_path.display()))?
         } else if key_extension.is_some_and(|ext| ext == "der" || ext == "key") {
             let key_path = zone_dir.join(&self.private_key);
             info!("loading TLS PKCS8 key from DER: {}", key_path.display());

@@ -1545,7 +1545,7 @@ fn read_zone_file() -> Result<Vec<Record>> {
     zone_file::parse_zone_file(Path::new(
         &env::var("ZONE_FILE").unwrap_or_else(|_| "/etc/zones/main.zone".to_string()),
     ))
-    .map_err(|message| anyhow!("unable to load zone file: {message}"))
+    .context("unable to load zone file")
 }
 
 /// Returns a filter function that selects RRSIGs over a specific RRset.
@@ -1746,7 +1746,7 @@ pub(crate) fn ds_wrong_name_handler(
     let records = zone_file::parse_zone_file(Path::new(
         &env::var("ZONE_FILE").unwrap_or_else(|_| "/etc/zones/main.zone".to_string()),
     ))
-    .map_err(|message| anyhow!("ds wrong name handler: unable to load zone file: {message}"))?;
+    .context("ds wrong name handler: unable to load zone file")?;
 
     let tld_name = Name::from_ascii("testing.")?;
     let victim_name = Name::from_ascii("hickory-dns.testing.")?;
