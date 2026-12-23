@@ -653,22 +653,28 @@ mod test {
         multiplexer
     }
 
-    fn a_query_answer() -> (DnsRequest, Vec<Message>) {
+    /// An A query, answered by `count` messages with different records.
+    fn a_query_answers(count: usize) -> (DnsRequest, Vec<Message>) {
         let name = Name::from_ascii("www.example.com.").unwrap();
 
         let mut request = Message::query();
         request.metadata.recursion_desired = true;
         request.add_query(Query::new(name.clone(), RecordType::A));
 
-        let mut response = request.clone().into_response();
-        response.add_answer(Record::from_rdata(
-            name,
-            86400,
-            RData::A(Ipv4Addr::new(93, 184, 215, 14).into()),
-        ));
+        let responses = (0..count)
+            .map(|i| {
+                let mut response = request.clone().into_response();
+                response.add_answer(Record::from_rdata(
+                    name.clone(),
+                    86400,
+                    RData::A(Ipv4Addr::new(192, 0, 2, i as u8).into()),
+                ));
+                response
+            })
+            .collect();
         (
             DnsRequest::new(request, DnsRequestOptions::default()),
-            vec![response],
+            responses,
         )
     }
 
@@ -764,8 +770,7 @@ mod test {
             }
         }
 
-        let (query, answer) = a_query_answer();
-        let answers = answer.into_iter().cycle().take(ready).collect();
+        let (query, answers) = a_query_answers(ready);
         let mut multiplexer = get_mocked_multiplexer(answers).await;
         let _response = multiplexer.send(query);
 
@@ -794,7 +799,7 @@ mod test {
     #[tokio::test]
     async fn test_multiplexer_a() {
         subscribe();
-        let (query, answer) = a_query_answer();
+        let (query, answer) = a_query_answers(1);
         let mut multiplexer = get_mocked_multiplexer(answer).await;
         let response = multiplexer.send(query);
         let response = tokio::select! {
