@@ -74,6 +74,11 @@ impl ActiveRequest {
         self.timeout.poll_unpin(cx)
     }
 
+    /// Ready once there is room for another response, or the other side canceled the request
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        self.completion.poll_ready(cx).map(|_| ())
+    }
+
     /// Returns true of the other side canceled the request
     fn is_canceled(&self) -> bool {
         self.completion.is_closed()
@@ -334,6 +339,14 @@ impl<S: DnsClientStream> Stream for DnsMultiplexer<S> {
             return Poll::Ready(None);
         }
 
+        // The next message could be for any request, and would be lost if that request has no room
+        // for it, so wait until all of them do. This also delays outgoing requests, because the
+        // stream writes them in `poll_next()`.
+        let mut requests = self.active_requests.values_mut();
+        if requests.any(|request| request.poll_ready(cx).is_pending()) {
+            return Poll::Pending;
+        }
+
         // Collect all inbound requests, max 100 at a time for QoS
         //   by having a max we will guarantee that the client can't be DOSed in this loop
         // TODO: make the QoS configurable
@@ -363,6 +376,12 @@ impl<S: DnsClientStream> Stream for DnsMultiplexer<S> {
                                 }
                                 #[cfg(not(feature = "__dnssec"))]
                                 ignore_send(active_request.completion.try_send(Ok(response)));
+
+                                // That may have been the last free slot, so check again
+                                // before reading the next message.
+                                if active_request.poll_ready(cx).is_pending() {
+                                    return Poll::Pending;
+                                }
                             }
                             Entry::Vacant(..) => debug!("unexpected request_id: {}", response.id),
                         },
@@ -773,7 +792,8 @@ mod test {
 
         let (query, answers) = a_query_answers(ready);
         let mut multiplexer = get_mocked_multiplexer(answers).await;
-        let _response = multiplexer.send(query);
+        // Drop the receiver: nobody takes the responses, and a full channel would stop the reading.
+        drop(multiplexer.send(query));
 
         let count = Arc::new(Count(AtomicUsize::new(0)));
         let waker = Waker::from(count.clone());
@@ -811,6 +831,50 @@ mod test {
             r = response.take(1).try_collect::<Vec<_>>() => r.unwrap(),
         };
         assert_eq!(response.len(), 1);
+    }
+
+    /// No response is lost if more of them are ready than the requester's channel has room for.
+    #[tokio::test]
+    async fn test_multiplexer_keeps_every_response() {
+        subscribe();
+        let (query, answers) = a_query_answers(50);
+        let mut multiplexer = get_mocked_multiplexer(answers.clone()).await;
+        let response = multiplexer.send(query);
+        let responses = tokio::select! {
+            _ = multiplexer.next() => {
+                // polling multiplexer to make it run
+                panic!("should never end")
+            },
+            r = response.take(50).try_collect::<Vec<_>>() => r.unwrap(),
+        };
+        assert_eq!(responses.len(), answers.len());
+        for (response, answer) in responses.iter().zip(&answers) {
+            assert_eq!(response.answers, answer.answers);
+        }
+    }
+
+    /// A slow requester holds up the stream until it takes a response or goes away.
+    #[tokio::test]
+    async fn test_multiplexer_waits_for_a_slow_requester() {
+        subscribe();
+        let (query, answers) = a_query_answers(50);
+        let mut multiplexer = get_mocked_multiplexer(answers).await;
+        let mut response = multiplexer.send(query);
+
+        // The channel has room for its buffer size, and one more for its sender.
+        let unread = 50 - (QUERY_RESPONSE_BUFFER_SIZE + 1);
+        for _ in 0..2 {
+            assert!(multiplexer.next().now_or_never().is_none());
+            assert_eq!(multiplexer.stream.messages.len(), unread);
+        }
+
+        response.next().await.unwrap().unwrap();
+        assert!(multiplexer.next().now_or_never().is_none());
+        assert_eq!(multiplexer.stream.messages.len(), unread - 1);
+
+        drop(response);
+        assert!(multiplexer.next().now_or_never().is_none());
+        assert!(multiplexer.stream.messages.is_empty());
     }
 
     /// A requester that has left its channel full still learns that the request timed out.
