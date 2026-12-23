@@ -412,10 +412,9 @@ fn connection_config_protocol_parser<'de, D: serde::Deserializer<'de>>(
     serde(deny_unknown_fields, rename_all = "snake_case", tag = "type")
 )]
 #[non_exhaustive]
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ProtocolConfig {
     /// DNS over UDP
-    #[default]
     Udp,
     /// DNS over TCP
     Tcp,
