@@ -1363,14 +1363,15 @@ fn read_inner(decoder: &mut BinDecoder<'_>, name: &mut Name) -> Result<(), Decod
             }
         };
 
-        // Early, cheap check for names that are definitely too long:
-        if name.label_data.len() >= 255 {
-            return Err(DecodeError::DomainNameTooLong(name.len()));
+        // Early check for names that are definitely too long:
+        let len = name.encoded_len();
+        if len > 255 {
+            return Err(DecodeError::DomainNameTooLong(len));
         }
     }
 
-    let len = name.len();
-    if len >= 255 {
+    let len = name.encoded_len();
+    if len > 255 {
         return Err(DecodeError::DomainNameTooLong(len));
     }
 
