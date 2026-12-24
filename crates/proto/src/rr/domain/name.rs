@@ -755,7 +755,8 @@ impl Name {
     /// If the name is an IDNA name, then the name labels will be returned with the `xn--` prefix.
     ///  see `to_utf8` or the `Display` impl for methods which convert labels to utf8.
     pub fn to_ascii(&self) -> String {
-        let mut s = String::with_capacity(self.len());
+        let length_estimate = Ord::max(self.encoded_len().saturating_sub(1), 1);
+        let mut s = String::with_capacity(length_estimate);
         self.write_labels::<String, LabelEncAscii>(&mut s)
             .expect("string conversion of name should not fail");
         s
