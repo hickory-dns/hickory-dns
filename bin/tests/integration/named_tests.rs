@@ -431,3 +431,25 @@ async fn test_deny_allow_networks_toml_startup() {
     // ipv6 should be refused
     query_a_refused(&mut client).await;
 }
+
+#[test]
+fn test_duplicate_zones_rejected() {
+    let server_path = std::env::var("TDNS_WORKSPACE_ROOT").unwrap_or_else(|_| "..".to_owned());
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_hickory-dns"))
+        .arg("--validate")
+        .arg(format!(
+            "--config={server_path}/tests/test-data/test_configs/duplicate_zones.toml"
+        ))
+        .arg(format!(
+            "--zonedir={server_path}/tests/test-data/test_configs"
+        ))
+        .output()
+        .expect("failed to run named");
+
+    assert!(!output.status.success(), "named accepted duplicate zones");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("duplicate zone localhost."),
+        "unexpected stderr: {stderr}"
+    );
+}

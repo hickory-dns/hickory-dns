@@ -104,13 +104,18 @@ impl Catalog {
     ///
     /// * `name` - zone name, e.g. example.com.
     /// * `handlers` - a vec of zone handler objects
-    pub fn upsert(&mut self, name: LowerName, handlers: Vec<Arc<dyn ZoneHandler>>) {
+    ///
+    /// # Return value
+    ///
+    /// Returns `true` if no zone handlers were present for `name`, `false` if existing zone
+    /// handlers were replaced.
+    pub fn upsert(&mut self, name: LowerName, handlers: Vec<Arc<dyn ZoneHandler>>) -> bool {
         #[cfg(feature = "metrics")]
         for handler in handlers.iter() {
             self.metrics.add_handler(handler.as_ref())
         }
 
-        self.handlers.insert(name, handlers);
+        self.handlers.insert(name, handlers).is_none()
     }
 
     /// Remove a zone from the catalog
@@ -1087,6 +1092,15 @@ mod tests {
     use crate::resolver::lookup::Lookup;
     use crate::store::in_memory::InMemoryZoneHandler;
     use crate::zone_handler::AxfrPolicy;
+
+    #[test]
+    fn test_catalog_upsert_reports_replacement() {
+        let mut catalog = Catalog::new();
+        let origin = LowerName::from(Name::from_ascii("example.com.").unwrap());
+
+        assert!(catalog.upsert(origin.clone(), vec![]));
+        assert!(!catalog.upsert(origin, vec![]));
+    }
 
     #[tokio::test]
     async fn test_build_forwarded_response_preserves_sections() {
