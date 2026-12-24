@@ -136,19 +136,6 @@ impl LowerName {
         self.0.num_labels()
     }
 
-    /// returns the length in bytes of the labels. '.' counts as 1
-    ///
-    /// This can be used as an estimate, when serializing labels, they will often be compressed
-    /// and/or escaped causing the exact length to be different.
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// Returns true if the name is empty
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     /// Pass through for Name::is_wildcard
     pub fn is_wildcard(&self) -> bool {
         self.0.is_wildcard()
