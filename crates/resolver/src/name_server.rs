@@ -2683,7 +2683,7 @@ pub(crate) mod mock_provider {
     use std::collections::VecDeque;
     use std::future::Future;
     use std::io;
-    use std::pin::Pin;
+    use std::pin::{Pin, pin};
     use std::task::{Context, Poll};
 
     use futures_util::future;
@@ -2842,7 +2842,7 @@ pub(crate) mod mock_provider {
             // until completion.
             let waker = futures_util::task::noop_waker();
             let mut context = Context::from_waker(&waker);
-            let mut future = Box::pin(future);
+            let mut future = pin!(future);
 
             loop {
                 match future.as_mut().poll(&mut context) {
