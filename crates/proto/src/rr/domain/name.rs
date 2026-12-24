@@ -425,42 +425,12 @@ impl Name {
             .unwrap_or(num)
     }
 
-    /// returns the length in bytes of the labels. '.' counts as 1
-    ///
-    /// This can be used as an estimate, when serializing labels, though
-    /// escaping may cause the exact length to be different.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use std::str::FromStr;
-    /// use hickory_proto::rr::domain::Name;
-    ///
-    /// assert_eq!(Name::from_str("www.example.com.").unwrap().len(), 16);
-    /// assert_eq!(Name::from_str(".").unwrap().len(), 1);
-    /// assert_eq!(Name::root().len(), 1);
-    /// ```
-    pub fn len(&self) -> usize {
-        let dots = if !self.label_ends.is_empty() {
-            self.label_ends.len()
-        } else {
-            1
-        };
-        dots + self.label_data.len()
-    }
-
     /// Returns the encoded length of this name, ignoring compression.
     ///
     /// The `is_fqdn` flag is ignored, and the root label at the end is assumed to always be
     /// present, since it terminates the name in the DNS message format.
     fn encoded_len(&self) -> usize {
         self.label_ends.len() + self.label_data.len() + 1
-    }
-
-    /// Returns whether the length of the labels, in bytes is 0. In practice, since '.' counts as
-    /// 1, this is never the case so the method returns false.
-    pub fn is_empty(&self) -> bool {
-        false
     }
 
     /// Parse the RData from a set of Tokens
