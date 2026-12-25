@@ -249,10 +249,11 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
 
         debug!("forwarding lookup: {} {}", name, rtype);
 
-        // Ignore FQDN when we forward DNS queries. Without this we can't look
-        // up addresses from system hosts file.
-        let mut name: Name = name.clone().into();
-        name.set_fqdn(false);
+        // Query names arrive from the network fully qualified. A relative name would take the
+        // resolver through its search list, and answer with records from a search domain rather
+        // than the name that was requested.
+        let mut name = Name::from(name);
+        name.set_fqdn(true);
 
         use LookupControlFlow::*;
         match self.resolver.lookup(name, rtype).await {
