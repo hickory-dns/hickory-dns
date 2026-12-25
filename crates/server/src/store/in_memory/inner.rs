@@ -1016,8 +1016,19 @@ impl InnerInMemory {
         // Check for some commonly used record types first: CNAME, A, AAAA, and MX. These are
         // listed in RFC 8482 section 4.3. If none of these four record types are present, then
         // pick any other record type, if available.
-        let start_range_key = RrKey::new(name.clone(), RecordType::Unknown(u16::MIN));
-        let end_range_key = RrKey::new(name.clone(), RecordType::Unknown(u16::MAX));
+        // A name that does not exist takes its types from its source of synthesis (RFC 4592
+        // section 3.3.1).
+        let scan_name = if self.name_exists(name) {
+            name.clone()
+        } else {
+            match self.source_of_synthesis(name) {
+                Some(wildcard) => wildcard,
+                None => name.clone(),
+            }
+        };
+
+        let start_range_key = RrKey::new(scan_name.clone(), RecordType::Unknown(u16::MIN));
+        let end_range_key = RrKey::new(scan_name, RecordType::Unknown(u16::MAX));
         let mut first_rrtype = None;
         for (rrkey, _) in self.records.range(&start_range_key..=&end_range_key) {
             match rrkey.record_type {
