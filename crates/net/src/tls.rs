@@ -30,10 +30,7 @@ use crate::{
         iocompat::{AsyncIoStdAsTokio, AsyncIoTokioAsStd},
     },
     tcp::{REQUEST_TIMEOUT, TcpClientStream, TcpStream},
-    xfer::{
-        BufDnsStreamHandle, CONNECT_TIMEOUT, DnsExchange, DnsMultiplexer, DnsRequestSender,
-        StreamReceiver,
-    },
+    xfer::{BufDnsStreamHandle, CONNECT_TIMEOUT, DnsExchange, DnsMultiplexer, DnsRequestSender},
 };
 
 /// Builder for creating a TLS client stream for DNS over TLS.
@@ -192,21 +189,15 @@ fn tls_client_connect_with_bind_addr<P: RuntimeProvider>(
     let early_data_enabled = client_config.enable_early_data;
     let tls_connector = TlsConnector::from(client_config).early_data(early_data_enabled);
 
-    // This set of futures collapses the next tcp socket into a stream which can be used for
-    //  sending and receiving tcp packets.
-    let stream = async move {
+    let new_future = Box::pin(async move {
         let tcp = provider.connect_tcp(name_server, bind_addr, None).await?;
-        connect_tls_stream(
-            tls_connector,
-            tcp,
+        let stream = connect_tls_stream(tls_connector, tcp, name_server, server_name).await?;
+        Ok(TcpClientStream::from_stream(
+            stream,
             name_server,
-            server_name,
             outbound_messages,
-        )
-        .await
-    };
-
-    let new_future = Box::pin(async { Ok(TcpClientStream::from_stream(stream.await?)) });
+        ))
+    });
 
     (new_future, message_sender)
 }
@@ -230,21 +221,16 @@ fn tls_client_connect_with_future<S: DnsTcpStream>(
     let early_data_enabled = client_config.enable_early_data;
     let tls_connector = TlsConnector::from(client_config).early_data(early_data_enabled);
 
-    // This set of futures collapses the next tcp socket into a stream which can be used for
-    //  sending and receiving tcp packets.
-    let stream = async move {
-        connect_tls_stream(
-            tls_connector,
-            stream,
-            socket_addr,
-            server_name,
-            outbound_messages,
-        )
-        .await
-    };
-
     (
-        async move { Ok(TcpClientStream::from_stream(stream.await?)) },
+        async move {
+            let stream =
+                connect_tls_stream(tls_connector, stream, socket_addr, server_name).await?;
+            Ok(TcpClientStream::from_stream(
+                stream,
+                socket_addr,
+                outbound_messages,
+            ))
+        },
         message_sender,
     )
 }
@@ -254,7 +240,6 @@ pub(super) async fn connect_tls_stream<S: DnsTcpStream>(
     stream: S,
     name_server: SocketAddr,
     server_name: ServerName<'static>,
-    outbound_messages: StreamReceiver,
 ) -> Result<TcpStream<AsyncIoTokioAsStd<TokioTlsClientStream<S>>>, NetError> {
     let stream = AsyncIoStdAsTokio(stream);
     let s = match timeout(CONNECT_TIMEOUT, tls_connector.connect(server_name, stream)).await {
@@ -266,11 +251,7 @@ pub(super) async fn connect_tls_stream<S: DnsTcpStream>(
         }
     };
 
-    Ok(TcpStream::from_stream_with_receiver(
-        AsyncIoTokioAsStd(s),
-        name_server,
-        outbound_messages,
-    ))
+    Ok(TcpStream::new(AsyncIoTokioAsStd(s)))
 }
 
 /// Make a new [`ClientConfig`] with the default settings
