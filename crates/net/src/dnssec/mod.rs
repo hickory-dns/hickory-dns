@@ -306,20 +306,37 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
             })
             .collect::<Vec<_>>();
 
-        let nsecs = message
-            .authorities
-            .iter()
-            .filter_map(|rr| {
-                if rr.proof == Proof::Secure {
-                    match &rr.data {
-                        RData::DNSSEC(DNSSECRData::NSEC(nsec)) => Some((&rr.name, nsec)),
-                        _ => None,
-                    }
-                } else {
-                    None
+        // Only a zone at or above the query name can deny that name, so keep an NSEC record
+        // only if the RRSIG that proved it came from such a zone. `verify_nsec3` does the
+        // equivalent check for NSEC3.
+        let mut nsecs = Vec::new();
+        for record in message.authorities.iter() {
+            if record.proof != Proof::Secure {
+                continue;
+            }
+            let RData::DNSSEC(DNSSECRData::NSEC(nsec)) = &record.data else {
+                continue;
+            };
+            let signed_by_enclosing_zone = message.authorities.iter().any(|signature| {
+                if signature.proof != Proof::Secure || signature.name != record.name {
+                    return false;
                 }
-            })
-            .collect::<Vec<_>>();
+                let RData::DNSSEC(DNSSECRData::RRSIG(rrsig)) = &signature.data else {
+                    return false;
+                };
+                rrsig.input().type_covered == RecordType::NSEC
+                    && rrsig.input().signer_name.zone_of(&query.name)
+            });
+            if !signed_by_enclosing_zone {
+                warn!(
+                    nsec_name = %record.name,
+                    query_name = %query.name,
+                    "ignoring NSEC record not signed by a zone of the query name"
+                );
+                continue;
+            }
+            nsecs.push((&record.name, nsec));
+        }
 
         // Both NSEC and NSEC3 records cannot coexist during
         // transition periods, as per RFC 5515 10.4.3 and
