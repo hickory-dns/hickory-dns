@@ -675,6 +675,15 @@ impl<H: DnsHandle> DnssecDnsHandle<H> {
         // There may have been a key-signing key for the zone,
         //   we need to verify all the other DNSKEYS in the zone against it (i.e. the rrset)
         for (i, rrsig) in rrset.signatures.iter().enumerate() {
+            if i > MAX_RRSIGS_PER_RRSET {
+                warn!(
+                    rrset_name = ?key.name,
+                    count = rrset.signatures.len(),
+                    "too many RRSIGs for rrset; skipping"
+                );
+                break;
+            }
+
             // These should all match, but double checking...
             let Some(rrsig) = rrsig.try_borrow::<RRSIG>() else {
                 continue;
