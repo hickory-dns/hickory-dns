@@ -28,7 +28,7 @@ license.workspace = true
 recursor = ["hickory-resolver/recursor"]
 resolver = ["dep:hickory-resolver"]
 sqlite = ["dep:rusqlite", "dep:time"]
-blocklist = ["resolver"]
+blocklist = ["dep:fastbloom", "resolver"]
 toml = ["dep:toml", "hickory-resolver?/toml"]
 metrics = ["hickory-resolver?/metrics", "dep:metrics"]
 
@@ -76,6 +76,7 @@ toml = { workspace = true, optional = true }
 bytes.workspace = true
 cfg-if.workspace = true
 data-encoding.workspace = true
+fastbloom = { workspace = true, optional = true }
 futures-util = { workspace = true, default-features = false, features = ["std"] }
 h2 = { workspace = true, features = ["stream"], optional = true }
 h3 = { workspace = true, optional = true }
