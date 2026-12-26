@@ -14,4 +14,4 @@ mod name;
 pub use name::{IntoName, LabelIter, Name};
 
 mod usage;
-pub use usage::{ResolverUsage, is_onion};
+pub use usage::{ResolverUsage, is_onion, is_test};
