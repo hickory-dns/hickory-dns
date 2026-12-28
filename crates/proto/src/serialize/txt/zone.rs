@@ -160,7 +160,12 @@ impl<'a> Parser<'a> {
         let mut stack = self.lexers.len();
 
         'outer: while let Some((lexer, path)) = self.lexers.last_mut() {
-            while let Some(t) = lexer.next_token()? {
+            while let Some(t) = match (&state, cx.rtype) {
+                (State::Record(parts), Some(rtype)) => {
+                    lexer.next_rdata_token(rtype, parts.len())?
+                }
+                _ => lexer.next_token()?,
+            } {
                 state = match state {
                     State::StartLine => {
                         // current_name is not reset on the next line b/c it might be needed from the previous
@@ -462,6 +467,28 @@ mod tests {
     use alloc::string::ToString;
 
     use super::*;
+
+    #[test]
+    fn caa_value_octets() {
+        let zone = r#"$ORIGIN example.org.
+@ 60 IN CAA 0 tbs "é\000\077\255\"\\"
+@ 60 IN TXT "next \"record\""
+"#;
+        let (_, records) = Parser::new(zone, None, None).parse().unwrap();
+        let data = records
+            .values()
+            .flat_map(|set| set.records_without_rrsigs());
+        let mut count = 0;
+        for record in data {
+            match &record.data {
+                RData::CAA(caa) => assert_eq!(caa.value, b"\xc3\xa9\0M\xff\"\\"),
+                RData::TXT(txt) => assert_eq!(&*txt.txt_data[0], b"next \"record\""),
+                other => panic!("unexpected record: {other}"),
+            }
+            count += 1;
+        }
+        assert_eq!(count, 2);
+    }
 
     #[test]
     fn test_zone_parse() {

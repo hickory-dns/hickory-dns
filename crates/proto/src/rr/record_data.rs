@@ -1031,7 +1031,7 @@ impl RData {
         let mut lexer = Lexer::new(s);
         let mut rdata = Vec::new();
 
-        while let Some(token) = lexer.next_token()? {
+        while let Some(token) = lexer.next_rdata_token(record_type, rdata.len())? {
             match token {
                 Token::List(list) => rdata.extend(list),
                 Token::CharData(s) => rdata.push(s),
