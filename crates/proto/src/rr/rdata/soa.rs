@@ -191,26 +191,23 @@ impl SOA {
             .ok_or_else(|| ParseError::MissingToken("serial".to_string()))
             .and_then(parse_ttl)?;
 
-        let refresh: i32 = tokens
-            .next()
-            .ok_or_else(|| ParseError::MissingToken("refresh".to_string()))
-            .and_then(parse_ttl)?
-            .try_into()
-            .map_err(|_e| ParseError::from("refresh outside i32 range"))?;
-
-        let retry: i32 = tokens
-            .next()
-            .ok_or_else(|| ParseError::MissingToken("retry".to_string()))
-            .and_then(parse_ttl)?
-            .try_into()
-            .map_err(|_e| ParseError::from("retry outside i32 range"))?;
-
-        let expire: i32 = tokens
-            .next()
-            .ok_or_else(|| ParseError::MissingToken("expire".to_string()))
-            .and_then(parse_ttl)?
-            .try_into()
-            .map_err(|_e| ParseError::from("expire outside i32 range"))?;
+        let mut parse_interval = |field: &str| -> Result<i32, ParseError> {
+            let value = tokens
+                .next()
+                .ok_or_else(|| ParseError::MissingToken(field.to_string()))?;
+            // Display writes signed intervals as decimal seconds, without a unit.
+            if value.starts_with('-') {
+                return value
+                    .parse()
+                    .map_err(|_| ParseError::ParseTime(value.to_string()));
+            }
+            parse_ttl(value)?
+                .try_into()
+                .map_err(|_| ParseError::from(format!("{field} outside i32 range")))
+        };
+        let refresh = parse_interval("refresh")?;
+        let retry = parse_interval("retry")?;
+        let expire = parse_interval("expire")?;
 
         let minimum: u32 = tokens
             .next()
@@ -397,6 +394,38 @@ mod tests {
         let mut decoder: BinDecoder<'_> = BinDecoder::new(bytes);
         let read_rdata = SOA::read_data(&mut decoder).expect("Decoding error");
         assert_eq!(rdata, read_rdata);
+    }
+
+    #[test]
+    fn signed_intervals_round_trip() {
+        let mut wire = vec![0, 0]; // MNAME and RNAME are the root.
+        for value in [1, i32::MIN, -1, -3600, 60] {
+            wire.extend(value.to_be_bytes());
+        }
+
+        let soa = RData::read(BinDecoder::new(&wire), RecordType::SOA).unwrap();
+        let text = soa.to_string();
+        assert_eq!(text, ". . 1 -2147483648 -1 -3600 60");
+        assert_eq!(RData::try_from_str(RecordType::SOA, &text).unwrap(), soa);
+    }
+
+    #[test]
+    fn interval_bounds_and_units() {
+        let parsed = RData::try_from_str(RecordType::SOA, ". . 1 2147483647 -1 1h30m 0").unwrap();
+        assert_eq!(parsed.to_string(), ". . 1 2147483647 -1 5400 0");
+
+        for fields in [
+            "1 -2147483649 0 0 0",
+            "1 0 2147483648 0 0",
+            "1 0 0 -1h 0",
+            "-1 0 0 0 0",
+            "1 0 0 0 -1",
+        ] {
+            assert!(
+                RData::try_from_str(RecordType::SOA, &format!(". . {fields}")).is_err(),
+                "{fields}"
+            );
+        }
     }
 
     #[test]
