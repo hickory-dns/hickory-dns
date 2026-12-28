@@ -16,11 +16,17 @@ use crate::{
     net::{DnsError, NetError, NoRecords},
     proto::{
         op::{Message, Query},
-        rr::RecordType,
+        rr::{DNSClass, Name, Record, RecordType},
     },
 };
 #[cfg(feature = "__dnssec")]
-use crate::{net::dnssec::BOGUS_CACHE_TTL, proto::dnssec::DnssecSummary};
+use crate::{
+    net::dnssec::BOGUS_CACHE_TTL,
+    proto::{
+        dnssec::{DnssecSummary, rdata::DNSSECRData},
+        rr::RData,
+    },
+};
 
 /// A cache for DNS responses.
 #[derive(Clone, Debug)]
@@ -121,6 +127,10 @@ impl ResponseCache {
             record.ttl = record.ttl.clamp(min_secs, max_secs);
         }
 
+        lower_rrset_ttls(&mut message.answers);
+        lower_rrset_ttls(&mut message.authorities);
+        lower_rrset_ttls(&mut message.additionals);
+
         let (positive_min_ttl, positive_max_ttl) = self
             .ttl_config
             .positive_response_ttl_bounds(query_type)
@@ -185,6 +195,59 @@ impl ResponseCache {
         }
 
         self.cache.entry_count()
+    }
+}
+
+/// Give every record of an RRset in `records` the lowest TTL found in that RRset.
+///
+/// [RFC 2181 §5.2](https://www.rfc-editor.org/rfc/rfc2181#section-5.2) says that a client given
+/// an RRset with differing TTLs "should treat the RRs for all purposes as if all TTLs in the RRSet
+/// had been set to the value of the lowest TTL in the RRSet", and that "in no case may a server
+/// send an RRSet with TTLs not all equal".
+///
+/// This is applied to each message section on its own, so that authority or additional records
+/// can't shorten the TTL of answer records.
+///
+/// RRSIG and SIG records are grouped by the type they cover, since signatures over different
+/// RRsets may have different TTLs ([RFC 4034 §3](https://www.rfc-editor.org/rfc/rfc4034#section-3)).
+fn lower_rrset_ttls(records: &mut [Record]) {
+    fn rrset_key(record: &Record) -> Option<(&Name, DNSClass, RecordType, RecordType)> {
+        let record_type = record.record_type();
+        let covered = match &record.data {
+            #[cfg(feature = "__dnssec")]
+            RData::DNSSEC(DNSSECRData::RRSIG(rrsig)) => rrsig.input().type_covered,
+            #[cfg(feature = "__dnssec")]
+            RData::DNSSEC(DNSSECRData::SIG(sig)) => sig.input().type_covered,
+            _ if matches!(record_type, RecordType::RRSIG | RecordType::SIG) => return None,
+            _ => record_type,
+        };
+        Some((&record.name, record.dns_class, record_type, covered))
+    }
+
+    let mut lowest = HashMap::new();
+    for record in records.iter() {
+        if let Some(key) = rrset_key(record) {
+            lowest
+                .entry(key)
+                .and_modify(|ttl: &mut u32| *ttl = (*ttl).min(record.ttl))
+                .or_insert(record.ttl);
+        }
+    }
+
+    // Nothing to do unless some RRset has more than one record.
+    if lowest.len() == records.len() {
+        return;
+    }
+
+    let ttls = records
+        .iter()
+        .map(|record| rrset_key(record).and_then(|key| lowest.get(&key).copied()))
+        .collect::<Vec<_>>();
+
+    for (record, ttl) in records.iter_mut().zip(ttls) {
+        if let Some(ttl) = ttl {
+            record.ttl = ttl;
+        }
     }
 }
 
@@ -669,6 +732,128 @@ mod tests {
 
         // At t=121: cache miss.
         assert!(cache.get(&query, now + Duration::from_secs(121)).is_none());
+    }
+
+    #[test]
+    fn test_unequal_rrset_ttls_use_lowest() {
+        // RFC 2181 §5.2: if an RRset arrives with differing TTLs, treat all its
+        // records as if they had the lowest TTL in the RRset.
+        let now = Instant::now();
+
+        let name = Name::from_str("unequal.example.com.").unwrap();
+        let query = Query::new(name.clone(), RecordType::A);
+
+        let mut message = Message::response(0, OpCode::Query);
+        message.add_answer(Record::from_rdata(
+            name.clone(),
+            300,
+            RData::A(A::new(192, 0, 2, 1)),
+        ));
+        // Same RRset; the owner name differs only in case.
+        message.add_answer(Record::from_rdata(
+            Name::from_str("UNEQUAL.example.com.").unwrap(),
+            30,
+            RData::A(A::new(192, 0, 2, 2)),
+        ));
+        // Different RRsets keep their own TTLs.
+        message.add_authority(Record::from_rdata(
+            Name::from_str("example.com.").unwrap(),
+            600,
+            RData::NS(NS(Name::from_str("ns1.example.com.").unwrap())),
+        ));
+        message.add_additional(Record::from_rdata(
+            Name::from_str("ns1.example.com.").unwrap(),
+            900,
+            RData::A(A::new(192, 0, 2, 53)),
+        ));
+        message.add_additional(Record::from_rdata(
+            Name::from_str("ns1.example.com.").unwrap(),
+            1200,
+            RData::AAAA(AAAA::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 53)),
+        ));
+        // A copy of the answer RRset in another section must not lower the
+        // answer TTLs.
+        message.add_additional(Record::from_rdata(
+            name.clone(),
+            5,
+            RData::A(A::new(192, 0, 2, 1)),
+        ));
+
+        let cache = ResponseCache::new(1, TtlConfig::default());
+        cache.insert(query.clone(), Ok(message), now);
+        let valid_until = cache.cache.get(&query).unwrap().valid_until;
+        assert_eq!(valid_until, now + Duration::from_secs(30));
+
+        let ttls =
+            |message: &Message| -> Vec<u32> { message.all_sections().map(|r| r.ttl).collect() };
+
+        let result = cache.get(&query, now).unwrap().unwrap();
+        assert_eq!(ttls(&result), [30, 30, 600, 900, 1200, 5]);
+
+        // Both answers age together, so neither outlives the other.
+        let result = cache
+            .get(&query, now + Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        assert_eq!(ttls(&result), [20, 20, 590, 890, 1190, 0]);
+    }
+
+    #[cfg(feature = "__dnssec")]
+    #[test]
+    fn test_unequal_rrsig_ttls_grouped_by_type_covered() {
+        use hickory_proto::{
+            dnssec::{
+                Algorithm,
+                rdata::{DNSSECRData, RRSIG, SigInput},
+            },
+            rr::SerialNumber,
+        };
+
+        let name = Name::from_str("signed.example.com.").unwrap();
+        let rrsig = |type_covered, key_tag, ttl| {
+            let input = SigInput {
+                type_covered,
+                algorithm: Algorithm::ED25519,
+                num_labels: 3,
+                original_ttl: 3600,
+                sig_expiration: SerialNumber::new(0),
+                sig_inception: SerialNumber::new(0),
+                key_tag,
+                signer_name: Name::from_str("example.com.").unwrap(),
+            };
+            Record::from_rdata(
+                name.clone(),
+                ttl,
+                RData::DNSSEC(DNSSECRData::RRSIG(RRSIG::from_sig(input, vec![]))),
+            )
+        };
+
+        let now = Instant::now();
+        let query = Query::new(name.clone(), RecordType::A);
+        let mut message = Message::response(0, OpCode::Query);
+        message.add_answer(Record::from_rdata(
+            name.clone(),
+            300,
+            RData::A(A::new(192, 0, 2, 1)),
+        ));
+        // Two signatures over the A RRset form one RRSIG RRset.
+        message.add_answer(rrsig(RecordType::A, 1, 300));
+        message.add_answer(rrsig(RecordType::A, 2, 60));
+        // A signature over another RRset at the same name keeps its own TTL
+        // (RFC 4034 §3).
+        message.add_additional(Record::from_rdata(
+            name.clone(),
+            900,
+            RData::AAAA(AAAA::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1)),
+        ));
+        message.add_additional(rrsig(RecordType::AAAA, 1, 900));
+
+        let cache = ResponseCache::new(1, TtlConfig::default());
+        cache.insert(query.clone(), Ok(message), now);
+
+        let result = cache.get(&query, now).unwrap().unwrap();
+        let ttls = result.all_sections().map(|r| r.ttl).collect::<Vec<_>>();
+        assert_eq!(ttls, [300, 60, 60, 900, 900]);
     }
 
     #[cfg(feature = "__dnssec")]
