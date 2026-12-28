@@ -32,7 +32,7 @@ use crate::{
     },
     serialize::{
         binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError},
-        txt::{Lexer, ParseError, Token},
+        txt::{Cursor, LexToken, ParseError},
     },
 };
 
@@ -1028,23 +1028,24 @@ impl RData {
 
     /// Parse RData from a string
     pub fn try_from_str(record_type: RecordType, s: &str) -> Result<Self, ParseError> {
-        let mut lexer = Lexer::new(s);
+        let mut cursor = Cursor::new(s);
         let mut rdata = Vec::new();
 
-        while let Some(token) = lexer.next_token()? {
+        while let Some(token) = cursor.next_token()? {
             match token {
-                Token::List(list) => rdata.extend(list),
-                Token::CharData(s) => rdata.push(s),
-                Token::EOL | Token::Blank => (),
-                _ => {
+                LexToken::List(list) => rdata.extend(list),
+                LexToken::CharData(s) => rdata.push(s),
+                LexToken::EOL | LexToken::Blank => (),
+                token => {
                     return Err(ParseError::from(format!(
-                        "unexpected token in record data: {token:?}"
+                        "unexpected token in record data: {:?}",
+                        token.into_token()
                     )));
                 }
             }
         }
 
-        Self::from_tokens(record_type, rdata.iter().map(AsRef::as_ref), None)
+        Self::from_tokens(record_type, rdata.iter().map(|part| &**part), None)
     }
 
     /// Attempts to parse a stream of tokenized strs into the RData of the specified record type

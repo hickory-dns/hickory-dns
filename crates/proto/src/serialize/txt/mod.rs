@@ -31,8 +31,8 @@ mod zone;
 pub use zone::Parser;
 
 mod zone_lex;
-pub(crate) use zone_lex::Lexer;
 pub use zone_lex::Token;
+pub(crate) use zone_lex::{Cursor, LexToken};
 
 /// parses the string following the rules from:
 ///  <https://tools.ietf.org/html/rfc2308> (NXCaching RFC) and
