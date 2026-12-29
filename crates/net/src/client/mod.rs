@@ -135,6 +135,9 @@ impl<P: RuntimeProvider> Client<P> {
     /// The request will either be a AXFR Query (ask for full zone transfer) if a SOA was not
     /// provided, or a IXFR Query (incremental zone transfer) if a SOA was provided.
     ///
+    /// Over TCP and TLS, poll the returned stream until it ends, or drop it. While responses are
+    /// left waiting in it, other requests on the same connection can be delayed.
+    ///
     /// # Arguments
     /// * `zone_origin` - the zone name to update, i.e. SOA name
     /// * `last_soa` - the last SOA known, if any. If provided, name must match `zone_origin`
