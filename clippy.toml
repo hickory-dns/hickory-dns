@@ -1,0 +1,2 @@
+# `metrics::Key` lazily caches its flattened labels in a `OnceLock`, which doesn't affect `Hash`/`Eq`/`Ord`.
+ignore-interior-mutability = ["..", "metrics::Key"]
