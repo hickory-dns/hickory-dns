@@ -67,6 +67,20 @@ pub(super) fn is_local(name: &Name) -> bool {
 
 // RFC 6762                      Multicast DNS                February 2013
 
+/// Returns true if `name` falls within `test.`
+///
+/// [Special-Use Domain Names](https://tools.ietf.org/html/rfc6761), RFC 6761 February, 2013
+///
+/// ```text
+/// 6.2.  Domain Name Reservation Considerations for "test."
+///
+///    The domain "test." and any names falling within ".test." are
+///    special in the following ways:
+/// ```
+pub fn is_test(name: &Name) -> bool {
+    in_zone(name, ["test"])
+}
+
 /// Returns true if `name` falls within `invalid.`
 ///
 /// [Special-Use Domain Names](https://tools.ietf.org/html/rfc6761), RFC 6761 February, 2013
@@ -175,6 +189,7 @@ mod tests {
         for (predicate, zone) in [
             (is_localhost as fn(&Name) -> bool, "localhost"),
             (is_local, "local"),
+            (is_test, "test"),
             (is_invalid, "invalid"),
             (is_onion, "onion"),
         ] {

@@ -37,20 +37,17 @@ use crate::proto::{
 #[cfg(feature = "__dnssec")]
 use crate::{
     ResponseCache,
-    net::{
-        DnsError, DnsRequestOptions, NetError, NoRecords, dnssec::DnssecDnsHandle,
-        xfer::DnsHandle as _,
-    },
-    proto::{dnssec::TrustAnchors, op::ResponseCode, rr::RecordType},
+    net::{DnsError, DnsRequestOptions, dnssec::DnssecDnsHandle, xfer::DnsHandle as _},
+    proto::{dnssec::TrustAnchors, rr::RecordType},
 };
 use crate::{
     TtlConfig,
     config::OpportunisticEncryption,
     name_server_pool::{NameServerTransportState, PoolContext},
-    net::{ConnectionProvider, NetworkConfig, NetworkContext},
+    net::{ConnectionProvider, NetError, NetworkConfig, NetworkContext, NoRecords},
     proto::{
-        op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query},
-        rr::Name,
+        op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query, ResponseCode},
+        rr::{DNSClass, Name, domain::is_test},
     },
 };
 
@@ -355,6 +352,12 @@ impl<P: ConnectionProvider> Recursor<P> {
             return Err(RecursorError::from(
                 "query's domain name must be fully qualified",
             ));
+        }
+
+        // RFC 6761 section 6.2: caching DNS servers should answer queries for test names with an
+        // immediate negative response instead of querying authoritative servers.
+        if query.query_class == DNSClass::IN && is_test(&query.name) {
+            return Err(NetError::from(NoRecords::new(query, ResponseCode::NXDomain)).into());
         }
 
         match &self.mode {

@@ -741,6 +741,73 @@ async fn nxdomain_with_ns_records_short_circuits() -> Result<(), NetError> {
     Ok(())
 }
 
+#[tokio::test]
+async fn test_names_get_local_nxdomain() -> Result<(), NetError> {
+    subscribe();
+
+    let (provider, recursor) = test_names_fixture()?;
+
+    for name in ["test.", "TEST.", "host.example.test.", "Host.Example.TeSt."] {
+        let error = recursor
+            .resolve(
+                Query::new(Name::from_ascii(name)?, RecordType::A),
+                Instant::now(),
+                false,
+            )
+            .await
+            .unwrap_err();
+        assert!(error.is_nx_domain(), "{name}: {error}");
+    }
+
+    assert!(provider.new_connection_calls().is_empty());
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn names_near_test_are_resolved() -> Result<(), NetError> {
+    subscribe();
+
+    let query_name = Name::from_ascii("host.test.example.")?;
+    let tld_zone = Name::from_ascii("example.")?;
+    let tld_ns = Name::from_ascii("ns.example.")?;
+    let leaf_zone = Name::from_ascii("test.example.")?;
+    let leaf_ns = Name::from_ascii("ns.test.example.")?;
+
+    let responses = vec![
+        MockResponse::new(ROOT_IP, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, TLD_IP)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_zone, RecordType::NS)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .a_glue(&leaf_ns, LEAF_IP)
+            .with_aa(false),
+        MockResponse::new(LEAF_IP, &query_name, RecordType::A).a(&query_name, LEAF_IP),
+    ];
+
+    let provider = MockProvider::new(MockNetworkHandler::new(responses));
+    let recursor = Recursor::with_options(
+        &[ROOT_IP.into()],
+        RecursorOptions {
+            deny_server: Vec::new(), // We use addresses in the default deny filters.
+            ..RecursorOptions::default()
+        },
+        provider,
+    )?;
+
+    let response = recursor
+        .resolve(
+            Query::new(query_name.clone(), RecordType::A),
+            Instant::now(),
+            false,
+        )
+        .await?;
+    assert!(validate_response(response, &query_name, LEAF_IP.into()));
+
+    Ok(())
+}
+
 #[test]
 fn is_subzone_test() {
     use core::str::FromStr;
@@ -1155,6 +1222,38 @@ fn test_fixture() -> Result<(MockProvider, RecursorOptions), NetError> {
     };
 
     Ok((provider, options))
+}
+
+fn test_names_fixture() -> Result<(MockProvider, Recursor<MockProvider>), NetError> {
+    let query_name = Name::from_ascii("host.example.test.")?;
+    let tld_zone = Name::from_ascii("test.")?;
+    let tld_ns = Name::from_ascii("ns.test.")?;
+    let leaf_zone = Name::from_ascii("example.test.")?;
+    let leaf_ns = Name::from_ascii("ns.example.test.")?;
+
+    let responses = vec![
+        MockResponse::new(ROOT_IP, &tld_zone, RecordType::NS)
+            .ns_referral(&tld_zone, &tld_ns)
+            .a_glue(&tld_ns, TLD_IP)
+            .with_aa(false),
+        MockResponse::new(TLD_IP, &leaf_zone, RecordType::NS)
+            .ns_referral(&leaf_zone, &leaf_ns)
+            .a_glue(&leaf_ns, LEAF_IP)
+            .with_aa(false),
+        MockResponse::new(LEAF_IP, &query_name, RecordType::A).a(&query_name, LEAF_IP),
+    ];
+
+    let provider = MockProvider::new(MockNetworkHandler::new(responses));
+    let recursor = Recursor::with_options(
+        &[ROOT_IP.into()],
+        RecursorOptions {
+            deny_server: Vec::new(), // We use addresses in the default deny filters.
+            ..RecursorOptions::default()
+        },
+        provider.clone(),
+    )?;
+
+    Ok((provider, recursor))
 }
 
 #[cfg(feature = "metrics")]
