@@ -1124,6 +1124,7 @@ dependencies = [
  "ipnet",
  "metrics",
  "prefix-trie",
+ "quinn",
  "rusqlite",
  "rustls",
  "serde",

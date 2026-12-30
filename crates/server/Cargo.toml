@@ -101,6 +101,7 @@ metrics = { workspace = true, optional = true }
 futures-channel.workspace = true
 futures-executor = { workspace = true, default-features = false, features = ["std"] }
 hickory-proto = { workspace = true, features = ["access-control", "serde", "testing"] }
+quinn = { workspace = true, features = ["runtime-tokio"] }
 test-support.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "std"] }

@@ -5,28 +5,31 @@
 // https://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
-use std::{net::SocketAddr, sync::Arc, task::Context, time::Duration};
+use std::{sync::Arc, task::Context, time::Duration};
 
 use bytes::{Buf, Bytes};
 use h3::error::Code;
 use rustls::ServerConfig;
 use tokio::task::JoinSet;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::{
     DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_RESPONSE_TIMEOUT, SealedTransport, ServerContext, optional_timeout, reap_tasks,
     request_handler::RequestHandler, sanitize_src_address,
 };
-use crate::net::{
-    NetError,
-    h3::{
-        BodyStream,
-        h3_server::{H3Connection, H3Server},
+use crate::{
+    net::{
+        NetError,
+        h3::{
+            BodyStream,
+            h3_server::{H3Connection, H3Server},
+        },
+        http::{DEFAULT_QUERY_PATH, Version},
+        quic::QuicSocket,
+        xfer::Protocol,
     },
-    http::{DEFAULT_QUERY_PATH, Version},
-    quic::QuicSocket,
-    xfer::Protocol,
+    proto::op::ResponseCode,
 };
 
 /// Builder and transport implementation for DNS-over-HTTPS (DoH) using HTTP/3.
@@ -185,11 +188,14 @@ impl SealedTransport for H3 {
                     }
                 };
 
-                debug!("starting h3 stream request from: {src_addr}");
+                let quinn_connection = connection.quinn_connection().clone();
+                debug!(
+                    "starting h3 stream request from: {}",
+                    quinn_connection.remote_address()
+                );
 
                 let result = h3_handler(
                     connection,
-                    src_addr,
                     idle_timeout,
                     request_timeout,
                     response_timeout,
@@ -200,7 +206,11 @@ impl SealedTransport for H3 {
                 .await;
 
                 if let Err(error) = result {
-                    warn!(%error, %src_addr, "h3 stream processing failed")
+                    warn!(
+                        %error,
+                        src_addr = %quinn_connection.remote_address(),
+                        "h3 stream processing failed"
+                    )
                 }
             });
 
@@ -214,7 +224,6 @@ impl SealedTransport for H3 {
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn h3_handler(
     mut connection: H3Connection,
-    src_addr: SocketAddr,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
     response_timeout: Option<Duration>,
@@ -239,7 +248,11 @@ pub(crate) async fn h3_handler(
         let request_resolver_opt = match accept_result {
             Ok(request_resolver_opt) => request_resolver_opt,
             Err(error) => {
-                warn!(%src_addr, %error, "error accepting request");
+                warn!(
+                    src_addr = %connection.remote_address(),
+                    %error,
+                    "error accepting request"
+                );
                 return Err(error);
             }
         };
@@ -250,6 +263,7 @@ pub(crate) async fn h3_handler(
         let cx = cx.clone();
         let dns_hostname = dns_hostname.clone();
         let query_path = query_path.clone();
+        let quinn_connection = connection.quinn_connection().clone();
         tokio::spawn(async move {
             let (request, stream) = match request_resolver.resolve_request().await {
                 Ok((request, stream)) => (request, stream),
@@ -269,6 +283,7 @@ pub(crate) async fn h3_handler(
             let Ok(result) = optional_timeout(request_timeout, message_future).await else {
                 return; // Timeout while reading request.
             };
+            let src_addr = quinn_connection.remote_address();
             let body = match result {
                 Ok(bytes) => bytes,
                 Err(error) => {
@@ -276,6 +291,11 @@ pub(crate) async fn h3_handler(
                     return;
                 }
             };
+
+            if let Err(error) = sanitize_src_address(src_addr) {
+                warn!(%error, %src_addr, "address can not be responded to");
+                return;
+            }
 
             debug!(
                 %src_addr,
@@ -290,6 +310,21 @@ pub(crate) async fn h3_handler(
             else {
                 return;
             };
+
+            let current_addr = quinn_connection.remote_address();
+            if info.header.response_code != ResponseCode::Refused
+                && current_addr.ip() != src_addr.ip()
+                && !cx.access.allow(current_addr.ip())
+            {
+                info!(
+                    "request:Refused src:{proto}://{addr}#{port}",
+                    proto = Protocol::H3,
+                    addr = current_addr.ip(),
+                    port = current_addr.port(),
+                );
+                send.stop_stream(Code::H3_REQUEST_REJECTED);
+                return;
+            }
 
             let bytes = Bytes::from(info.bytes);
             let response = match Version::Http3.response(bytes.len(), info.cache_ttl) {
@@ -319,7 +354,10 @@ pub(crate) async fn h3_handler(
 
         max_requests -= 1;
         if max_requests == 0 {
-            warn!("exceeded request count, shutting down h3 conn: {src_addr}");
+            warn!(
+                "exceeded request count, shutting down h3 conn: {}",
+                connection.remote_address()
+            );
             connection.shutdown().await?;
             break;
         }

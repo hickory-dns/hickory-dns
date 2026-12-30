@@ -95,4 +95,12 @@ impl QuicStreams {
     pub fn close(&self, code: DoqErrorCode) {
         self.connection.close(code.into(), &[]);
     }
+
+    /// Returns the peer's current UDP address.
+    ///
+    /// QUIC connections can migrate across network paths, so this address may
+    /// change over the lifetime of the connection.
+    pub fn remote_address(&self) -> SocketAddr {
+        self.connection.remote_address()
+    }
 }

@@ -5,22 +5,25 @@
 // https://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rustls::ServerConfig;
 use tokio::task::JoinSet;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::{
     DEFAULT_HANDSHAKE_TIMEOUT, DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_RESPONSE_TIMEOUT, SealedTransport, ServerContext, optional_timeout, reap_tasks,
     request_handler::RequestHandler, sanitize_src_address,
 };
-use crate::net::{
-    NetError,
-    quic::{DoqErrorCode, QuicServer, QuicSocket, QuicStreams},
-    xfer::Protocol,
+use crate::{
+    net::{
+        NetError,
+        quic::{DoqErrorCode, QuicServer, QuicSocket, QuicStreams},
+        xfer::Protocol,
+    },
+    proto::op::ResponseCode,
 };
 
 /// Builder and transport implementation for DNS-over-QUIC (DoQ).
@@ -154,20 +157,22 @@ impl SealedTransport for Quic {
                     }
                 };
 
-                debug!("starting quic stream request from: {src_addr}");
+                let peer = streams.clone();
+                debug!(
+                    "starting quic stream request from: {}",
+                    peer.remote_address()
+                );
 
-                let result = quic_handler(
-                    streams,
-                    src_addr,
-                    idle_timeout,
-                    request_timeout,
-                    response_timeout,
-                    cx,
-                )
-                .await;
+                let result =
+                    quic_handler(streams, idle_timeout, request_timeout, response_timeout, cx)
+                        .await;
 
                 if let Err(error) = result {
-                    warn!(%error, %src_addr, "quic stream processing failed")
+                    warn!(
+                        %error,
+                        src_addr = %peer.remote_address(),
+                        "quic stream processing failed"
+                    )
                 }
             });
 
@@ -180,7 +185,6 @@ impl SealedTransport for Quic {
 
 pub(crate) async fn quic_handler(
     mut quic_streams: QuicStreams,
-    src_addr: SocketAddr,
     idle_timeout: Option<Duration>,
     request_timeout: Option<Duration>,
     response_timeout: Option<Duration>,
@@ -206,7 +210,11 @@ pub(crate) async fn quic_handler(
         let mut request_stream = match result {
             Ok(next_request) => next_request,
             Err(err) => {
-                warn!("error accepting request {}: {}", src_addr, err);
+                warn!(
+                    "error accepting request {}: {}",
+                    quic_streams.remote_address(),
+                    err
+                );
                 return Err(err);
             }
         };
@@ -219,6 +227,7 @@ pub(crate) async fn quic_handler(
             else {
                 return; // Timeout while reading body.
             };
+            let src_addr = connection.remote_address();
             let request = match request_res {
                 Ok(bytes_mut) => bytes_mut.freeze(),
                 Err(error) => {
@@ -226,6 +235,11 @@ pub(crate) async fn quic_handler(
                     return;
                 }
             };
+
+            if let Err(error) = sanitize_src_address(src_addr) {
+                warn!(%error, %src_addr, "address can not be responded to");
+                return;
+            }
 
             // RFC 9250 section 4.2.1 requires the DNS Message ID to be 0
             if request.get(..2).is_some_and(|id| id != [0, 0]) {
@@ -243,6 +257,21 @@ pub(crate) async fn quic_handler(
             else {
                 return;
             };
+
+            let current_addr = connection.remote_address();
+            if info.header.response_code != ResponseCode::Refused
+                && current_addr.ip() != src_addr.ip()
+                && !cx.access.allow(current_addr.ip())
+            {
+                info!(
+                    "request:Refused src:{proto}://{addr}#{port}",
+                    proto = Protocol::Quic,
+                    addr = current_addr.ip(),
+                    port = current_addr.port(),
+                );
+                let _ = request_stream.reset(DoqErrorCode::NoError);
+                return;
+            }
 
             let bytes = Bytes::from(info.bytes);
             debug!("sending quic response: {}", bytes.len());
@@ -263,7 +292,10 @@ pub(crate) async fn quic_handler(
 
         max_requests -= 1;
         if max_requests == 0 {
-            warn!("exceeded request count, shutting down quic conn: {src_addr}");
+            warn!(
+                "exceeded request count, shutting down quic conn: {}",
+                quic_streams.remote_address()
+            );
             break;
         }
         // we'll continue handling requests from here.

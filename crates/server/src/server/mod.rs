@@ -1305,4 +1305,855 @@ mod tests {
         // this should also return immediately since the task has been aborted
         reap_tasks(&mut joinset);
     }
+
+    #[cfg(feature = "__quic")]
+    mod quic_migration_tests {
+        use std::{
+            collections::HashMap,
+            io::{self, IoSliceMut},
+            net::{IpAddr, Ipv4Addr, SocketAddr},
+            pin::Pin,
+            str::FromStr,
+            sync::{
+                Arc, Mutex,
+                atomic::{AtomicUsize, Ordering},
+            },
+            task::{Context, Poll, ready},
+            time::Duration,
+        };
+
+        use futures_util::StreamExt;
+        use quinn::{
+            AsyncUdpSocket, Runtime, UdpPoller,
+            udp::{RecvMeta, Transmit},
+        };
+        use rustls::{ClientConfig, RootCertStore, sign::SingleCertAndKey};
+        use test_support::{TestCertificates, subscribe};
+        use tokio::net::UdpSocket;
+        use tokio::time::timeout;
+
+        #[cfg(feature = "__h3")]
+        use super::super::H3;
+        use super::super::{
+            Quic, Request, RequestHandler, ResponseInfo, Server, default_tls_server_config,
+        };
+        #[cfg(feature = "__h3")]
+        use crate::net::{h3::H3ClientStream, http::DEFAULT_QUERY_PATH};
+        use crate::{
+            net::{
+                quic::{QuicClientStream, QuicSocket},
+                runtime::Time,
+                tls::default_provider,
+                xfer::DnsRequestSender,
+            },
+            proto::{
+                op::{Message, Query, ResponseCode},
+                rr::{Name, RecordType},
+            },
+            zone_handler::MessageResponseBuilder,
+        };
+
+        struct RecordingHandler {
+            seen_srcs: Arc<Mutex<Vec<SocketAddr>>>,
+        }
+
+        impl RecordingHandler {
+            fn new() -> (Self, Arc<Mutex<Vec<SocketAddr>>>) {
+                let seen_srcs = Arc::new(Mutex::new(Vec::new()));
+                (
+                    Self {
+                        seen_srcs: seen_srcs.clone(),
+                    },
+                    seen_srcs,
+                )
+            }
+        }
+
+        #[async_trait::async_trait]
+        impl RequestHandler for RecordingHandler {
+            async fn handle_request<T: Time>(&self, request: &Request) -> ResponseInfo {
+                self.seen_srcs.lock().unwrap().push(request.src());
+                let mut metadata = request.metadata;
+                metadata.message_type = crate::proto::op::MessageType::Response;
+                metadata.response_code = ResponseCode::NoError;
+                MessageResponseBuilder::from_message_request(request)
+                    .build_no_records(metadata)
+                    .encode(request.protocol())
+            }
+        }
+
+        #[derive(Debug)]
+        struct SwitchableClientSocket {
+            sockets: [Arc<dyn AsyncUdpSocket>; 2],
+            active: AtomicUsize,
+        }
+
+        impl SwitchableClientSocket {
+            async fn new() -> (Arc<Self>, [SocketAddr; 2]) {
+                let s0 = UdpSocket::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+                    .await
+                    .unwrap();
+                let s1 = UdpSocket::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+                    .await
+                    .unwrap();
+                let addrs = [s0.local_addr().unwrap(), s1.local_addr().unwrap()];
+                let q0 = quinn::TokioRuntime
+                    .wrap_udp_socket(s0.into_std().unwrap())
+                    .unwrap();
+                let q1 = quinn::TokioRuntime
+                    .wrap_udp_socket(s1.into_std().unwrap())
+                    .unwrap();
+                (
+                    Arc::new(Self {
+                        sockets: [q0, q1],
+                        active: AtomicUsize::new(0),
+                    }),
+                    addrs,
+                )
+            }
+
+            fn switch(&self, idx: usize) {
+                assert!(idx < 2);
+                self.active.store(idx, Ordering::Release);
+            }
+        }
+
+        struct SwitchablePoller {
+            socket: Arc<SwitchableClientSocket>,
+            pollers: [Pin<Box<dyn UdpPoller>>; 2],
+        }
+
+        impl std::fmt::Debug for SwitchablePoller {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct("SwitchablePoller").finish_non_exhaustive()
+            }
+        }
+
+        impl UdpPoller for SwitchablePoller {
+            fn poll_writable(
+                mut self: Pin<&mut Self>,
+                cx: &mut Context<'_>,
+            ) -> Poll<io::Result<()>> {
+                let idx = self.socket.active.load(Ordering::Acquire);
+                self.pollers[idx].as_mut().poll_writable(cx)
+            }
+        }
+
+        impl AsyncUdpSocket for SwitchableClientSocket {
+            fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+                let p0 = self.sockets[0].clone().create_io_poller();
+                let p1 = self.sockets[1].clone().create_io_poller();
+                Box::pin(SwitchablePoller {
+                    socket: self,
+                    pollers: [p0, p1],
+                })
+            }
+
+            fn try_send(&self, transmit: &Transmit<'_>) -> io::Result<()> {
+                let idx = self.active.load(Ordering::Acquire);
+                self.sockets[idx].try_send(transmit)
+            }
+
+            fn poll_recv(
+                &self,
+                cx: &mut Context<'_>,
+                bufs: &mut [IoSliceMut<'_>],
+                meta: &mut [RecvMeta],
+            ) -> Poll<io::Result<usize>> {
+                let primary = self.active.load(Ordering::Acquire);
+                let secondary = 1 - primary;
+                if let Poll::Ready(res) = self.sockets[primary].poll_recv(cx, bufs, meta) {
+                    return Poll::Ready(res);
+                }
+                self.sockets[secondary].poll_recv(cx, bufs, meta)
+            }
+
+            fn local_addr(&self) -> io::Result<SocketAddr> {
+                let idx = self.active.load(Ordering::Acquire);
+                self.sockets[idx].local_addr()
+            }
+
+            fn max_transmit_segments(&self) -> usize {
+                1
+            }
+
+            fn max_receive_segments(&self) -> usize {
+                1
+            }
+        }
+
+        #[derive(Debug)]
+        struct RemappingServerSocket {
+            inner: Arc<dyn AsyncUdpSocket>,
+            port_to_ip: HashMap<u16, IpAddr>,
+        }
+
+        impl RemappingServerSocket {
+            async fn new(port_to_ip: HashMap<u16, IpAddr>) -> (Arc<Self>, SocketAddr) {
+                let socket = UdpSocket::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+                    .await
+                    .unwrap();
+                let addr = socket.local_addr().unwrap();
+                let inner = quinn::TokioRuntime
+                    .wrap_udp_socket(socket.into_std().unwrap())
+                    .unwrap();
+                (Arc::new(Self { inner, port_to_ip }), addr)
+            }
+        }
+
+        impl AsyncUdpSocket for RemappingServerSocket {
+            fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+                self.inner.clone().create_io_poller()
+            }
+
+            fn try_send(&self, transmit: &Transmit<'_>) -> io::Result<()> {
+                let rewritten = Transmit {
+                    destination: SocketAddr::new(
+                        IpAddr::V4(Ipv4Addr::LOCALHOST),
+                        transmit.destination.port(),
+                    ),
+                    ecn: transmit.ecn,
+                    contents: transmit.contents,
+                    segment_size: transmit.segment_size,
+                    src_ip: transmit.src_ip,
+                };
+                self.inner.try_send(&rewritten)
+            }
+
+            fn poll_recv(
+                &self,
+                cx: &mut Context<'_>,
+                bufs: &mut [IoSliceMut<'_>],
+                meta: &mut [RecvMeta],
+            ) -> Poll<io::Result<usize>> {
+                let n = ready!(self.inner.poll_recv(cx, bufs, meta))?;
+                for entry in &mut meta[..n] {
+                    if let Some(&mapped_ip) = self.port_to_ip.get(&entry.addr.port()) {
+                        entry.addr.set_ip(mapped_ip);
+                    }
+                }
+                Poll::Ready(Ok(n))
+            }
+
+            fn local_addr(&self) -> io::Result<SocketAddr> {
+                self.inner.local_addr()
+            }
+
+            fn max_transmit_segments(&self) -> usize {
+                self.inner.max_transmit_segments()
+            }
+
+            fn max_receive_segments(&self) -> usize {
+                self.inner.max_receive_segments()
+            }
+
+            fn may_fragment(&self) -> bool {
+                self.inner.may_fragment()
+            }
+        }
+
+        fn test_tls_configs(alpn: &[u8]) -> (Arc<rustls::ServerConfig>, ClientConfig) {
+            let certificates = TestCertificates::generate();
+            let cert_resolver = Arc::new(SingleCertAndKey::from(certificates.certified_key()));
+            let server_config = Arc::new(default_tls_server_config(alpn, cert_resolver).unwrap());
+
+            let mut roots = RootCertStore::empty();
+            let (_, ignored) = roots.add_parsable_certificates([certificates.ca.der().clone()]);
+            assert_eq!(ignored, 0);
+
+            let client_config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+
+            (server_config, client_config)
+        }
+
+        fn test_query() -> Message {
+            let mut message = Message::query();
+            message.add_query(Query::new(
+                Name::from_str("www.example.test.").unwrap(),
+                RecordType::A,
+            ));
+            message.metadata.id = 0;
+            message
+        }
+
+        #[tokio::test]
+        async fn doq_migration_updates_request_src_on_plain_udp_socket() {
+            subscribe();
+
+            let (server_tls, client_tls) = test_tls_configs(b"doq");
+            let server_udp = UdpSocket::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+                .await
+                .unwrap();
+            let server_addr = server_udp.local_addr().unwrap();
+
+            let (handler, seen_srcs) = RecordingHandler::new();
+            let mut server = Server::builder(handler).build();
+            server.register(Quic::new(server_udp.try_into().unwrap(), server_tls).unwrap());
+
+            let (client_socket, client_addrs) = SwitchableClientSocket::new().await;
+            let client = QuicClientStream::builder()
+                .crypto_config(client_tls)
+                .build_with_future(
+                    QuicSocket::from(client_socket.clone()),
+                    server_addr,
+                    Arc::from("ns.example.com"),
+                )
+                .await
+                .expect("failed to connect DoQ client");
+
+            let resp1 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp1.metadata.response_code, ResponseCode::NoError);
+
+            client_socket.switch(1);
+
+            let resp2 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp2.metadata.response_code, ResponseCode::NoError);
+
+            assert_eq!(
+                *seen_srcs.lock().unwrap(),
+                vec![client_addrs[0], client_addrs[1]]
+            );
+
+            timeout(Duration::from_secs(2), server.shutdown_gracefully())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn doq_migration_enforces_deny_networks() {
+            subscribe();
+
+            let allowed_ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+            let denied_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+
+            let (client_socket, client_addrs) = SwitchableClientSocket::new().await;
+            let port_to_ip = HashMap::from([
+                (client_addrs[0].port(), allowed_ip),
+                (client_addrs[1].port(), denied_ip),
+            ]);
+            let (server_socket, server_addr) = RemappingServerSocket::new(port_to_ip).await;
+            let (server_tls, client_tls) = test_tls_configs(b"doq");
+
+            let (handler, seen_srcs) = RecordingHandler::new();
+            let mut server = Server::builder(handler)
+                .denied_networks(["198.51.100.0/24".parse().unwrap()])
+                .build();
+            server.register(Quic::new(QuicSocket::from(server_socket), server_tls).unwrap());
+
+            let client = QuicClientStream::builder()
+                .crypto_config(client_tls)
+                .build_with_future(
+                    QuicSocket::from(client_socket.clone()),
+                    server_addr,
+                    Arc::from("ns.example.com"),
+                )
+                .await
+                .expect("failed to connect DoQ client");
+
+            // 1. Initial allowed IP succeeds.
+            let resp1 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp1.metadata.response_code, ResponseCode::NoError);
+            assert_eq!(
+                *seen_srcs.lock().unwrap(),
+                vec![SocketAddr::new(allowed_ip, client_addrs[0].port())]
+            );
+
+            // 2. Migrate to denied IP on the same QUIC connection: must be refused.
+            client_socket.switch(1);
+            let resp2 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp2.metadata.response_code, ResponseCode::Refused);
+            assert_eq!(seen_srcs.lock().unwrap().len(), 1);
+
+            // 3. Migrate back to allowed IP: succeeds again.
+            client_socket.switch(0);
+            let resp3 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp3.metadata.response_code, ResponseCode::NoError);
+            assert_eq!(
+                *seen_srcs.lock().unwrap(),
+                vec![
+                    SocketAddr::new(allowed_ip, client_addrs[0].port()),
+                    SocketAddr::new(allowed_ip, client_addrs[0].port()),
+                ]
+            );
+
+            timeout(Duration::from_secs(2), server.shutdown_gracefully())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        #[tokio::test]
+        async fn doq_migration_enforces_allow_networks() {
+            subscribe();
+
+            let allowed_ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+            let other_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+
+            let (client_socket, client_addrs) = SwitchableClientSocket::new().await;
+            let port_to_ip = HashMap::from([
+                (client_addrs[0].port(), other_ip),
+                (client_addrs[1].port(), allowed_ip),
+            ]);
+            let (server_socket, server_addr) = RemappingServerSocket::new(port_to_ip).await;
+            let (server_tls, client_tls) = test_tls_configs(b"doq");
+
+            let (handler, seen_srcs) = RecordingHandler::new();
+            let mut server = Server::builder(handler)
+                .allowed_networks(["192.0.2.0/24".parse().unwrap()])
+                .build();
+            server.register(Quic::new(QuicSocket::from(server_socket), server_tls).unwrap());
+
+            let client = QuicClientStream::builder()
+                .crypto_config(client_tls)
+                .build_with_future(
+                    QuicSocket::from(client_socket.clone()),
+                    server_addr,
+                    Arc::from("ns.example.com"),
+                )
+                .await
+                .expect("failed to connect DoQ client");
+
+            // 1. Starts outside allow_networks -> Refused.
+            let resp1 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp1.metadata.response_code, ResponseCode::Refused);
+            assert!(seen_srcs.lock().unwrap().is_empty());
+
+            // 2. Migrates into allow_networks -> NoError.
+            client_socket.switch(1);
+            let resp2 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp2.metadata.response_code, ResponseCode::NoError);
+            assert_eq!(
+                *seen_srcs.lock().unwrap(),
+                vec![SocketAddr::new(allowed_ip, client_addrs[1].port())]
+            );
+
+            // 3. Migrates back outside allow_networks -> Refused.
+            client_socket.switch(0);
+            let resp3 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp3.metadata.response_code, ResponseCode::Refused);
+            assert_eq!(seen_srcs.lock().unwrap().len(), 1);
+
+            timeout(Duration::from_secs(2), server.shutdown_gracefully())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        #[cfg(feature = "__h3")]
+        #[tokio::test]
+        async fn h3_migration_updates_request_src_on_plain_udp_socket() {
+            subscribe();
+
+            let (server_tls, client_tls) = test_tls_configs(b"h3");
+            let server_udp = UdpSocket::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+                .await
+                .unwrap();
+            let server_addr = server_udp.local_addr().unwrap();
+
+            let (handler, seen_srcs) = RecordingHandler::new();
+            let mut server = Server::builder(handler).build();
+            server.register(H3::new(server_udp.try_into().unwrap(), server_tls).unwrap());
+
+            let (client_socket, client_addrs) = SwitchableClientSocket::new().await;
+            let client = H3ClientStream::builder()
+                .crypto_config(client_tls)
+                .build_with_future(
+                    QuicSocket::from(client_socket.clone()),
+                    server_addr,
+                    Arc::from("ns.example.com"),
+                    Arc::from(DEFAULT_QUERY_PATH),
+                )
+                .await
+                .expect("failed to connect H3 client");
+
+            let resp1 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp1.metadata.response_code, ResponseCode::NoError);
+
+            client_socket.switch(1);
+
+            let resp2 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp2.metadata.response_code, ResponseCode::NoError);
+
+            assert_eq!(
+                *seen_srcs.lock().unwrap(),
+                vec![client_addrs[0], client_addrs[1]]
+            );
+
+            timeout(Duration::from_secs(2), server.shutdown_gracefully())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        #[cfg(feature = "__h3")]
+        #[tokio::test]
+        async fn h3_migration_enforces_deny_networks() {
+            subscribe();
+
+            let allowed_ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+            let denied_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+
+            let (client_socket, client_addrs) = SwitchableClientSocket::new().await;
+            let port_to_ip = HashMap::from([
+                (client_addrs[0].port(), allowed_ip),
+                (client_addrs[1].port(), denied_ip),
+            ]);
+            let (server_socket, server_addr) = RemappingServerSocket::new(port_to_ip).await;
+            let (server_tls, client_tls) = test_tls_configs(b"h3");
+
+            let (handler, seen_srcs) = RecordingHandler::new();
+            let mut server = Server::builder(handler)
+                .denied_networks(["198.51.100.0/24".parse().unwrap()])
+                .build();
+            server.register(H3::new(QuicSocket::from(server_socket), server_tls).unwrap());
+
+            let client = H3ClientStream::builder()
+                .crypto_config(client_tls)
+                .build_with_future(
+                    QuicSocket::from(client_socket.clone()),
+                    server_addr,
+                    Arc::from("ns.example.com"),
+                    Arc::from(DEFAULT_QUERY_PATH),
+                )
+                .await
+                .expect("failed to connect H3 client");
+
+            // 1. Initial allowed IP succeeds.
+            let resp1 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp1.metadata.response_code, ResponseCode::NoError);
+            assert_eq!(
+                *seen_srcs.lock().unwrap(),
+                vec![SocketAddr::new(allowed_ip, client_addrs[0].port())]
+            );
+
+            // 2. Migrate to denied IP on the same H3/QUIC connection: must be refused.
+            client_socket.switch(1);
+            let resp2 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp2.metadata.response_code, ResponseCode::Refused);
+            assert_eq!(seen_srcs.lock().unwrap().len(), 1);
+
+            // 3. Migrate back to allowed IP: succeeds again.
+            client_socket.switch(0);
+            let resp3 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp3.metadata.response_code, ResponseCode::NoError);
+            assert_eq!(
+                *seen_srcs.lock().unwrap(),
+                vec![
+                    SocketAddr::new(allowed_ip, client_addrs[0].port()),
+                    SocketAddr::new(allowed_ip, client_addrs[0].port()),
+                ]
+            );
+
+            timeout(Duration::from_secs(2), server.shutdown_gracefully())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        #[cfg(feature = "__h3")]
+        #[tokio::test]
+        async fn h3_migration_enforces_allow_networks() {
+            subscribe();
+
+            let allowed_ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+            let other_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+
+            let (client_socket, client_addrs) = SwitchableClientSocket::new().await;
+            let port_to_ip = HashMap::from([
+                (client_addrs[0].port(), other_ip),
+                (client_addrs[1].port(), allowed_ip),
+            ]);
+            let (server_socket, server_addr) = RemappingServerSocket::new(port_to_ip).await;
+            let (server_tls, client_tls) = test_tls_configs(b"h3");
+
+            let (handler, seen_srcs) = RecordingHandler::new();
+            let mut server = Server::builder(handler)
+                .allowed_networks(["192.0.2.0/24".parse().unwrap()])
+                .build();
+            server.register(H3::new(QuicSocket::from(server_socket), server_tls).unwrap());
+
+            let client = H3ClientStream::builder()
+                .crypto_config(client_tls)
+                .build_with_future(
+                    QuicSocket::from(client_socket.clone()),
+                    server_addr,
+                    Arc::from("ns.example.com"),
+                    Arc::from(DEFAULT_QUERY_PATH),
+                )
+                .await
+                .expect("failed to connect H3 client");
+
+            // 1. Starts outside allow_networks -> Refused.
+            let resp1 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp1.metadata.response_code, ResponseCode::Refused);
+            assert!(seen_srcs.lock().unwrap().is_empty());
+
+            // 2. Migrates into allow_networks -> NoError.
+            client_socket.switch(1);
+            let resp2 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp2.metadata.response_code, ResponseCode::NoError);
+            assert_eq!(
+                *seen_srcs.lock().unwrap(),
+                vec![SocketAddr::new(allowed_ip, client_addrs[1].port())]
+            );
+
+            // 3. Migrates back outside allow_networks -> Refused.
+            client_socket.switch(0);
+            let resp3 = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp3.metadata.response_code, ResponseCode::Refused);
+            assert_eq!(seen_srcs.lock().unwrap().len(), 1);
+
+            timeout(Duration::from_secs(2), server.shutdown_gracefully())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        struct GatedHandler {
+            entered: Arc<tokio::sync::Notify>,
+            release: Arc<tokio::sync::Notify>,
+        }
+
+        #[async_trait::async_trait]
+        impl RequestHandler for GatedHandler {
+            async fn handle_request<T: Time>(&self, request: &Request) -> ResponseInfo {
+                self.entered.notify_one();
+                self.release.notified().await;
+                let mut metadata = request.metadata;
+                metadata.message_type = crate::proto::op::MessageType::Response;
+                metadata.response_code = ResponseCode::NoError;
+                MessageResponseBuilder::from_message_request(request)
+                    .build_no_records(metadata)
+                    .encode(request.protocol())
+            }
+        }
+
+        #[tokio::test]
+        async fn doq_midflight_migration_to_denied_ip_drops_response() {
+            subscribe();
+
+            let allowed_ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+            let denied_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+
+            let (client_socket, client_addrs) = SwitchableClientSocket::new().await;
+            let port_to_ip = HashMap::from([
+                (client_addrs[0].port(), allowed_ip),
+                (client_addrs[1].port(), denied_ip),
+            ]);
+            let (server_socket, server_addr) = RemappingServerSocket::new(port_to_ip).await;
+            let (server_tls, client_tls) = test_tls_configs(b"doq");
+
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let handler = GatedHandler {
+                entered: entered.clone(),
+                release: release.clone(),
+            };
+            let mut server = Server::builder(handler)
+                .denied_networks(["198.51.100.0/24".parse().unwrap()])
+                .build();
+            server.register(Quic::new(QuicSocket::from(server_socket), server_tls).unwrap());
+
+            let client = QuicClientStream::builder()
+                .crypto_config(client_tls)
+                .build_with_future(
+                    QuicSocket::from(client_socket.clone()),
+                    server_addr,
+                    Arc::from("ns.example.com"),
+                )
+                .await
+                .expect("failed to connect DoQ client");
+
+            // Start an in-flight query from the allowed IP and wait until it enters the handler.
+            let in_flight = tokio::spawn({
+                let client = client.clone();
+                async move { client.send(test_query().into()).next().await.unwrap() }
+            });
+            timeout(Duration::from_secs(2), entered.notified())
+                .await
+                .expect("handler did not receive initial query");
+
+            // Migrate to the denied IP and confirm the server observed the migration.
+            client_socket.switch(1);
+            let resp_denied = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp_denied.metadata.response_code, ResponseCode::Refused);
+
+            // Release the in-flight query: the server must not deliver the allowed response to the denied IP.
+            release.notify_one();
+            let in_flight_result = timeout(Duration::from_secs(2), in_flight)
+                .await
+                .expect("in-flight query timed out")
+                .unwrap();
+            assert!(
+                in_flight_result.is_err(),
+                "expected stream reset after mid-flight migration to denied IP, got {in_flight_result:?}"
+            );
+
+            timeout(Duration::from_secs(2), server.shutdown_gracefully())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        #[cfg(feature = "__h3")]
+        #[tokio::test]
+        async fn h3_midflight_migration_to_denied_ip_drops_response() {
+            subscribe();
+
+            let allowed_ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
+            let denied_ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1));
+
+            let (client_socket, client_addrs) = SwitchableClientSocket::new().await;
+            let port_to_ip = HashMap::from([
+                (client_addrs[0].port(), allowed_ip),
+                (client_addrs[1].port(), denied_ip),
+            ]);
+            let (server_socket, server_addr) = RemappingServerSocket::new(port_to_ip).await;
+            let (server_tls, client_tls) = test_tls_configs(b"h3");
+
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let handler = GatedHandler {
+                entered: entered.clone(),
+                release: release.clone(),
+            };
+            let mut server = Server::builder(handler)
+                .denied_networks(["198.51.100.0/24".parse().unwrap()])
+                .build();
+            server.register(H3::new(QuicSocket::from(server_socket), server_tls).unwrap());
+
+            let client = H3ClientStream::builder()
+                .crypto_config(client_tls)
+                .build_with_future(
+                    QuicSocket::from(client_socket.clone()),
+                    server_addr,
+                    Arc::from("ns.example.com"),
+                    Arc::from(DEFAULT_QUERY_PATH),
+                )
+                .await
+                .expect("failed to connect H3 client");
+
+            let in_flight = tokio::spawn({
+                let client = client.clone();
+                async move { client.send(test_query().into()).next().await.unwrap() }
+            });
+            timeout(Duration::from_secs(2), entered.notified())
+                .await
+                .expect("handler did not receive initial query");
+
+            client_socket.switch(1);
+            let resp_denied = client
+                .send(test_query().into())
+                .next()
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resp_denied.metadata.response_code, ResponseCode::Refused);
+
+            release.notify_one();
+            let in_flight_result = timeout(Duration::from_secs(2), in_flight)
+                .await
+                .expect("in-flight query timed out")
+                .unwrap();
+            assert!(
+                in_flight_result.is_err(),
+                "expected stream rejection after mid-flight migration to denied IP, got {in_flight_result:?}"
+            );
+
+            timeout(Duration::from_secs(2), server.shutdown_gracefully())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+    }
 }

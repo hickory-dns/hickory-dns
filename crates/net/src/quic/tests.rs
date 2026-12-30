@@ -125,3 +125,106 @@ async fn test_quic_stream() {
     // and finally kill the server
     server_join.abort();
 }
+
+#[tokio::test]
+async fn test_quic_streams_remote_address_updates_after_migration() {
+    subscribe();
+
+    let certificates = TestCertificates::generate();
+    let certificate_and_key = SingleCertAndKey::from(certificates.certified_key());
+
+    let mut server_config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
+        .with_protocol_versions(&[&TLS13])
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(certificate_and_key));
+    server_config.alpn_protocols = vec![DOQ_ALPN.to_vec()];
+
+    let server_socket = UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+        .await
+        .unwrap();
+    let mut server = QuicServer::new(server_socket.try_into().unwrap(), Arc::new(server_config))
+        .expect("failed to initialize QuicServer");
+    let server_addr = server.local_addr().expect("no address");
+
+    let (addr_tx, mut addr_rx) = tokio::sync::mpsc::unbounded_channel();
+    let server_join = tokio::spawn(async move {
+        let incoming = server.next().await.expect("missing incoming connection");
+        let connecting = incoming.accept().expect("failed to accept connection");
+        let mut conn = QuicStreams::new(connecting)
+            .await
+            .expect("failed to complete handshake");
+
+        while let Some(Ok(mut stream)) = conn.next().await {
+            let bytes = stream.receive_bytes().await.expect("failed to receive");
+            let peer_addr = conn.remote_address();
+            addr_tx.send(peer_addr).unwrap();
+            let client_message = Message::from_vec(&bytes).expect("failed to parse message");
+            stream
+                .send(client_message.into_response())
+                .await
+                .expect("failed to send response");
+            stream.finish().await.expect("failed to finish stream");
+        }
+    });
+
+    let mut roots = rustls::RootCertStore::empty();
+    let (_, ignored) = roots.add_parsable_certificates([certificates.ca.der().clone()]);
+    assert_eq!(ignored, 0);
+
+    let mut client_tls = ClientConfig::builder_with_provider(Arc::new(default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    client_tls.alpn_protocols = vec![DOQ_ALPN.to_vec()];
+
+    let quinn_client_cfg = quinn::ClientConfig::new(Arc::new(
+        quinn::crypto::rustls::QuicClientConfig::try_from(client_tls).unwrap(),
+    ));
+
+    let socket1 = std::net::UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let client_addr1 = socket1.local_addr().unwrap();
+    let mut endpoint = quinn::Endpoint::new(
+        quinn::EndpointConfig::default(),
+        None,
+        socket1,
+        Arc::new(quinn::TokioRuntime),
+    )
+    .unwrap();
+    endpoint.set_default_client_config(quinn_client_cfg);
+
+    let connection = endpoint
+        .connect(server_addr, "ns.example.com")
+        .unwrap()
+        .await
+        .expect("failed to connect");
+
+    async fn send_query(conn: &quinn::Connection) {
+        let (send, recv) = conn.open_bi().await.unwrap();
+        let mut stream = super::QuicStream::new(send, recv);
+        let mut message = Message::query();
+        message.add_query(Query::new(
+            Name::from_str("www.example.test.").unwrap(),
+            RecordType::A,
+        ));
+        message.metadata.id = 0;
+        stream.send(message).await.unwrap();
+        stream.finish().await.unwrap();
+        stream.receive().await.unwrap();
+    }
+
+    send_query(&connection).await;
+    assert_eq!(addr_rx.recv().await.unwrap(), client_addr1);
+
+    // Rebind the client endpoint to a new UDP socket to trigger QUIC migration.
+    let socket2 = std::net::UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let client_addr2 = socket2.local_addr().unwrap();
+    assert_ne!(client_addr1, client_addr2);
+    endpoint.rebind(socket2).unwrap();
+
+    send_query(&connection).await;
+    assert_eq!(addr_rx.recv().await.unwrap(), client_addr2);
+
+    server_join.abort();
+}
