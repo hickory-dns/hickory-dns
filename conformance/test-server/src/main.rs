@@ -19,8 +19,8 @@ use tokio::net::{TcpListener, UdpSocket};
 mod handlers;
 use handlers::{
     BogusNoDataInsteadOfCname, BogusWildcardExpansionQnameExistsHandler, DropRrsetHandler,
-    ForgedDelegationHandler, Nsec3WrongZoneHandler, ServfailRrsetHandler, bad_case_handler,
-    bad_txid_handler, bailiwick_handler, base_handler,
+    ForgedAncestorNsecHandler, ForgedDelegationHandler, Nsec3WrongZoneHandler,
+    ServfailRrsetHandler, bad_case_handler, bad_txid_handler, bailiwick_handler, base_handler,
     bogus_wildcard_expansion_nsec_same_name_condition_handler, cname_loop_handler,
     ds_wrong_name_handler, empty_response_handler, foreign_class_handler,
     nsec3_apex_nodata_handler, nsec3_nocover_handler, nxdomain_with_ns_authority_handler,
@@ -109,6 +109,10 @@ enum HandlerArg {
         #[clap(action = clap::ArgAction::Set)]
         inject_unvalidated_nsec: bool,
     },
+    ForgedAncestorNsec {
+        ip_address: IpAddr,
+        zone: Name,
+    },
     BogusWildcardExpansionNsecSameNameCondition,
     Nsec3WrongZone {
         ip_address: IpAddr,
@@ -168,6 +172,8 @@ impl HandlerArg {
             } => FORGED_DELEGATION_HANDLER.get_or_init(|| {
                 ForgedDelegationHandler::new(ip_address, zone, nameserver, inject_unvalidated_nsec)
             }),
+            Self::ForgedAncestorNsec { ip_address, zone } => FORGED_ANCESTOR_NSEC_HANDLER
+                .get_or_init(|| ForgedAncestorNsecHandler::new(ip_address, zone)),
             Self::BogusWildcardExpansionNsecSameNameCondition => {
                 &(bogus_wildcard_expansion_nsec_same_name_condition_handler as HandlerMessageFnPtr)
             }
@@ -193,6 +199,7 @@ static DROP_HANDLER: OnceLock<DropRrsetHandler> = OnceLock::new();
 static BOGUS_NO_DATA_CNAME_HANDLER: OnceLock<BogusNoDataInsteadOfCname> = OnceLock::new();
 static SERVFAIL_HANDLER: OnceLock<ServfailRrsetHandler> = OnceLock::new();
 static FORGED_DELEGATION_HANDLER: OnceLock<ForgedDelegationHandler> = OnceLock::new();
+static FORGED_ANCESTOR_NSEC_HANDLER: OnceLock<ForgedAncestorNsecHandler> = OnceLock::new();
 static NSEC3_WRONG_ZONE_HANDLER: OnceLock<Nsec3WrongZoneHandler> = OnceLock::new();
 static BOGUS_WILDCARD_EXPANSION_QNAME_EXISTS: OnceLock<BogusWildcardExpansionQnameExistsHandler> =
     OnceLock::new();

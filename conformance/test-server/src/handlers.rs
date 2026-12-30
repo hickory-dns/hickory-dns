@@ -1370,6 +1370,137 @@ impl Handler for ForgedDelegationHandler {
     }
 }
 
+/// Forges NXDOMAIN and NODATA denials for a delegation cut, using the NSEC or NSEC3 RR at the
+/// cut in the parent zone as the denial proof. RFC 6840 section 4.1 forbids validators from
+/// using such an ancestor delegation record to prove nonexistence of any RRs at or below the
+/// zone cut, other than the DS RRset at the cut itself.
+///
+/// Queries for names below the cut are rewritten as NXDOMAIN denials, unless the parent zone
+/// uses NSEC3, in which case the NSEC3 RR at the cut does not cover names below the cut in the
+/// hashed name space and the rewrite would not fool even a non-conforming validator. Queries at
+/// the cut name for record types other than NS, DS, and ANY are rewritten as NODATA denials.
+/// All other queries are passed through to the upstream server unchanged.
+pub(crate) struct ForgedAncestorNsecHandler {
+    /// IP address of the authoritative server this handler proxies for.
+    ip_address: IpAddr,
+    /// The name of the delegation whose parent-side NSEC or NSEC3 RR is misused.
+    zone: Name,
+}
+
+impl ForgedAncestorNsecHandler {
+    pub(crate) fn new(ip_address: IpAddr, zone: Name) -> Self {
+        Self { ip_address, zone }
+    }
+}
+
+#[async_trait]
+impl Handler for ForgedAncestorNsecHandler {
+    async fn handle(&self, bytes: &[u8], transport: Transport) -> Result<Option<Vec<u8>>> {
+        let query_message = Message::from_vec(bytes).context("error parsing query into message")?;
+        let max_message_size = max_message_size(&query_message, transport);
+
+        let (query_name, query_type) = match query_message.queries.first() {
+            Some(query) => (query.name.clone(), query.query_type),
+            None => return Err(anyhow!("no query in message")),
+        };
+        let is_at_cut = query_name == self.zone;
+        let is_below_cut = self.zone.zone_of(&query_name) && !is_at_cut;
+
+        let mut response = proxy_query(self.ip_address, query_message).await?;
+        let records = read_zone_file()?;
+
+        let has_nsec = records
+            .iter()
+            .any(|record| record.record_type() == RecordType::NSEC);
+
+        let denied_at_cut = is_at_cut
+            && !matches!(
+                query_type,
+                RecordType::NS | RecordType::DS | RecordType::ANY
+            );
+
+        if (is_below_cut && has_nsec) || denied_at_cut {
+            response.metadata.recursion_desired = false;
+            response.metadata.authoritative = true;
+            response.metadata.response_code = if is_at_cut {
+                ResponseCode::NoError
+            } else {
+                ResponseCode::NXDomain
+            };
+            response.answers.clear();
+            response.authorities = ancestor_denial_authority(&records, &self.zone)?;
+            response.additionals.clear();
+        }
+
+        Ok(Some(encode_response(&response, max_message_size)?))
+    }
+}
+
+/// Collects the parent zone's SOA RRset and the NSEC or NSEC3 RR at the delegation cut, with
+/// their signatures, for use as the authority section of a forged denial.
+fn ancestor_denial_authority(records: &[Record], cut: &Name) -> Result<Vec<Record>> {
+    let Some(soa) = records
+        .iter()
+        .find(|record| record.record_type() == RecordType::SOA)
+    else {
+        return Err(anyhow!("no SOA record in zone file"));
+    };
+    let apex = soa.name.clone();
+    let mut authority = vec![soa.clone()];
+    authority.extend(
+        records
+            .iter()
+            .filter(filter_rrsig_rrset(&apex, RecordType::SOA))
+            .cloned(),
+    );
+
+    if let Some(nsec) = records
+        .iter()
+        .find(|record| record.record_type() == RecordType::NSEC && record.name == *cut)
+    {
+        authority.push(nsec.clone());
+        authority.extend(
+            records
+                .iter()
+                .filter(filter_rrsig_rrset(cut, RecordType::NSEC))
+                .cloned(),
+        );
+    } else {
+        let Some(params_record) = records
+            .iter()
+            .find(|record| record.record_type() == RecordType::NSEC3PARAM)
+        else {
+            return Err(anyhow!("no NSEC or NSEC3 record at the zone cut"));
+        };
+        let Some(params) = params_record.try_borrow::<NSEC3PARAM>() else {
+            return Err(anyhow!("NSEC3PARAM record has wrong RDATA type"));
+        };
+        let cut_hash = BASE32_DNSSEC.encode(
+            params
+                .data()
+                .hash_algorithm()
+                .hash(params.data().salt(), cut, params.data().iterations())?
+                .as_ref(),
+        );
+        let Some(nsec3) = records.iter().find(|record| {
+            record.record_type() == RecordType::NSEC3
+                && record.name.iter().next() == Some(cut_hash.as_bytes())
+        }) else {
+            return Err(anyhow!("no NSEC3 record at the zone cut"));
+        };
+        let nsec3_name = nsec3.name.clone();
+        authority.push(nsec3.clone());
+        authority.extend(
+            records
+                .iter()
+                .filter(filter_rrsig_rrset(&nsec3_name, RecordType::NSEC3))
+                .cloned(),
+        );
+    }
+
+    Ok(authority)
+}
+
 pub(super) fn bogus_wildcard_expansion_nsec_same_name_condition_handler(
     request: Message,
     _transport: Transport,
