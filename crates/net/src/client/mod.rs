@@ -37,10 +37,7 @@ use crate::{
     error::NetError,
     proto::{
         ProtoError,
-        op::{
-            DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
-            update_message,
-        },
+        op::{DnsResponse, Message, OpCode, Query, ResponseCode, update_message},
         rr::{DNSClass, Name, RData, Record, RecordSet, RecordType, SerialNumber, rdata::SOA},
     },
     runtime::RuntimeProvider,
@@ -283,11 +280,7 @@ pub trait ClientHandle: 'static + Clone + DnsHandle + Send {
 
         // Extended dns
         if self.is_using_edns() {
-            message
-                .edns
-                .get_or_insert_with(Edns::new)
-                .set_max_payload(DEFAULT_MAX_PAYLOAD_LEN)
-                .set_version(0);
+            message.edns.get_or_insert_default();
         }
 
         // add the query

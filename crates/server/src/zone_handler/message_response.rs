@@ -504,8 +504,8 @@ mod tests {
             RData::A(Ipv4Addr::new(93, 184, 215, 14).into()),
         );
 
-        let mut edns = Edns::new();
-        edns.set_max_payload(512);
+        let mut edns = Edns::default();
+        edns.udp_payload_size = 512;
 
         let request = MessageRequest::mock(
             Metadata::new(10, MessageType::Query, OpCode::Query),

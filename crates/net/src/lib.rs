@@ -7,7 +7,7 @@ use core::ops::{Deref, DerefMut};
 use core::time::Duration;
 
 pub use hickory_proto as proto;
-use proto::op::{DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_RETRY_FLOOR, Edns, Message, Query};
+use proto::op::{DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_RETRY_FLOOR, Message, Query};
 
 pub mod client;
 
@@ -68,11 +68,9 @@ impl DnsRequest {
         message.metadata.recursion_desired = options.recursion_desired;
 
         if options.use_edns {
-            message
-                .edns
-                .get_or_insert_with(Edns::new)
-                .set_max_payload(options.edns_payload_len)
-                .set_dnssec_ok(options.edns_set_dnssec_ok);
+            let edns = message.edns.get_or_insert_default();
+            edns.udp_payload_size = options.edns_payload_len;
+            edns.flags.dnssec_ok = options.edns_set_dnssec_ok;
         }
 
         Self {

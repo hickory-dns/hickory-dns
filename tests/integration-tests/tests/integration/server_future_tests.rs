@@ -27,7 +27,7 @@ use hickory_net::udp::UdpClientStream;
 use hickory_net::xfer::DnsHandle;
 use hickory_net::{DnsRequest, NetError};
 use hickory_proto::op::{Message, OpCode, Query, ResponseCode};
-use hickory_proto::rr::rdata::{A, OPT};
+use hickory_proto::rr::rdata::{A, EdnsOptions};
 use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
 use hickory_server::Server;
 use hickory_server::server::{Tcp, Udp};
@@ -421,12 +421,12 @@ async fn edns_multiple_opt_rr() {
     message.add_additional(Record::from_rdata(
         Name::root(),
         0,
-        RData::OPT(OPT::new(vec![])),
+        RData::OPT(EdnsOptions::new(vec![])),
     ));
     message.add_additional(Record::from_rdata(
         Name::root(),
         0,
-        RData::OPT(OPT::new(vec![])),
+        RData::OPT(EdnsOptions::new(vec![])),
     ));
     let message_bytes = message.to_vec().unwrap();
 

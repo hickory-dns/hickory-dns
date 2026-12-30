@@ -925,7 +925,7 @@ impl Handler for BogusNoDataInsteadOfCname {
             let dnssec_ok = query_request
                 .edns
                 .as_ref()
-                .is_some_and(|edns| edns.flags().dnssec_ok);
+                .is_some_and(|edns| edns.flags.dnssec_ok);
             if dnssec_ok && !nsec_present && !nsec3_present {
                 return Err(anyhow!(
                     "Expected NSEC/NSEC3 records missing\n{:#?}",
@@ -1700,9 +1700,8 @@ impl Handler for BogusWildcardExpansionQnameExistsHandler {
         let query = &query_message.queries[0];
 
         let response = if query.name == self.query_name && query.query_type == RecordType::A {
-            let mut edns = Edns::new();
-            edns.set_max_payload(1232);
-            edns.set_dnssec_ok(true);
+            let mut edns = Edns::default();
+            edns.flags.dnssec_ok = true;
 
             let mut wildcard_query = Message::query();
             wildcard_query.set_edns(edns.clone());

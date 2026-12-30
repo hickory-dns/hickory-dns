@@ -174,14 +174,14 @@ async fn test_query_edns_response(client: Client<TokioRuntimeProvider>) {
     // Send a query with an EDNS OPT record and verify the local response preserves EDNS.
 
     let name = Name::from_ascii("WWW.example.com.").unwrap();
-    let mut edns = Edns::new();
+
     // TODO: write builder
     let mut msg = Message::query();
     msg.metadata.recursion_desired = true;
     msg.add_query(Query::new(name.clone(), RecordType::A));
 
-    edns.set_max_payload(1232).set_version(0);
-    edns.options_mut()
+    let mut edns = Edns::default();
+    edns.options
         .insert(EdnsOption::NSID(NSIDPayload::new([]).unwrap()));
     msg.edns = Some(edns);
 
@@ -212,8 +212,8 @@ async fn test_query_edns_response(client: Client<TokioRuntimeProvider>) {
     }
 
     let edns = response.edns.as_ref().expect("expected EDNS response");
-    assert_eq!(edns.version(), 0);
-    assert_eq!(edns.max_payload(), 1232);
+    assert_eq!(edns.version, 0);
+    assert_eq!(edns.udp_payload_size, 1232);
     assert_eq!(
         edns.option(EdnsCode::NSID),
         Some(&EdnsOption::NSID(
@@ -257,7 +257,7 @@ async fn test_secure_query_example(mut client: DnssecClient) {
             .edns
             .as_ref()
             .expect("edns not here")
-            .flags()
+            .flags
             .dnssec_ok
     );
 
