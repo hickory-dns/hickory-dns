@@ -31,7 +31,7 @@ use crate::{
 use crate::{
     net::runtime::Time,
     proto::{
-        op::{Edns, Message, MessageType, Metadata, OpCode, ResponseCode},
+        Edns, Message, MessageType, Metadata, OpCode, ResponseCode,
         rr::{LowerName, Record, RecordType},
     },
     server::{Request, RequestHandler, ResponseInfo},
@@ -1078,7 +1078,7 @@ mod tests {
     use crate::net::{runtime::TokioRuntimeProvider, xfer::Protocol};
     use crate::proto::rr::rdata::NS;
     use crate::proto::{
-        op::{MessageRequest, MessageType, OpCode, Query},
+        MessageRequest, MessageType, OpCode, Query,
         rr::{
             Name, RData, Record, RecordSet, RecordType,
             rdata::{A, CNAME, SOA},

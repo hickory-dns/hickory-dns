@@ -37,14 +37,14 @@ use hickory_net::{
     tcp::TcpClientStreamBuilder,
     udp::UdpClientStream,
 };
+use hickory_proto::{
+    DnsResponse,
+    rr::{DNSClass, Name, RData, RecordSet, RecordType},
+};
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{
     dnssec::{Algorithm, PublicKey, TrustAnchors, Verifier, rdata::DNSKEY},
     rr::{LowerName, Record},
-};
-use hickory_proto::{
-    op::DnsResponse,
-    rr::{DNSClass, Name, RData, RecordSet, RecordType},
 };
 
 /// A CLI interface for the DNS client.

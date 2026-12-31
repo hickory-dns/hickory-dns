@@ -3,12 +3,10 @@
 
 extern crate test;
 
-use hickory_proto::op::{
-    Header, HeaderCounts, Message, MessageType, Metadata, OpCode, ResponseCode,
-};
 use hickory_proto::rr::rdata::PTR;
 use hickory_proto::rr::{Name, RData, Record, RecordType};
 use hickory_proto::serialize::binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder};
+use hickory_proto::{Header, HeaderCounts, Message, MessageType, Metadata, OpCode, ResponseCode};
 
 use test::Bencher;
 

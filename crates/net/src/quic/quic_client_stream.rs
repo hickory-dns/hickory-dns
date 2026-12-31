@@ -22,7 +22,7 @@ use tokio::time::timeout;
 use crate::{
     DnsRequest,
     error::NetError,
-    proto::op::DnsResponse,
+    proto::DnsResponse,
     quic::quic_stream::QuicStream,
     tls::client_config,
     udp::UdpSocket,

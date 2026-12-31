@@ -10,7 +10,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use futures::{StreamExt, future};
 use hickory_net::{DnsStreamHandle, runtime::iocompat::AsyncIoTokioAsStd, tcp::TcpStream};
 use hickory_proto::{
-    op::{Message, SerialMessage},
+    Message, SerialMessage,
     rr::{Name, RecordType},
     serialize::binary::{BinEncodable, BinEncoder},
 };

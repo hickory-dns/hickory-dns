@@ -5,7 +5,7 @@ use hickory_net::{
     xfer::Protocol,
 };
 use hickory_proto::{
-    op::{Edns, Message, MessageType, OpCode, Query, ResponseCode},
+    Edns, Message, MessageType, OpCode, Query, ResponseCode,
     rr::{
         LowerName, Name, RData, Record, RecordType,
         rdata::{A, AAAA, CNAME, NS, SOA},

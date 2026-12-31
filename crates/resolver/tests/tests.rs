@@ -17,8 +17,7 @@ use hickory_net::{
     xfer::{DnsHandle, Protocol},
 };
 use hickory_proto::{
-    ProtoError,
-    op::{Message, Query, ResponseCode},
+    Message, ProtoError, Query, ResponseCode,
     rr::{Name, RecordType},
 };
 use hickory_resolver::{

@@ -36,7 +36,7 @@ use crate::proto::rr::{TSigVerifier, TSigner};
 use crate::{
     DnsHandle, DnsRequest, DnsStreamHandle,
     error::NetError,
-    proto::op::{DnsResponse, SerialMessage},
+    proto::{DnsResponse, SerialMessage},
     runtime::{RuntimeProvider, Spawn, Time},
     xfer::{
         BufDnsRequestStreamHandle, DEFAULT_STREAM_BUFFER_SIZE, DnsRequestSender, OneshotDnsRequest,
@@ -573,10 +573,10 @@ mod test {
 
     use super::*;
     use crate::DnsRequestOptions;
-    use crate::proto::op::{Message, Query};
     use crate::proto::rr::rdata::{NS, SOA};
     use crate::proto::rr::{Name, RData, Record, RecordType};
     use crate::proto::serialize::binary::BinEncodable;
+    use crate::proto::{Message, Query};
     use crate::xfer::{DnsClientStream, StreamReceiver};
 
     struct MockClientStream {

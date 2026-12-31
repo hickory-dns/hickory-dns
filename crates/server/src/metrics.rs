@@ -13,8 +13,8 @@ use std::{
 };
 
 use hickory_net::xfer::Protocol as NetProtocol;
-use hickory_proto::op::{Header, LowerQuery, Metadata, OpCode, ResponseCode};
 use hickory_proto::rr::{DNSClass, Record, RecordType};
+use hickory_proto::{Header, LowerQuery, Metadata, OpCode, ResponseCode};
 use metrics::{Counter, Gauge, Unit, counter, describe_counter, describe_gauge, gauge};
 
 use crate::server::ResponseReporter;

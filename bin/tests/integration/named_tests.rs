@@ -16,7 +16,7 @@ use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::udp::UdpClientStream;
 use hickory_net::xfer::Protocol;
-use hickory_proto::op::ResponseCode;
+use hickory_proto::ResponseCode;
 #[cfg(feature = "resolver")]
 use hickory_proto::rr::RData;
 use hickory_proto::rr::{DNSClass, Name, RecordType};

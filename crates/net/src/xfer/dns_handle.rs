@@ -14,7 +14,7 @@ use tracing::debug;
 use crate::{
     DnsRequest, DnsRequestOptions,
     error::NetError,
-    proto::op::{DnsResponse, Query, SerialMessage},
+    proto::{DnsResponse, Query, SerialMessage},
     runtime::RuntimeProvider,
 };
 

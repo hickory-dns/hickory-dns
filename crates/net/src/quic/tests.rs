@@ -18,7 +18,7 @@ use tokio::net::UdpSocket;
 
 use crate::{
     proto::{
-        op::{Message, Query},
+        Message, Query,
         rr::{Name, RecordType},
     },
     quic::{QuicClientStreamBuilder, QuicStreams},

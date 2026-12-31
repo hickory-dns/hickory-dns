@@ -16,9 +16,9 @@ use tracing::{debug, trace, warn};
 
 use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DEFAULT_RETRY_FLOOR, DnsResponse, SerialMessage};
 #[cfg(feature = "__dnssec")]
 use crate::proto::rr::TSigner;
+use crate::proto::{DEFAULT_RETRY_FLOOR, DnsResponse, SerialMessage};
 use crate::runtime::{DnsUdpSocket, RuntimeProvider, Time};
 use crate::udp::MAX_RECEIVE_BUFFER_SIZE;
 use crate::udp::udp_stream::NextRandomUdpSocket;
@@ -484,7 +484,7 @@ mod tests {
     use crate::{
         DnsRequestOptions,
         proto::{
-            op::{Message, Query, ResponseCode},
+            Message, Query, ResponseCode,
             rr::{Name, RData, Record, RecordType, rdata::NULL},
         },
         runtime::{TokioRuntimeProvider, TokioTime},

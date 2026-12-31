@@ -3,8 +3,7 @@ use libfuzzer_sys::fuzz_target;
 use pretty_assertions::assert_eq;
 
 use hickory_proto::{
-    ProtoError,
-    op::Message,
+    Message, ProtoError,
     rr::Record,
     serialize::binary::{BinDecodable, BinEncodable},
 };

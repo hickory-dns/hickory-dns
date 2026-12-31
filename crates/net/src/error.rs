@@ -17,7 +17,7 @@ use std::io;
 use std::sync::Arc;
 
 #[cfg(feature = "__dnssec")]
-use hickory_proto::op::Message;
+use hickory_proto::Message;
 #[cfg(any(feature = "__https", feature = "__h3"))]
 use http::StatusCode;
 #[cfg(any(feature = "__https", feature = "__h3"))]
@@ -25,12 +25,11 @@ use http::header::ToStrError;
 use thiserror::Error;
 use tracing::debug;
 
-use crate::proto::ProtoError;
 #[cfg(feature = "__dnssec")]
 use crate::proto::dnssec::Proof;
-use crate::proto::op::{DnsResponse, Query, ResponseCode};
 use crate::proto::rr::{DNSClass, Name, Record, RecordType, rdata::SOA};
 use crate::proto::serialize::binary::DecodeError;
+use crate::proto::{DnsResponse, ProtoError, Query, ResponseCode};
 
 /// The error type for network protocol errors (UDP, TCP, QUIC, H2, H3)
 #[non_exhaustive]
@@ -589,7 +588,7 @@ impl DnsError {
 
     /// Returns the DNS error as a representative string for use as a metrics label.
     pub fn as_metrics_label(&self) -> &'static str {
-        use hickory_proto::op::ResponseCode::*;
+        use hickory_proto::ResponseCode::*;
         match self {
             Self::ResponseCode(NoError) => "dns_response_code_noerror",
             Self::ResponseCode(FormErr) => "dns_response_code_formerror",

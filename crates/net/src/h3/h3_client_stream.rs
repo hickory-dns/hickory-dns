@@ -298,8 +298,8 @@ mod tests {
 
     use super::*;
     use crate::DnsRequestOptions;
-    use crate::proto::op::{Edns, Message, Query};
     use crate::proto::rr::{Name, RData, RecordType};
+    use crate::proto::{Edns, Message, Query};
 
     #[tokio::test]
     async fn test_h3_google() {

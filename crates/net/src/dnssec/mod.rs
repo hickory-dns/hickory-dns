@@ -26,11 +26,11 @@ use crate::{
     DnsRequest, DnsRequestOptions,
     error::{DnsError, NetError, NoRecords},
     proto::{
+        DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
         dnssec::{
             Proof, TrustAnchors, Verifier,
             rdata::{DNSKEY, DNSSECRData, DS, RRSIG},
         },
-        op::{DnsResponse, Edns, Message, OpCode, Query, ResponseCode},
         rr::{LowerName, Name, RData, Record, RecordRef, RecordType, RrKey},
     },
     runtime::{RuntimeProvider, Time},
@@ -1476,8 +1476,8 @@ mod test {
         },
     };
     use crate::proto::{
+        Query,
         dnssec::rdata::DNSSECRData,
-        op::Query,
         rr::{Name, RData, Record, RecordType::A, RrKey, rdata},
     };
 

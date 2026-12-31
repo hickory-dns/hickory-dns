@@ -10,7 +10,7 @@ use std::slice::Iter;
 use std::sync::Arc;
 
 use crate::proto::{
-    op::Message,
+    Message,
     rr::{Record, RecordSet, RecordType, RrsetRecords},
 };
 #[cfg(feature = "resolver")]

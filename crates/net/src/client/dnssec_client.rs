@@ -12,8 +12,8 @@ use super::Client;
 use crate::DnsRequest;
 use crate::dnssec::DnssecDnsHandle;
 use crate::error::NetError;
+use crate::proto::DnsResponse;
 use crate::proto::dnssec::TrustAnchors;
-use crate::proto::op::DnsResponse;
 use crate::runtime::TokioRuntimeProvider;
 use crate::xfer::{DnsExchangeStream, DnsHandle};
 

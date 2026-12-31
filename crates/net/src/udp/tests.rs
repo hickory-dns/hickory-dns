@@ -9,9 +9,9 @@ use std::{println, process, thread};
 use futures_util::stream::StreamExt;
 use tracing::debug;
 
-use crate::proto::op::{DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Message, Query, SerialMessage};
 use crate::proto::rr::rdata::NULL;
 use crate::proto::rr::{Name, RData, Record, RecordType};
+use crate::proto::{DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Message, Query, SerialMessage};
 use crate::runtime::{DnsUdpSocket, RuntimeProvider};
 use crate::udp::udp_stream::NextRandomUdpSocket;
 use crate::udp::{UdpClientStream, UdpStream};

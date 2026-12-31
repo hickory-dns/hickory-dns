@@ -16,11 +16,11 @@ use crate::{
         nsec3::ZoneNsec3Records,
     },
     proto::{
+        DnsResponse, Query,
         dnssec::{
             Proof, Verifier,
             rdata::{DNSKEY, DNSSECRData, RRSIG},
         },
-        op::{DnsResponse, Query},
         rr::{
             DNSClass, Label, LowerName, Name, RData, Record, RecordRef, RecordType, RrKey,
             SerialNumber,
@@ -661,11 +661,11 @@ enum RrsigValidity {
 mod test {
     use super::*;
     use crate::proto::{
+        Query,
         dnssec::{
             Algorithm, PublicKeyBuf,
             rdata::{DNSKEY as rdataDNSKEY, DNSSECRData, RRSIG as rdataRRSIG, SigInput},
         },
-        op::Query,
         rr::{Name, RData, Record, RecordType::A, RrKey, SerialNumber},
     };
 

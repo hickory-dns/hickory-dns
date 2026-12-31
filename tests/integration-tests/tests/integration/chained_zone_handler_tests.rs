@@ -6,7 +6,7 @@ use hickory_net::{
     xfer::Protocol,
 };
 use hickory_proto::{
-    op::{Message, MessageType, Query, ResponseCode},
+    Message, MessageType, Query, ResponseCode,
     rr::{LowerName, Name, RData, Record, RecordSet, RecordType, TSigResponseContext, rdata::A},
     serialize::binary::BinEncodable,
 };

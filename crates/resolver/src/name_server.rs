@@ -38,7 +38,7 @@ use crate::{
         xfer::{DnsRequestSender, Protocol},
     },
     proto::{
-        op::{DnsResponse, Query, ResponseCode},
+        DnsResponse, Query, ResponseCode,
         rr::{Name, RecordType},
     },
 };
@@ -1054,9 +1054,9 @@ mod tests {
     use crate::net::{
         ConnectionConfig, DnsRequest, DnsRequestOptions, NetworkConfig, NetworkContext,
     };
-    use crate::proto::op::{Message, Query, ResponseCode};
     use crate::proto::rr::rdata::NULL;
     use crate::proto::rr::{Name, RData, Record, RecordType};
+    use crate::proto::{Message, Query, ResponseCode};
 
     #[tokio::test]
     async fn test_name_server() {
@@ -2599,7 +2599,7 @@ mod reconnect_tests {
     use crate::config::{NameServerConfig, ResolverOpts};
     use crate::name_server_pool::PoolContext;
     use crate::net::{DnsRequest, DnsRequestOptions, NetError, NetworkConfig, NetworkContext};
-    use crate::proto::op::Query;
+    use crate::proto::Query;
     use crate::proto::rr::{Name, RecordType};
 
     fn connection_closed() -> NetError {
@@ -2695,7 +2695,7 @@ pub(crate) mod mock_provider {
     use crate::net::runtime::iocompat::AsyncIoTokioAsStd;
     use crate::net::xfer::DnsHandle;
     use crate::net::{NetworkContext, ProtocolConfig};
-    use crate::proto::op::Message;
+    use crate::proto::Message;
     use crate::proto::rr::{RData, Record, rdata::A};
 
     /// `MockProvider` is a `ConnectionProvider` that uses a synchronous runtime provider.

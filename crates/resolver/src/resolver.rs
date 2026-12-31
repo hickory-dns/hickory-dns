@@ -37,7 +37,7 @@ use crate::{
         xfer::{DnsHandle, RetryDnsHandle},
     },
     proto::{
-        op::{DnsResponse, Query},
+        DnsResponse, Query,
         rr::domain::is_onion,
         rr::{IntoName, Name, RData, Record, RecordType},
     },

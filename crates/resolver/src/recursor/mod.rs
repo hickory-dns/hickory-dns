@@ -41,17 +41,14 @@ use crate::{
         DnsError, DnsRequestOptions, NetError, NoRecords, dnssec::DnssecDnsHandle,
         xfer::DnsHandle as _,
     },
-    proto::{dnssec::TrustAnchors, op::ResponseCode, rr::RecordType},
+    proto::{ResponseCode, dnssec::TrustAnchors, rr::RecordType},
 };
 use crate::{
     TtlConfig,
     config::OpportunisticEncryption,
     name_server_pool::{NameServerTransportState, PoolContext},
     net::{ConnectionProvider, NetworkConfig, NetworkContext},
-    proto::{
-        op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query},
-        rr::Name,
-    },
+    proto::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query, rr::Name},
 };
 
 mod error;

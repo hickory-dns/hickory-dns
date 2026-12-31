@@ -31,7 +31,7 @@ use hickory_net::{
     xfer::Protocol,
 };
 use hickory_proto::{
-    op::{Message, Query, ResponseCode},
+    Message, Query, ResponseCode,
     rr::{
         Name, RData, Record, RecordType,
         rdata::{A, NS, TXT},

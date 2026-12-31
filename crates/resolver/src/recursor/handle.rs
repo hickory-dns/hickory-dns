@@ -31,8 +31,8 @@ use crate::{
         NoRecords,
     },
     proto::{
+        Message, Query,
         access_control::{AccessControlSet, AccessControlSetBuilder},
-        op::{Message, Query},
         rr::{
             LowerName, Name,
             RData::{self, CNAME},
@@ -1126,7 +1126,7 @@ mod for_dnssec {
     use super::*;
     use crate::{
         net::{DnsHandle, DnsRequest, NetError},
-        proto::op::{DnsResponse, OpCode},
+        proto::{DnsResponse, OpCode},
     };
 
     impl<P: ConnectionProvider> DnsHandle for RecursorDnsHandle<P> {

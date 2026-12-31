@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use futures_util::stream::StreamExt;
 
-use crate::proto::op::SerialMessage;
+use crate::proto::SerialMessage;
 use crate::runtime::RuntimeProvider;
 use crate::tcp::{TcpClientStream, TcpStream};
 use crate::xfer::{BufDnsStreamHandle, dns_handle::DnsStreamHandle};

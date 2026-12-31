@@ -12,12 +12,12 @@ use hickory_integration::{
 };
 use hickory_net::{DnsError, NetError, client::ClientHandle};
 use hickory_proto::{
+    DnsResponse, ResponseCode,
     dnssec::{
         Algorithm, DigestType, DnssecSigner, Proof, SigningKey,
         crypto::Ed25519SigningKey,
         rdata::{DNSKEY, DNSSECRData, DS, NSEC},
     },
-    op::{DnsResponse, ResponseCode},
     rr::{
         DNSClass, Name, RData, Record, RecordType,
         rdata::{A, AAAA, HINFO, MX, NS, SOA},

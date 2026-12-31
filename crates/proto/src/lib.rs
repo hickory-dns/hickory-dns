@@ -33,7 +33,14 @@ pub mod dnssec;
 mod error;
 pub use error::ProtoError;
 
-pub mod op;
+mod op;
+pub use op::{
+    DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_RETRY_FLOOR, DnsResponse, Edns, EdnsFlags, EmitAndCount,
+    Flags, Header, HeaderCounts, LowerQuery, Message, MessageRequest, MessageType, Metadata,
+    OpCode, Queries, QueriesEmitAndCount, Query, ResponseCode, SerialMessage, UpdateMessage,
+    UpdateRequest, emit_message_parts, update_message,
+};
+
 pub mod rr;
 pub mod serialize;
 
