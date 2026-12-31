@@ -18,3 +18,6 @@ pub use name::{IntoName, LabelIter, Name};
 
 mod usage;
 pub use usage::{ResolverUsage, is_onion};
+
+#[cfg(test)]
+mod tests;
