@@ -41,9 +41,8 @@ use tracing::{debug, info};
 ))]
 use crate::name_server_pool::{NameServerTransportState, StatePersistenceError};
 use crate::net::ConnectionConfig;
-use crate::proto::DEFAULT_MAX_PAYLOAD_LEN;
 use crate::proto::access_control::{AccessControlSet, AccessControlSetBuilder};
-use crate::proto::rr::Name;
+use crate::proto::{DEFAULT_MAX_PAYLOAD_LEN, Name};
 
 /// Configuration for the upstream nameservers to use for resolution
 #[non_exhaustive]

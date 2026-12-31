@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 
 use test::Bencher;
 
-use hickory_proto::rr::*;
+use hickory_proto::Name;
 
 #[bench]
 fn name_cmp_short(b: &mut Bencher) {

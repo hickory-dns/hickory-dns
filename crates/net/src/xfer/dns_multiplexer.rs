@@ -574,9 +574,9 @@ mod test {
     use super::*;
     use crate::DnsRequestOptions;
     use crate::proto::rr::rdata::{NS, SOA};
-    use crate::proto::rr::{Name, RData, Record, RecordType};
+    use crate::proto::rr::{RData, Record, RecordType};
     use crate::proto::serialize::binary::BinEncodable;
-    use crate::proto::{Message, Query};
+    use crate::proto::{Message, Name, Query};
     use crate::xfer::{DnsClientStream, StreamReceiver};
 
     struct MockClientStream {

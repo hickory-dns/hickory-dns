@@ -16,11 +16,9 @@ use serde::Deserialize;
 use time::Duration;
 use tracing::info;
 
-use hickory_proto::rr::domain::Name;
 use hickory_proto::{
-    ProtoError,
+    IntoName, Name, ProtoError,
     dnssec::{Algorithm, DnssecSigner, SigningKey, rdata::DNSKEY},
-    rr::domain::IntoName,
 };
 use hickory_server::zone_handler::DnssecZoneHandler;
 

@@ -37,9 +37,8 @@ use crate::{
         xfer::{DnsHandle, RetryDnsHandle},
     },
     proto::{
-        DnsResponse, Query,
-        rr::domain::is_onion,
-        rr::{IntoName, Name, RData, Record, RecordType},
+        DnsResponse, IntoName, Name, Query, is_onion,
+        rr::{RData, Record, RecordType},
     },
 };
 #[cfg(feature = "__dnssec")]
@@ -738,7 +737,7 @@ pub(crate) mod testing {
     use crate::config::{GOOGLE, LookupIpStrategy, NameServerConfig, ResolverConfig};
     use crate::net::ConnectionProvider;
     use crate::net::runtime::TokioRuntimeProvider;
-    use crate::proto::rr::Name;
+    use crate::proto::Name;
     use crate::resolver::Resolver;
 
     /// Test IP lookup from URLs.

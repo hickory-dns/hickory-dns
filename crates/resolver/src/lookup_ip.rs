@@ -31,8 +31,8 @@ use crate::hosts::Hosts;
 use crate::lookup::Lookup;
 use crate::net::xfer::DnsHandle;
 use crate::net::{DnsRequestOptions, NetError};
-use crate::proto::rr::{Name, RData, Record, RecordType};
-use crate::proto::{Message, Query};
+use crate::proto::rr::{RData, Record, RecordType};
+use crate::proto::{Message, Name, Query};
 
 /// Result of a DNS query when querying for A or AAAA records.
 ///
@@ -348,8 +348,8 @@ pub(crate) mod tests {
     use crate::net::runtime::TokioRuntimeProvider;
     use crate::net::xfer::DnsHandle;
     use crate::proto::rr::rdata::NS;
-    use crate::proto::rr::{Name, RData, Record};
-    use crate::proto::{DnsResponse, Message};
+    use crate::proto::rr::{RData, Record};
+    use crate::proto::{DnsResponse, Message, Name};
 
     #[derive(Clone)]
     pub(crate) struct MockDnsHandle {

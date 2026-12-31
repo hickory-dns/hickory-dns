@@ -42,12 +42,15 @@ use hickory_proto::DnsResponse;
 use hickory_proto::dnssec::{Algorithm, SigningKey, TrustAnchors, crypto::RsaSigningKey};
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::rr::Record;
-use hickory_proto::rr::{
-    DNSClass, Name, RData, RecordType,
-    rdata::{A, name::PTR},
-};
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::rr::{TSigner, rdata::tsig::TsigAlgorithm};
+use hickory_proto::{
+    Name,
+    rr::{
+        DNSClass, RData, RecordType,
+        rdata::{A, name::PTR},
+    },
+};
 #[cfg(all(feature = "__tls", feature = "recursor", feature = "metrics"))]
 use hickory_resolver::metrics::opportunistic_encryption::{
     PROBE_ATTEMPTS_TOTAL, PROBE_BUDGET_TOTAL, PROBE_DURATION_SECONDS, PROBE_ERRORS_TOTAL,

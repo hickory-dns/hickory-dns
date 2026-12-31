@@ -13,9 +13,9 @@ use hickory_net::{
     xfer::Protocol,
 };
 use hickory_proto::{
-    Message, MessageRequest, MessageType, Metadata, OpCode, Query, ResponseCode,
+    Message, MessageRequest, MessageType, Metadata, Name, OpCode, Query, ResponseCode,
     rr::{
-        DNSClass, Name, RData, Record, RecordSet, RecordType, TSigner,
+        DNSClass, RData, Record, RecordSet, RecordType, TSigner,
         rdata::{A as A4, AAAA, tsig::TsigAlgorithm},
     },
     serialize::binary::BinEncodable,

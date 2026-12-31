@@ -8,9 +8,9 @@ use hickory_net::{
     DnsError, DnsRequestOptions, NetError, runtime::TokioRuntimeProvider, xfer::DnsMultiplexer,
 };
 use hickory_proto::{
-    DnsResponse, Query,
+    DnsResponse, Name, Query,
     rr::{
-        Name, RData, Record, RecordType,
+        RData, Record, RecordType,
         rdata::{A, AAAA},
     },
 };

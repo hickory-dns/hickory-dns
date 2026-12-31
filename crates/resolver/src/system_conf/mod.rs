@@ -48,7 +48,7 @@ pub use self::apple::read_system_conf;
 mod sanitize {
     use std::str::FromStr;
 
-    use crate::proto::{ProtoError, rr::Name};
+    use crate::proto::{Name, ProtoError};
 
     pub(super) fn parse_search_domains(
         raw: &str,
@@ -62,7 +62,7 @@ mod sanitize {
     mod tests {
         use std::str::FromStr;
 
-        use crate::proto::rr::Name;
+        use crate::proto::Name;
 
         use super::parse_search_domains;
 

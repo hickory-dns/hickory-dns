@@ -47,10 +47,10 @@ use crate::{
         xfer::{DnsHandle, Protocol},
     },
     proto::{
-        DnsResponse, OpCode, Query, ResponseCode,
+        DnsResponse, Name, OpCode, Query, ResponseCode,
         access_control::AccessControlSet,
         rr::{
-            Name, RData, Record, RecordType,
+            RData, Record, RecordType,
             rdata::{
                 A, AAAA,
                 opt::{ClientSubnet, EdnsCode, EdnsOption},
@@ -1156,8 +1156,8 @@ mod tests {
     use crate::net::runtime::{RuntimeProvider, TokioHandle, TokioRuntimeProvider, TokioTime};
     use crate::net::xfer::{DnsHandle, DnsRequestSender, RetryDnsHandle};
     use crate::net::{ConnectionConfig, ConnectionProvider, DnsRequestOptions, NetworkConfig};
-    use crate::proto::rr::{DNSClass, Name, RecordType};
-    use crate::proto::{Message, Query};
+    use crate::proto::rr::{DNSClass, RecordType};
+    use crate::proto::{Message, Name, Query};
 
     /// Servers sharing a TLS server name are pushed apart so the parallel
     /// batch spans distinct providers.

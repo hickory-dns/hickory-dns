@@ -18,8 +18,8 @@ use crate::{
     config::ResolverOpts,
     net::{NetError, runtime::TokioRuntimeProvider, xfer::Protocol},
     proto::{
-        Message, Query, ResponseCode,
-        rr::{Name, Record, RecordType},
+        Message, Name, Query, ResponseCode,
+        rr::{Record, RecordType},
     },
     recursor::QNameMinimization,
 };

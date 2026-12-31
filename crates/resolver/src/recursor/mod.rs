@@ -48,7 +48,7 @@ use crate::{
     config::OpportunisticEncryption,
     name_server_pool::{NameServerTransportState, PoolContext},
     net::{ConnectionProvider, NetworkConfig, NetworkContext},
-    proto::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query, rr::Name},
+    proto::{DEFAULT_MAX_PAYLOAD_LEN, Message, Name, Query},
 };
 
 mod error;

@@ -16,8 +16,7 @@ use ipconfig::get_adapters;
 use super::sanitize::parse_search_domains;
 use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
 use crate::net::NetworkConfig;
-use crate::proto::ProtoError;
-use crate::proto::rr::Name;
+use crate::proto::{Name, ProtoError};
 
 pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), ProtoError> {
     let adapters = get_adapters().map_err(|e| format!("ipconfig::get_adapters() failed: {e}"))?;

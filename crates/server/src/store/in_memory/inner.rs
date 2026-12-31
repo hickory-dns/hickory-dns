@@ -30,8 +30,9 @@ use crate::{
 
 use super::maybe_next_name;
 use crate::{
-    proto::rr::{
-        DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType, RrKey, rdata::SOA,
+    proto::{
+        Name,
+        rr::{DNSClass, LowerName, RData, Record, RecordSet, RecordType, RrKey, rdata::SOA},
     },
     zone_handler::LookupOptions,
 };
@@ -1052,7 +1053,10 @@ mod tests {
     use std::str::FromStr;
 
     use super::*;
-    use crate::proto::rr::{Name, Record, rdata::NS};
+    use crate::proto::{
+        Name,
+        rr::{Record, rdata::NS},
+    };
 
     #[test]
     fn test_inner_lookup_delegation() {

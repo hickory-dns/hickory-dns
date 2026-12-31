@@ -27,9 +27,9 @@ use tracing::debug;
 
 #[cfg(feature = "__dnssec")]
 use crate::proto::dnssec::Proof;
-use crate::proto::rr::{DNSClass, Name, Record, RecordType, rdata::SOA};
+use crate::proto::rr::{DNSClass, Record, RecordType, rdata::SOA};
 use crate::proto::serialize::binary::DecodeError;
-use crate::proto::{DnsResponse, ProtoError, Query, ResponseCode};
+use crate::proto::{DnsResponse, Name, ProtoError, Query, ResponseCode};
 
 /// The error type for network protocol errors (UDP, TCP, QUIC, H2, H3)
 #[non_exhaustive]

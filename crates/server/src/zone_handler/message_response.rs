@@ -376,9 +376,9 @@ mod tests {
     use std::str::FromStr;
 
     use crate::proto::rr::rdata::SOA;
-    use crate::proto::rr::{DNSClass, Name, RData, Record};
+    use crate::proto::rr::{DNSClass, RData, Record};
     use crate::proto::serialize::binary::{BinDecodable, BinDecoder, BinEncoder};
-    use crate::proto::{Header, Message, MessageType, Metadata, OpCode, Query};
+    use crate::proto::{Header, Message, MessageType, Metadata, Name, OpCode, Query};
 
     use super::*;
 

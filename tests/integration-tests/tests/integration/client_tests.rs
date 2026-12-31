@@ -29,10 +29,10 @@ use hickory_proto::ResponseCode;
 #[cfg(feature = "__dnssec")]
 use hickory_proto::dnssec::TrustAnchors;
 use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption, NSIDPayload};
-use hickory_proto::rr::{DNSClass, Name, RData, RecordType, rdata::A};
+use hickory_proto::rr::{DNSClass, RData, RecordType, rdata::A};
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::rr::{Record, TSigner};
-use hickory_proto::{Edns, Message, Query};
+use hickory_proto::{Edns, Message, Name, Query};
 use hickory_server::Server;
 use hickory_server::server::Udp;
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]

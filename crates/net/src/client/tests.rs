@@ -30,7 +30,10 @@ async fn readme_example() {
     use core::net::SocketAddr;
 
     use crate::client::{Client, ClientHandle};
-    use crate::proto::rr::{DNSClass, Name, RecordType};
+    use crate::proto::{
+        Name,
+        rr::{DNSClass, RecordType},
+    };
     use crate::runtime::TokioRuntimeProvider;
     use crate::udp::UdpClientStream;
 
@@ -354,7 +357,10 @@ async fn test_stream_xfr_axfr_truncated() {
 async fn async_client() {
     subscribe();
     use crate::client::{Client, ClientHandle};
-    use crate::proto::rr::{DNSClass, Name, RData, RecordType};
+    use crate::proto::{
+        Name,
+        rr::{DNSClass, RData, RecordType},
+    };
     use core::str::FromStr;
 
     // Since we used UDP in the previous examples, let's change things up a bit and use TCP here

@@ -484,8 +484,8 @@ mod tests {
     use crate::{
         DnsRequestOptions,
         proto::{
-            Message, Query, ResponseCode,
-            rr::{Name, RData, Record, RecordType, rdata::NULL},
+            Message, Name, Query, ResponseCode,
+            rr::{RData, Record, RecordType, rdata::NULL},
         },
         runtime::{TokioRuntimeProvider, TokioTime},
         udp::tests::{

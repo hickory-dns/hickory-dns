@@ -1078,9 +1078,9 @@ mod tests {
     use crate::net::{runtime::TokioRuntimeProvider, xfer::Protocol};
     use crate::proto::rr::rdata::NS;
     use crate::proto::{
-        MessageRequest, MessageType, OpCode, Query,
+        MessageRequest, MessageType, Name, OpCode, Query,
         rr::{
-            Name, RData, Record, RecordSet, RecordType,
+            RData, Record, RecordSet, RecordType,
             rdata::{A, CNAME, SOA},
         },
     };

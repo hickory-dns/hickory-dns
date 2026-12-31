@@ -5,7 +5,10 @@ use std::str::FromStr;
 
 use rusqlite::Connection;
 
-use hickory_proto::rr::{Name, RData, Record, rdata::A};
+use hickory_proto::{
+    Name,
+    rr::{RData, Record, rdata::A},
+};
 use hickory_server::store::sqlite::Journal;
 use hickory_server::store::sqlite::persistence::CURRENT_VERSION;
 

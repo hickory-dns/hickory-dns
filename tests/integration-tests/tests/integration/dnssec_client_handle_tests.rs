@@ -11,10 +11,9 @@ use hickory_net::dnssec::DnssecDnsHandle;
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::udp::UdpClientStream;
-use hickory_proto::ResponseCode;
 use hickory_proto::dnssec::TrustAnchors;
-use hickory_proto::rr::Name;
 use hickory_proto::rr::{DNSClass, RecordType};
+use hickory_proto::{Name, ResponseCode};
 use hickory_server::zone_handler::{Catalog, ZoneHandler};
 
 use hickory_integration::example_zone::create_secure_example;

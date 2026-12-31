@@ -82,10 +82,7 @@ mod test {
     use super::*;
     use crate::{
         DnsRequest,
-        proto::{
-            DnsResponse, Message, MessageType, OpCode, Query,
-            rr::{Name, RecordType},
-        },
+        proto::{DnsResponse, Message, MessageType, Name, OpCode, Query, rr::RecordType},
         runtime::TokioRuntimeProvider,
         xfer::DnsHandle,
     };

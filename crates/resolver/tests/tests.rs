@@ -16,10 +16,7 @@ use hickory_net::{
     DnsRequestOptions, NetworkConfig, NetworkContext,
     xfer::{DnsHandle, Protocol},
 };
-use hickory_proto::{
-    Message, ProtoError, Query, ResponseCode,
-    rr::{Name, RecordType},
-};
+use hickory_proto::{Message, Name, ProtoError, Query, ResponseCode, rr::RecordType};
 use hickory_resolver::{
     NameServer, NameServerPool, PoolContext,
     config::{NameServerConfig, ResolverOpts},

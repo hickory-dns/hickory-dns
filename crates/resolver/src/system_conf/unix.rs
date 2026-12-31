@@ -22,7 +22,7 @@ use tracing::warn;
 use crate::config::{NameServerConfig, ResolverConfig, ResolverOpts};
 use crate::net::NetError;
 use crate::net::NetworkConfig;
-use crate::proto::rr::Name;
+use crate::proto::Name;
 
 pub fn read_system_conf() -> Result<(ResolverConfig, ResolverOpts, NetworkConfig), NetError> {
     read_resolv_conf("/etc/resolv.conf")
@@ -100,7 +100,7 @@ fn into_resolver_config(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto::rr::Name;
+    use crate::proto::Name;
     use std::env;
     use std::net::*;
     use std::str::FromStr;
