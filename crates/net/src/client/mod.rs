@@ -36,12 +36,10 @@ use crate::{
     DnsRequest, DnsRequestOptions,
     error::NetError,
     proto::{
-        ProtoError,
-        op::{
-            DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Edns, Message, OpCode, Query, ResponseCode,
-            update_message,
-        },
+        DEFAULT_MAX_PAYLOAD_LEN, DnsResponse, Edns, Message, OpCode, ProtoError, Query,
+        ResponseCode,
         rr::{DNSClass, Name, RData, Record, RecordSet, RecordType, SerialNumber, rdata::SOA},
+        update_message,
     },
     runtime::RuntimeProvider,
     xfer::{

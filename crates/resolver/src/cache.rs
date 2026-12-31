@@ -14,10 +14,7 @@ use serde::Deserialize;
 use crate::{
     config,
     net::{DnsError, NetError, NoRecords},
-    proto::{
-        op::{Message, Query},
-        rr::RecordType,
-    },
+    proto::{Message, Query, rr::RecordType},
 };
 #[cfg(feature = "__dnssec")]
 use crate::{net::dnssec::BOGUS_CACHE_TTL, proto::dnssec::DnssecSummary};
@@ -505,7 +502,7 @@ mod tests {
     use crate::{
         net::NetError,
         proto::{
-            op::{Message, OpCode, Query, ResponseCode},
+            Message, OpCode, Query, ResponseCode,
             rr::{
                 Name, RData, Record, RecordType,
                 rdata::{A, AAAA, CNAME, NS, SOA, TXT},

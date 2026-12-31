@@ -10,15 +10,14 @@
 use std::net::SocketAddr;
 
 use bytes::Bytes;
-use hickory_proto::op::{DEFAULT_MAX_PAYLOAD_LEN, Edns, LowerQuery};
+use hickory_proto::{DEFAULT_MAX_PAYLOAD_LEN, Edns, LowerQuery};
 
 #[cfg(any(test, feature = "testing"))]
 use crate::proto::serialize::binary::{BinEncodable, BinEncoder};
 use crate::{
     net::{runtime::Time, xfer::Protocol},
     proto::{
-        ProtoError,
-        op::{Header, MessageRequest, Metadata},
+        Header, MessageRequest, Metadata, ProtoError,
         serialize::binary::{BinDecodable, BinDecoder},
     },
 };

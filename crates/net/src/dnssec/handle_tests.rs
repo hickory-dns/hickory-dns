@@ -17,12 +17,12 @@ use crate::{
     DnsRequest, DnsRequestOptions,
     error::{DnsError, NetError},
     proto::{
+        DnsResponse, Message, Query, ResponseCode,
         dnssec::{
             DigestType, DnssecSigner, Proof, PublicKeyBuf, SigningKey, TrustAnchors,
             crypto::Ed25519SigningKey,
             rdata::{DNSKEY, DNSSECRData, DS, NSEC, RRSIG},
         },
-        op::{DnsResponse, Message, Query, ResponseCode},
         rr::{
             DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType,
             rdata::{A, CNAME, NS, SOA},

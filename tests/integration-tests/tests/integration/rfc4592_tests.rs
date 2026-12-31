@@ -12,7 +12,7 @@ use hickory_net::{
     udp::UdpClientStream,
 };
 use hickory_proto::{
-    op::ResponseCode,
+    ResponseCode,
     rr::{
         DNSClass, Name, RData, Record, RecordType,
         rdata::{A, MX, NS, SOA, SRV, TXT},

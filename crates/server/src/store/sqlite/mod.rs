@@ -29,8 +29,8 @@ use crate::metrics::PersistentStoreMetrics;
 use crate::{
     dnssec::NxProofKind,
     proto::{
+        UpdateRequest,
         dnssec::{DnsSecResult, DnssecSigner},
-        op::UpdateRequest,
         rr::{
             TSigner,
             rdata::tsig::{TSIG, TsigAlgorithm, TsigError},
@@ -41,7 +41,7 @@ use crate::{
 use crate::{
     net::runtime::{RuntimeProvider, TokioRuntimeProvider},
     proto::{
-        op::ResponseCode,
+        ResponseCode,
         rr::{
             DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType, RrKey,
             TSigResponseContext,

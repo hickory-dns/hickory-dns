@@ -18,7 +18,7 @@ use futures_util::stream::Stream;
 use futures_util::{self, ready};
 use tracing::{debug, trace};
 
-use crate::proto::op::SerialMessage;
+use crate::proto::SerialMessage;
 use crate::runtime::DnsTcpStream;
 use crate::xfer::{BufDnsStreamHandle, StreamReceiver};
 
@@ -328,7 +328,7 @@ mod tests {
     use test_support::subscribe;
 
     use super::TcpStream;
-    use crate::proto::op::SerialMessage;
+    use crate::proto::SerialMessage;
     use crate::runtime::{RuntimeProvider, TokioRuntimeProvider};
     use crate::tcp::tests::tcp_stream_test;
     use crate::xfer::dns_handle::DnsStreamHandle;

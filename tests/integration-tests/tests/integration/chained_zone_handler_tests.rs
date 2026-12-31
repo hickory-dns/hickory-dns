@@ -3,7 +3,7 @@ use std::sync::Arc;
 use hickory_integration::into_message;
 use hickory_net::{runtime::TokioTime, xfer::Protocol};
 use hickory_proto::{
-    op::{Message, MessageType, Query, ResponseCode},
+    Message, MessageType, Query, ResponseCode,
     rr::{LowerName, Name, RData, Record, RecordSet, RecordType, TSigResponseContext, rdata::A},
     serialize::binary::BinEncodable,
 };

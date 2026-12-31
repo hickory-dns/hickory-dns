@@ -5,9 +5,8 @@ use thiserror::Error;
 use crate::{
     error::NetError,
     proto::{
-        ProtoError,
+        ProtoError, Query,
         dnssec::{Algorithm, Proof},
-        op::Query,
         rr::{Name, RecordType},
     },
 };

@@ -19,10 +19,7 @@ use std::{
 use bytes::Bytes;
 use futures_util::{StreamExt, future::poll_fn};
 use hickory_net::runtime::{Accepted, DnsTcpListener, DnsTcpStream, DnsUdpSocket};
-use hickory_proto::{
-    op::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
-    rr::rdata::opt::NSIDPayload,
-};
+use hickory_proto::{DEFAULT_MAX_PAYLOAD_LEN, Edns, rr::rdata::opt::NSIDPayload};
 use ipnet::IpNet;
 #[cfg(feature = "__tls")]
 use rustls::{ServerConfig, server::ResolvesServerCert};
@@ -47,10 +44,8 @@ use crate::{
         xfer::Protocol,
     },
     proto::{
-        op::{
-            Header, LowerQuery, MessageRequest, MessageType, Metadata, OpCode, Queries,
-            ResponseCode, SerialMessage,
-        },
+        Header, LowerQuery, MessageRequest, MessageType, Metadata, OpCode, Queries, ResponseCode,
+        SerialMessage,
         serialize::binary::{BinDecodable, BinDecoder},
     },
     zone_handler::MessageResponseBuilder,
@@ -1072,8 +1067,8 @@ mod tests {
         let shutdown = cx.shutdown.clone();
         let server = tokio::spawn(Udp::new(socket).run(cx));
 
-        let mut query = crate::proto::op::Message::query();
-        query.add_query(crate::proto::op::Query::new(
+        let mut query = crate::proto::Message::query();
+        query.add_query(crate::proto::Query::new(
             crate::proto::rr::Name::root(),
             crate::proto::rr::RecordType::NS,
         ));

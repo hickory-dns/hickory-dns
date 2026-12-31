@@ -229,7 +229,7 @@ pub mod recursor {
     };
 
     #[cfg(feature = "__dnssec")]
-    use hickory_proto::{dnssec::Proof, op::Message};
+    use hickory_proto::{Message, dnssec::Proof};
     use metrics::{
         Counter, Gauge, Histogram, Unit, counter, describe_counter, describe_gauge,
         describe_histogram, gauge, histogram,

@@ -33,14 +33,14 @@ use hickory_net::{
     runtime::TokioRuntimeProvider,
     udp::UdpClientStream,
 };
+use hickory_proto::{
+    DnsResponse, Message, SerialMessage,
+    serialize::binary::{BinDecodable, BinDecoder},
+};
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{
     dnssec::{PublicKeyBuf, SigningKey, TrustAnchors, crypto::Ed25519SigningKey},
     rr::LowerName,
-};
-use hickory_proto::{
-    op::{DnsResponse, Message, SerialMessage},
-    serialize::binary::{BinDecodable, BinDecoder},
 };
 #[cfg(feature = "__dnssec")]
 use hickory_server::{Server, server::Udp};

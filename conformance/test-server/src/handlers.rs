@@ -8,12 +8,12 @@ use hickory_net::{
     tcp::TcpClientStreamBuilder, xfer::DnsHandle,
 };
 use hickory_proto::{
+    Edns, Message, MessageType, Query, ResponseCode,
     dnssec::{
         Algorithm, DnssecSigner, Nsec3HashAlgorithm, PublicKeyBuf,
         crypto::EcdsaSigningKey,
         rdata::{DNSKEY, DNSSECRData, NSEC, NSEC3, NSEC3PARAM, RRSIG},
     },
-    op::{Edns, Message, MessageType, Query, ResponseCode},
     rr::{
         DNSClass, RData, Record, RecordSet, RecordType,
         domain::Name,

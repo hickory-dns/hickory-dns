@@ -15,7 +15,7 @@ use std::{
 use crate::{
     cache::MAX_TTL,
     proto::{
-        op::{Message, OpCode, Query},
+        Message, OpCode, Query,
         rr::{RData, Record},
     },
 };
@@ -155,7 +155,7 @@ impl From<Lookup> for Message {
 mod tests {
     use std::str::FromStr;
 
-    use crate::proto::op::Query;
+    use crate::proto::Query;
     use crate::proto::rr::rdata::{A, NS};
     use crate::proto::rr::{Name, RData, Record, RecordType};
 

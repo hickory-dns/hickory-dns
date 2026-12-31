@@ -22,7 +22,7 @@ use hickory_net::{
     xfer::{DnsHandle, DnsRequestSender, DnsResponseStream, Protocol},
 };
 use hickory_proto::{
-    op::{Message, OpCode, Query, ResponseCode},
+    Message, OpCode, Query, ResponseCode,
     rr::{
         Name, RData, Record, RecordType,
         rdata::{A, CNAME, NS, SOA, TXT},

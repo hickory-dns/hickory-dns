@@ -29,7 +29,7 @@ use crate::metrics::blocklist::BlocklistMetrics;
 use crate::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use crate::{
     proto::{
-        op::Query,
+        Query,
         rr::{
             LowerName, Name, RData, Record, RecordType, TSigResponseContext,
             rdata::{A, AAAA, TXT},

@@ -21,10 +21,9 @@ use futures::{
 use hickory_net::runtime::{DnsTcpStream, DnsUdpSocket, RuntimeProvider, TokioHandle, TokioTime};
 use hickory_net::xfer::{DnsHandle, DnsRequestSender, DnsResponseStream};
 use hickory_net::{ConnectionConfig, ConnectionProvider, DnsRequest, NetError, NetworkContext};
-use hickory_proto::ProtoError;
-use hickory_proto::op::{DnsResponse, Message, Query};
 use hickory_proto::rr::rdata::{CNAME, NS, SOA};
 use hickory_proto::rr::{Name, RData, Record};
+use hickory_proto::{DnsResponse, Message, ProtoError, Query};
 
 pub struct TcpPlaceholder;
 

@@ -16,12 +16,12 @@ use tracing::{info, warn};
 #[cfg(feature = "__dnssec")]
 use hickory_net::{DnsRequest, client::Client, runtime::TokioRuntimeProvider, xfer::DnsHandle};
 use hickory_net::{NetError, client::ClientHandle, xfer::Protocol};
-#[cfg(feature = "__dnssec")]
-use hickory_proto::{dnssec::Algorithm, op::Edns};
 use hickory_proto::{
-    op::{DnsResponse, ResponseCode},
+    DnsResponse, ResponseCode,
     rr::{DNSClass, Name, RData, RecordType, rdata::A},
 };
+#[cfg(feature = "__dnssec")]
+use hickory_proto::{Edns, dnssec::Algorithm};
 #[cfg(feature = "__dnssec")]
 use hickory_server::zone_handler::LookupOptions;
 

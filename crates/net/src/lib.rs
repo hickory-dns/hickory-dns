@@ -7,7 +7,7 @@ use core::ops::{Deref, DerefMut};
 use core::time::Duration;
 
 pub use hickory_proto as proto;
-use proto::op::{DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_RETRY_FLOOR, Edns, Message, Query};
+use proto::{DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_RETRY_FLOOR, Edns, Message, Query};
 
 pub mod client;
 

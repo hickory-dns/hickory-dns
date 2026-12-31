@@ -17,7 +17,7 @@ use futures_util::{future::Future, ready, stream::Stream};
 use tracing::{debug, trace, warn};
 
 use crate::error::NetError;
-use crate::proto::op::SerialMessage;
+use crate::proto::SerialMessage;
 use crate::runtime::{DnsUdpSocket, RuntimeProvider};
 use crate::xfer::{BufDnsStreamHandle, StreamReceiver};
 

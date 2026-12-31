@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use moka::{Expiry, sync::Cache};
 
-use crate::proto::{op::Message, rr::LowerName};
+use crate::proto::{Message, rr::LowerName};
 
 /// This cache stores entries for delegation points between zones.
 ///
@@ -145,7 +145,7 @@ mod tests {
     use crate::{
         net::DnsError,
         proto::{
-            op::{DnsResponse, Message, OpCode, Query},
+            DnsResponse, Message, OpCode, Query,
             rr::{
                 LowerName, Name, RData, Record, RecordType,
                 rdata::{A, NS},

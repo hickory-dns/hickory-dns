@@ -25,7 +25,7 @@ use tracing::{debug, warn};
 
 use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DnsResponse, SerialMessage};
+use crate::proto::{DnsResponse, SerialMessage};
 use crate::runtime::Time;
 
 pub mod dns_handle;
@@ -393,7 +393,7 @@ pub const DEFAULT_STREAM_BUFFER_SIZE: usize = 32;
 mod tests {
     use futures_util::StreamExt;
 
-    use crate::proto::op::Message;
+    use crate::proto::Message;
     use crate::runtime::TokioRuntimeProvider;
 
     use super::*;

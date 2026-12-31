@@ -15,7 +15,7 @@ use tracing::warn;
 
 use super::{REQUEST_TIMEOUT, TcpStream};
 use crate::error::NetError;
-use crate::proto::op::SerialMessage;
+use crate::proto::SerialMessage;
 #[cfg(feature = "__dnssec")]
 use crate::proto::rr::TSigner;
 #[cfg(feature = "tokio")]

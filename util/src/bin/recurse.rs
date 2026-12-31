@@ -14,8 +14,7 @@ use console::style;
 
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_proto::{
-    ROOTS,
-    op::Query,
+    Query, ROOTS,
     rr::{Name, RecordType},
 };
 use hickory_resolver::recursor::{Recursor, RecursorOptions};

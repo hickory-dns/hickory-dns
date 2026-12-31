@@ -36,10 +36,10 @@ use hickory_net::{
     tcp::TcpClientStreamBuilder,
     xfer::Protocol,
 };
+#[cfg(feature = "blocklist")]
+use hickory_proto::DnsResponse;
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::dnssec::{Algorithm, SigningKey, TrustAnchors, crypto::RsaSigningKey};
-#[cfg(feature = "blocklist")]
-use hickory_proto::op::DnsResponse;
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::rr::Record;
 use hickory_proto::rr::{

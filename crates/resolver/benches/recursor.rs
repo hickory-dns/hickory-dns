@@ -12,7 +12,7 @@ use std::{hint::black_box, net::Ipv4Addr, sync::Arc, time::Instant};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use hickory_resolver::{
     proto::{
-        op::Query,
+        Query,
         rr::{Name, RecordType},
     },
     recursor::{Recursor, RecursorOptions},

@@ -51,9 +51,7 @@ use crate::dnssec;
 use hickory_net::http::DEFAULT_QUERY_PATH;
 #[cfg(feature = "__tls")]
 use hickory_net::tls::default_provider;
-use hickory_proto::{
-    ProtoError, op::DEFAULT_MAX_PAYLOAD_LEN, rr::Name, serialize::txt::ParseError,
-};
+use hickory_proto::{DEFAULT_MAX_PAYLOAD_LEN, ProtoError, rr::Name, serialize::txt::ParseError};
 #[cfg(feature = "recursor")]
 use hickory_resolver::recursor::RecursiveConfig;
 #[cfg(feature = "__dnssec")]
