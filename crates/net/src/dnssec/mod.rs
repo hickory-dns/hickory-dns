@@ -26,12 +26,12 @@ use crate::{
     DnsRequest, DnsRequestOptions,
     error::{DnsError, NetError, NoRecords},
     proto::{
-        DnsResponse, Edns, Message, Name, OpCode, Query, ResponseCode,
+        DnsResponse, Edns, LowerName, Message, Name, OpCode, Query, ResponseCode,
         dnssec::{
             Proof, TrustAnchors, Verifier,
             rdata::{DNSKEY, DNSSECRData, DS, RRSIG},
         },
-        rr::{LowerName, RData, Record, RecordRef, RecordType, RrKey},
+        rr::{RData, Record, RecordRef, RecordType, RrKey},
     },
     runtime::{RuntimeProvider, Time},
     xfer::dns_handle::DnsHandle,

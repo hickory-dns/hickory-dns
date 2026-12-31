@@ -34,7 +34,9 @@ mod dns_response;
 pub use dns_response::DnsResponse;
 
 mod domain;
-pub use domain::{IntoLabel, IntoName, Label, LabelCmp, LabelIter, Name, ResolverUsage, is_onion};
+pub use domain::{
+    IntoLabel, IntoName, Label, LabelCmp, LabelIter, LowerName, Name, ResolverUsage, is_onion,
+};
 
 mod edns;
 pub use edns::{DEFAULT_MAX_PAYLOAD_LEN, Edns, EdnsFlags};

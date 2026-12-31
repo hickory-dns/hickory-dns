@@ -16,12 +16,12 @@ use crate::{
         nsec3::ZoneNsec3Records,
     },
     proto::{
-        DnsResponse, Label, Name, Query,
+        DnsResponse, Label, LowerName, Name, Query,
         dnssec::{
             Proof, Verifier,
             rdata::{DNSKEY, DNSSECRData, RRSIG},
         },
-        rr::{DNSClass, LowerName, RData, Record, RecordRef, RecordType, RrKey, SerialNumber},
+        rr::{DNSClass, RData, Record, RecordRef, RecordType, RrKey, SerialNumber},
     },
 };
 

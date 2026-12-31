@@ -23,9 +23,9 @@ use crate::proto::dnssec::crypto::Digest;
 #[cfg(feature = "__dnssec")]
 use crate::proto::dnssec::{DnsSecResult, DnssecSigner, Nsec3HashAlgorithm};
 use crate::proto::rr::{
-    LowerName, Record, RecordSet, RecordType, RrsetRecords, TSigResponseContext, rdata::SOA,
+    Record, RecordSet, RecordType, RrsetRecords, TSigResponseContext, rdata::SOA,
 };
-use crate::proto::{Edns, ProtoError, ResponseCode};
+use crate::proto::{Edns, LowerName, ProtoError, ResponseCode};
 #[cfg(feature = "recursor")]
 use crate::resolver::recursor::RecursorError;
 use crate::server::Request;

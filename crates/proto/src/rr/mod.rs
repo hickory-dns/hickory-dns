@@ -14,9 +14,6 @@ use crate::serialize::binary::{BinDecodable, BinDecoder, BinEncodable, DecodeErr
 pub(crate) mod dns_class;
 pub use dns_class::DNSClass;
 
-mod lower_name;
-pub use lower_name::LowerName;
-
 pub mod rdata;
 
 pub(crate) mod record;

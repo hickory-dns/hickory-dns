@@ -45,7 +45,7 @@ impl LowerName {
     /// # Examples
     ///
     /// ```
-    /// use hickory_proto::{Name, rr::LowerName};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let root = LowerName::from(Name::root());
     /// assert_eq!(&root.to_string(), ".");
@@ -65,7 +65,7 @@ impl LowerName {
     ///
     /// ```
     /// use std::str::FromStr;
-    /// use hickory_proto::{Name, rr::LowerName};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let name = LowerName::from(Name::from_str("www").unwrap());
     /// assert!(!name.is_fqdn());
@@ -86,7 +86,7 @@ impl LowerName {
     ///
     /// ```
     /// use std::str::FromStr;
-    /// use hickory_proto::{Name, rr::LowerName};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let example_com = LowerName::from(Name::from_str("example.com").unwrap());
     /// assert_eq!(example_com.base_name(), LowerName::from(Name::from_str("com.").unwrap()));
@@ -103,7 +103,7 @@ impl LowerName {
     ///
     /// ```rust
     /// use std::str::FromStr;
-    /// use hickory_proto::{Name, rr::LowerName};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let name = LowerName::from(Name::from_str("www.example.com").unwrap());
     /// let zone = LowerName::from(Name::from_str("example.com").unwrap());
@@ -121,7 +121,7 @@ impl LowerName {
     ///
     /// ```
     /// use std::str::FromStr;
-    /// use hickory_proto::{Name, rr::LowerName};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let root = LowerName::from(Name::root());
     /// assert_eq!(root.num_labels(), 0);
@@ -303,7 +303,7 @@ mod tests {
     #[cfg(feature = "std")]
     use std::hash::DefaultHasher;
 
-    use crate::{domain::Name, rr::LowerName};
+    use crate::domain::{LowerName, Name};
 
     #[test]
     fn test_name_lowername_roundtrip() {

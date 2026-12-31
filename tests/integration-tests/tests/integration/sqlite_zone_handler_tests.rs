@@ -19,12 +19,14 @@ use hickory_proto::rr::rdata::opt::{EdnsOption, NSIDPayload};
 #[cfg(feature = "__dnssec")]
 use hickory_proto::rr::rdata::tsig::{TsigAlgorithm, TsigError};
 use hickory_proto::rr::rdata::{A, AAAA, NS, TXT};
-use hickory_proto::rr::{DNSClass, LowerName, RData, Record, RecordType};
+use hickory_proto::rr::{DNSClass, RData, Record, RecordType};
 #[cfg(feature = "__dnssec")]
 use hickory_proto::serialize::binary::{BinEncodable, BinEncoder};
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{Edns, LowerQuery, Message};
-use hickory_proto::{MessageRequest, MessageType, Metadata, Name, OpCode, Query, ResponseCode};
+use hickory_proto::{
+    LowerName, MessageRequest, MessageType, Metadata, Name, OpCode, Query, ResponseCode,
+};
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::server::Request;

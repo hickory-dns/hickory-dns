@@ -22,10 +22,7 @@ use tracing::{debug, info};
 use crate::{dnssec::NxProofKind, proto::dnssec::TrustAnchors, zone_handler::Nsec3QueryInfo};
 use crate::{
     net::{ConnectionProvider, runtime::TokioRuntimeProvider},
-    proto::{
-        Name,
-        rr::{LowerName, RecordType},
-    },
+    proto::{LowerName, Name, rr::RecordType},
     resolver::{
         Resolver,
         config::{NameServerConfig, ResolveHosts, ResolverConfig, ResolverOpts},

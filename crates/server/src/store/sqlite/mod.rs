@@ -41,10 +41,8 @@ use crate::{
 use crate::{
     net::runtime::{RuntimeProvider, TokioRuntimeProvider},
     proto::{
-        Name, ResponseCode,
-        rr::{
-            DNSClass, LowerName, RData, Record, RecordSet, RecordType, RrKey, TSigResponseContext,
-        },
+        LowerName, Name, ResponseCode,
+        rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey, TSigResponseContext},
     },
     server::Request,
     store::in_memory::{InMemoryZoneHandler, zone_from_path},

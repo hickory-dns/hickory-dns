@@ -10,6 +10,9 @@
 mod label;
 pub use label::{IntoLabel, Label, LabelCmp};
 
+mod lower_name;
+pub use lower_name::LowerName;
+
 mod name;
 pub use name::{IntoName, LabelIter, Name};
 

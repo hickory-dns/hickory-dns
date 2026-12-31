@@ -20,10 +20,7 @@ use crate::resolver::{OpportunisticEncryptionStatePersistTask, config::Opportuni
 use crate::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use crate::{
     net::runtime::RuntimeProvider,
-    proto::{
-        Name, Query,
-        rr::{LowerName, RecordType},
-    },
+    proto::{LowerName, Name, Query, rr::RecordType},
     resolver::recursor::{RecursiveConfig, Recursor},
     server::Request,
     zone_handler::{

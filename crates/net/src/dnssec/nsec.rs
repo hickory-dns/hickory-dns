@@ -5,9 +5,9 @@ use tracing::debug;
 
 use super::proof_log_yield;
 use crate::proto::{
-    Name, Query, ResponseCode,
+    LowerName, Name, Query, ResponseCode,
     dnssec::{Proof, rdata::NSEC},
-    rr::{LowerName, RecordType},
+    rr::RecordType,
 };
 
 /// Verifies NSEC records

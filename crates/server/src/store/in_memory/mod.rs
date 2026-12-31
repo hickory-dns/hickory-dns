@@ -29,8 +29,8 @@ use crate::{
 use crate::{
     net::runtime::{RuntimeProvider, TokioRuntimeProvider},
     proto::{
-        Name, ResponseCode,
-        rr::{DNSClass, LowerName, RData, Record, RecordSet, RecordType, RrKey},
+        LowerName, Name, ResponseCode,
+        rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey},
         serialize::txt::Parser,
     },
     server::Request,

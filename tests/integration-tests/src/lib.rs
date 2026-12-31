@@ -39,8 +39,8 @@ use hickory_proto::{
 };
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{
+    LowerName,
     dnssec::{PublicKeyBuf, SigningKey, TrustAnchors, crypto::Ed25519SigningKey},
-    rr::LowerName,
 };
 #[cfg(feature = "__dnssec")]
 use hickory_server::{Server, server::Udp};
