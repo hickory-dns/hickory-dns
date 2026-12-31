@@ -38,8 +38,8 @@ use hickory_net::{
     udp::UdpClientStream,
 };
 use hickory_proto::{
-    DnsResponse,
-    rr::{DNSClass, Name, RData, RecordSet, RecordType},
+    DnsResponse, Name,
+    rr::{DNSClass, RData, RecordSet, RecordType},
 };
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{

@@ -17,11 +17,11 @@ use thiserror::Error;
 use crate::dnssec::NxProofKind;
 use crate::net::{DnsError, NetError, NoRecords};
 #[cfg(feature = "__dnssec")]
+use crate::proto::Name;
+#[cfg(feature = "__dnssec")]
 use crate::proto::dnssec::crypto::Digest;
 #[cfg(feature = "__dnssec")]
 use crate::proto::dnssec::{DnsSecResult, DnssecSigner, Nsec3HashAlgorithm};
-#[cfg(feature = "__dnssec")]
-use crate::proto::rr::Name;
 use crate::proto::rr::{
     LowerName, Record, RecordSet, RecordType, RrsetRecords, TSigResponseContext, rdata::SOA,
 };

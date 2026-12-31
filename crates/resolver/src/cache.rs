@@ -502,9 +502,9 @@ mod tests {
     use crate::{
         net::NetError,
         proto::{
-            Message, OpCode, Query, ResponseCode,
+            Message, Name, OpCode, Query, ResponseCode,
             rr::{
-                Name, RData, Record, RecordType,
+                RData, Record, RecordType,
                 rdata::{A, AAAA, CNAME, NS, SOA, TXT},
             },
         },

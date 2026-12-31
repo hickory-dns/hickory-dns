@@ -26,9 +26,9 @@ use hickory_net::{
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_proto::rr::{RData, Record, TSigner, rdata::A, rdata::tsig::TsigAlgorithm};
 use hickory_proto::{
-    Edns, Message, Query, ResponseCode,
+    Edns, Message, Name, Query, ResponseCode,
     rr::{
-        DNSClass, Name, RecordSet, RecordType,
+        DNSClass, RecordSet, RecordType,
         rdata::opt::{EdnsCode, EdnsOption},
     },
 };

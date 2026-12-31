@@ -11,10 +11,7 @@ use std::{hint::black_box, net::Ipv4Addr, sync::Arc, time::Instant};
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use hickory_resolver::{
-    proto::{
-        Query,
-        rr::{Name, RecordType},
-    },
+    proto::{Name, Query, rr::RecordType},
     recursor::{Recursor, RecursorOptions},
 };
 use test_support::{MockNetworkHandler, MockProvider, MockResponse};

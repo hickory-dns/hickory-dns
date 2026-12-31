@@ -17,8 +17,8 @@ use tracing::{info, warn};
 use hickory_net::{DnsRequest, client::Client, runtime::TokioRuntimeProvider, xfer::DnsHandle};
 use hickory_net::{NetError, client::ClientHandle, xfer::Protocol};
 use hickory_proto::{
-    DnsResponse, ResponseCode,
-    rr::{DNSClass, Name, RData, RecordType, rdata::A},
+    DnsResponse, Name, ResponseCode,
+    rr::{DNSClass, RData, RecordType, rdata::A},
 };
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{Edns, dnssec::Algorithm};

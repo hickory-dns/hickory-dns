@@ -17,7 +17,10 @@ use time::Duration;
 use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStreamBuilder;
-use hickory_proto::rr::{Name, RData, Record, RecordType, rdata::A};
+use hickory_proto::{
+    Name,
+    rr::{RData, Record, RecordType, rdata::A},
+};
 use test_support::subscribe;
 
 use dns_test::{

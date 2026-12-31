@@ -21,8 +21,8 @@ use crate::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use crate::{
     net::runtime::RuntimeProvider,
     proto::{
-        Query,
-        rr::{LowerName, Name, RecordType},
+        Name, Query,
+        rr::{LowerName, RecordType},
     },
     resolver::recursor::{RecursiveConfig, Recursor},
     server::Request,

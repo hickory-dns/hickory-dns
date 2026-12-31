@@ -19,8 +19,8 @@ use crate::name_server_pool::StatePersistenceError;
 use crate::{
     net::{DnsError, NetError, NoRecords},
     proto::{
-        ProtoError, Query, ResponseCode,
-        rr::{Name, Record, RecordType, rdata::SOA},
+        Name, ProtoError, Query, ResponseCode,
+        rr::{Record, RecordType, rdata::SOA},
     },
 };
 

@@ -15,9 +15,9 @@ use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::xfer::Protocol;
 use hickory_net::{DnsHandle, DnsRequestOptions};
 use hickory_proto::{
-    Query,
+    Name, Query,
     dnssec::{Algorithm, TrustAnchors},
-    rr::{Name, RecordType},
+    rr::RecordType,
 };
 use test_support::subscribe;
 

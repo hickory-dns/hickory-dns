@@ -10,8 +10,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use futures::{StreamExt, future};
 use hickory_net::{DnsStreamHandle, runtime::iocompat::AsyncIoTokioAsStd, tcp::TcpStream};
 use hickory_proto::{
-    Message, SerialMessage,
-    rr::{Name, RecordType},
+    Message, Name, SerialMessage,
+    rr::RecordType,
     serialize::binary::{BinEncodable, BinEncoder},
 };
 use tokio::net::{TcpListener, UdpSocket};
@@ -390,7 +390,10 @@ mod test {
         tcp::TcpClientStreamBuilder,
         udp::UdpClientStream,
     };
-    use hickory_proto::rr::{DNSClass, RData, RecordType, domain::Name, rdata};
+    use hickory_proto::{
+        Name,
+        rr::{DNSClass, RData, RecordType, rdata},
+    };
 
     use crate::{HandlerArg, Transport};
 

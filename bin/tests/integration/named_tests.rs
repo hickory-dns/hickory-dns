@@ -16,10 +16,10 @@ use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::udp::UdpClientStream;
 use hickory_net::xfer::Protocol;
-use hickory_proto::ResponseCode;
 #[cfg(feature = "resolver")]
 use hickory_proto::rr::RData;
-use hickory_proto::rr::{DNSClass, Name, RecordType};
+use hickory_proto::rr::{DNSClass, RecordType};
+use hickory_proto::{Name, ResponseCode};
 use test_support::subscribe;
 
 #[tokio::test]

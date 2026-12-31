@@ -3,11 +3,12 @@ use std::{fs, path::Path, str::FromStr};
 use anyhow::Context;
 use data_encoding::{BASE32_DNSSEC, BASE64, HEXUPPER_PERMISSIVE};
 use hickory_proto::{
+    Name,
     dnssec::{
         Algorithm, DigestType, Nsec3HashAlgorithm, PublicKeyBuf,
         rdata::{DNSKEY, DNSSECRData, DS, NSEC, NSEC3, NSEC3PARAM, RRSIG, SigInput},
     },
-    rr::{RData, Record, RecordType, domain::Name, rdata},
+    rr::{RData, Record, RecordType, rdata},
 };
 use time::{PrimitiveDateTime, macros::format_description};
 

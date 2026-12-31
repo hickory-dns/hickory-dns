@@ -41,10 +41,9 @@ use crate::{
 use crate::{
     net::runtime::{RuntimeProvider, TokioRuntimeProvider},
     proto::{
-        ResponseCode,
+        Name, ResponseCode,
         rr::{
-            DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType, RrKey,
-            TSigResponseContext,
+            DNSClass, LowerName, RData, Record, RecordSet, RecordType, RrKey, TSigResponseContext,
         },
     },
     server::Request,
@@ -1272,7 +1271,10 @@ mod tests {
     use std::time::SystemTime;
 
     use crate::net::runtime::TokioRuntimeProvider;
-    use crate::proto::rr::{Name, RData, Record};
+    use crate::proto::{
+        Name,
+        rr::{RData, Record},
+    };
     use crate::store::in_memory::{InMemoryZoneHandler, zone_from_path};
     use crate::store::sqlite::{Journal, SqliteZoneHandler};
     use crate::zone_handler::AxfrPolicy;

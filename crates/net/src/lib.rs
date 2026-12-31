@@ -166,7 +166,7 @@ impl Default for DnsRequestOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto::rr::{Name, RecordType};
+    use crate::proto::{Name, rr::RecordType};
 
     #[test]
     fn from_query_default_includes_edns() {

@@ -29,9 +29,9 @@ use crate::metrics::blocklist::BlocklistMetrics;
 use crate::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use crate::{
     proto::{
-        Query,
+        Name, Query,
         rr::{
-            LowerName, Name, RData, Record, RecordType, TSigResponseContext,
+            LowerName, RData, Record, RecordType, TSigResponseContext,
             rdata::{A, AAAA, TXT},
         },
     },
@@ -495,7 +495,7 @@ mod test {
 
     use super::*;
     use crate::{
-        proto::rr::domain::Name,
+        proto::Name,
         proto::rr::{
             LowerName, RData, RecordType,
             rdata::{A, AAAA},

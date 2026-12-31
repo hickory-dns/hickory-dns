@@ -1,6 +1,7 @@
 use std::str::FromStr;
 
 use hickory_net::runtime::TokioRuntimeProvider;
+use hickory_proto::Name;
 use hickory_proto::rr::rdata::{A, AAAA, tlsa::*};
 use hickory_proto::rr::*;
 use hickory_proto::serialize::txt::*;

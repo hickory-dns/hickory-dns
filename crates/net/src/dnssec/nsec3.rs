@@ -101,13 +101,13 @@ use tracing::debug;
 
 use super::{Proof, proof_log_yield};
 use crate::proto::{
-    ProtoError, Query, ResponseCode,
+    Label, Name, ProtoError, Query, ResponseCode,
     dnssec::{
         Nsec3HashAlgorithm,
         crypto::Digest,
         rdata::{NSEC3, NSEC3PARAM},
     },
-    rr::{Label, Name, RecordType},
+    rr::RecordType,
 };
 
 pub(super) fn verify_nsec3(

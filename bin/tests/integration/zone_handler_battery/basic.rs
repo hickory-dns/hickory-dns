@@ -10,9 +10,9 @@ use hickory_net::{
     xfer::Protocol,
 };
 use hickory_proto::{
-    Message, MessageRequest, MessageType, Metadata, OpCode, Query, ResponseCode,
+    Message, MessageRequest, MessageType, Metadata, Name, OpCode, Query, ResponseCode,
     rr::{
-        Name, RData, RecordType,
+        RData, RecordType,
         rdata::{A as A4, AAAA},
     },
 };

@@ -145,9 +145,9 @@ mod tests {
     use crate::{
         net::DnsError,
         proto::{
-            DnsResponse, Message, OpCode, Query,
+            DnsResponse, Message, Name, OpCode, Query,
             rr::{
-                LowerName, Name, RData, Record, RecordType,
+                LowerName, RData, Record, RecordType,
                 rdata::{A, NS},
             },
         },

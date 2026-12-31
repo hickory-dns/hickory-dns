@@ -1069,7 +1069,7 @@ mod tests {
 
         let mut query = crate::proto::Message::query();
         query.add_query(crate::proto::Query::new(
-            crate::proto::rr::Name::root(),
+            crate::proto::Name::root(),
             crate::proto::rr::RecordType::NS,
         ));
         let query = crate::proto::serialize::binary::BinEncodable::to_bytes(&query).unwrap();

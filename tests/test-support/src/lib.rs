@@ -22,9 +22,9 @@ use hickory_net::{
     xfer::{DnsHandle, DnsRequestSender, DnsResponseStream, Protocol},
 };
 use hickory_proto::{
-    Message, OpCode, Query, ResponseCode,
+    Message, Name, OpCode, Query, ResponseCode,
     rr::{
-        Name, RData, Record, RecordType,
+        RData, Record, RecordType,
         rdata::{A, CNAME, NS, SOA, TXT},
     },
     serialize::binary::BinDecodable,

@@ -155,9 +155,9 @@ impl From<Lookup> for Message {
 mod tests {
     use std::str::FromStr;
 
-    use crate::proto::Query;
     use crate::proto::rr::rdata::{A, NS};
-    use crate::proto::rr::{Name, RData, Record, RecordType};
+    use crate::proto::rr::{RData, Record, RecordType};
+    use crate::proto::{Name, Query};
 
     use super::*;
 

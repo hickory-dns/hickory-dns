@@ -61,6 +61,9 @@ mod response_code;
 pub use response_code::ResponseCode;
 
 pub mod rr;
+pub use rr::domain::{
+    IntoLabel, IntoName, Label, LabelCmp, LabelIter, Name, ResolverUsage, is_onion,
+};
 
 mod serial_message;
 pub use serial_message::SerialMessage;

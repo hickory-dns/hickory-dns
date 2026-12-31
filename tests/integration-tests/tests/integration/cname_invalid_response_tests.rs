@@ -35,13 +35,13 @@ use hickory_net::{
     udp::UdpClientStream,
 };
 use hickory_proto::{
-    DnsResponse, Message, MessageType, Metadata, OpCode, Query, ResponseCode,
+    DnsResponse, Message, MessageType, Metadata, Name, OpCode, Query, ResponseCode,
     dnssec::{
         DnssecSigner, Nsec3HashAlgorithm, Proof, TrustAnchors,
         rdata::{DNSKEY, DNSSECRData},
     },
     rr::{
-        DNSClass, LowerName, Name, RData, Record, RecordType, RrKey,
+        DNSClass, LowerName, RData, Record, RecordType, RrKey,
         rdata::{A, CNAME, SOA},
     },
 };

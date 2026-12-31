@@ -19,13 +19,13 @@ use hickory_net::{
     udp::UdpClientStream,
 };
 use hickory_proto::{
-    DnsResponse, ResponseCode,
+    DnsResponse, Name, ResponseCode,
     dnssec::{
         DnssecSigner, PublicKeyBuf, SigningKey, TrustAnchors, crypto::Ed25519SigningKey,
         rdata::DNSKEY,
     },
     rr::{
-        DNSClass, Name, RData, Record, RecordType,
+        DNSClass, RData, Record, RecordType,
         rdata::{A, SOA},
     },
 };

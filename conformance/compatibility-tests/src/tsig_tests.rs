@@ -19,11 +19,11 @@ use hickory_net::client::{Client, ClientHandle};
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_net::tcp::TcpClientStreamBuilder;
 use hickory_net::udp::UdpClientStream;
-use hickory_proto::ResponseCode;
 use hickory_proto::rr::{
-    Name, RData, Record, TSigner,
+    RData, Record, TSigner,
     rdata::{A, tsig::TsigAlgorithm},
 };
+use hickory_proto::{Name, ResponseCode};
 use test_support::subscribe;
 
 use dns_test::{

@@ -1,6 +1,6 @@
 use std::{fmt::Display, future::pending, io, net::SocketAddr, sync::LazyLock};
 
-use hickory_resolver::{TokioResolver, net::runtime::TokioRuntimeProvider, proto::rr::IntoName};
+use hickory_resolver::{TokioResolver, net::runtime::TokioRuntimeProvider, proto::IntoName};
 
 // This is an example of registering a static global resolver into any system.
 //

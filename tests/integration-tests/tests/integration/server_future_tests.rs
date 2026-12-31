@@ -27,8 +27,8 @@ use hickory_net::udp::UdpClientStream;
 use hickory_net::xfer::DnsHandle;
 use hickory_net::{DnsRequest, NetError};
 use hickory_proto::rr::rdata::{A, OPT};
-use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
-use hickory_proto::{Message, OpCode, Query, ResponseCode};
+use hickory_proto::rr::{DNSClass, RData, Record, RecordType};
+use hickory_proto::{Message, Name, OpCode, Query, ResponseCode};
 use hickory_server::Server;
 use hickory_server::server::{Tcp, Udp};
 #[cfg(feature = "__tls")]

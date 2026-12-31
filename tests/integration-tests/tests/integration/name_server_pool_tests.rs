@@ -18,8 +18,8 @@ use hickory_net::{ConnectionConfig, NetworkContext};
 use hickory_net::{DnsError, NetError, NoRecords};
 #[cfg(test)]
 use hickory_net::{NetworkConfig, ProtocolConfig};
-use hickory_proto::rr::{Name, RecordType};
-use hickory_proto::{DnsResponse, Query, ResponseCode};
+use hickory_proto::rr::RecordType;
+use hickory_proto::{DnsResponse, Name, Query, ResponseCode};
 use hickory_resolver::config::{NameServerConfig, ResolverOpts, ServerOrderingStrategy};
 use hickory_resolver::{NameServer, NameServerPool, PoolContext};
 use test_support::subscribe;

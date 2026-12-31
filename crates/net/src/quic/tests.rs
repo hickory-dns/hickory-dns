@@ -17,10 +17,7 @@ use test_support::{TestCertificates, subscribe};
 use tokio::net::UdpSocket;
 
 use crate::{
-    proto::{
-        Message, Query,
-        rr::{Name, RecordType},
-    },
+    proto::{Message, Name, Query, rr::RecordType},
     quic::{QuicClientStreamBuilder, QuicStreams},
     tls::default_provider,
     xfer::DnsRequestSender,

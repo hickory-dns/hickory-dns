@@ -5,7 +5,7 @@
 // https://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
-//! Resource record related components, e.g. `Name` aka label, `Record`, `RData`, ...
+//! Resource record related components, e.g. `Record`, `RData`, ...
 
 use core::fmt::{Debug, Display};
 
@@ -14,8 +14,8 @@ use crate::serialize::binary::{BinDecodable, BinDecoder, BinEncodable, DecodeErr
 pub(crate) mod dns_class;
 pub use dns_class::DNSClass;
 
-pub mod domain;
-pub use domain::{IntoName, Label, Name};
+pub(crate) mod domain;
+pub(crate) use domain::Name;
 
 mod lower_name;
 pub use lower_name::LowerName;

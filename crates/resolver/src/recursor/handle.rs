@@ -31,10 +31,10 @@ use crate::{
         NoRecords,
     },
     proto::{
-        Message, Query,
+        Message, Name, Query,
         access_control::{AccessControlSet, AccessControlSetBuilder},
         rr::{
-            LowerName, Name,
+            LowerName,
             RData::{self, CNAME},
             Record, RecordType,
             rdata::{A, AAAA, NS},

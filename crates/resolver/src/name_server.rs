@@ -37,10 +37,7 @@ use crate::{
         runtime::{RuntimeProvider, Spawn},
         xfer::{DnsRequestSender, Protocol},
     },
-    proto::{
-        DnsResponse, Query, ResponseCode,
-        rr::{Name, RecordType},
-    },
+    proto::{DnsResponse, Name, Query, ResponseCode, rr::RecordType},
 };
 
 /// A remote DNS server, identified by its IP address.
@@ -1055,8 +1052,8 @@ mod tests {
         ConnectionConfig, DnsRequest, DnsRequestOptions, NetworkConfig, NetworkContext,
     };
     use crate::proto::rr::rdata::NULL;
-    use crate::proto::rr::{Name, RData, Record, RecordType};
-    use crate::proto::{Message, Query, ResponseCode};
+    use crate::proto::rr::{RData, Record, RecordType};
+    use crate::proto::{Message, Name, Query, ResponseCode};
 
     #[tokio::test]
     async fn test_name_server() {
@@ -2599,8 +2596,8 @@ mod reconnect_tests {
     use crate::config::{NameServerConfig, ResolverOpts};
     use crate::name_server_pool::PoolContext;
     use crate::net::{DnsRequest, DnsRequestOptions, NetError, NetworkConfig, NetworkContext};
-    use crate::proto::Query;
-    use crate::proto::rr::{Name, RecordType};
+    use crate::proto::rr::RecordType;
+    use crate::proto::{Name, Query};
 
     fn connection_closed() -> NetError {
         NetError::from(io::Error::from(io::ErrorKind::ConnectionReset))

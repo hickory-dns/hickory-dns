@@ -213,8 +213,8 @@ mod tests {
 
     use super::*;
     use crate::DnsRequestOptions;
-    use crate::proto::rr::{Name, RData, RecordType};
-    use crate::proto::{Edns, Message, Query};
+    use crate::proto::rr::{RData, RecordType};
+    use crate::proto::{Edns, Message, Name, Query};
     use crate::runtime::TokioRuntimeProvider;
     use crate::tls::client_config;
 

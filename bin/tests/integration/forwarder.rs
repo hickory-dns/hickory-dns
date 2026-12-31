@@ -3,7 +3,10 @@
 use std::str::FromStr;
 
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_proto::rr::{Name, RData, RecordType};
+use hickory_proto::{
+    Name,
+    rr::{RData, RecordType},
+};
 use hickory_server::{
     store::forwarder::ForwardZoneHandler,
     zone_handler::{LookupOptions, ZoneHandler},

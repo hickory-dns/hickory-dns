@@ -5,9 +5,9 @@ use tracing::debug;
 
 use super::proof_log_yield;
 use crate::proto::{
-    Query, ResponseCode,
+    Name, Query, ResponseCode,
     dnssec::{Proof, rdata::NSEC},
-    rr::{LowerName, Name, RecordType},
+    rr::{LowerName, RecordType},
 };
 
 /// Verifies NSEC records
@@ -350,13 +350,13 @@ mod test {
     use crate::{
         dnssec::{Proof, test::test_verify_wildcard_expansion},
         proto::{
-            ProtoError, Query, ResponseCode,
+            Name, ProtoError, Query, ResponseCode,
             dnssec::{
                 Algorithm,
                 rdata::{DNSSECRData, NSEC as rdataNSEC, RRSIG as rdataRRSIG, SigInput},
             },
             rr::{
-                Name, RData, Record,
+                RData, Record,
                 RecordType::{A, AAAA, DNSKEY, DS, MX, NS, NSEC, RRSIG, SOA, TXT},
                 SerialNumber, rdata,
             },

@@ -5,8 +5,8 @@ use hickory_net::runtime::Time;
 #[cfg(feature = "__dnssec")]
 use hickory_proto::rr::DNSClass;
 use hickory_proto::{
-    DnsResponse, Metadata, ResponseCode,
-    rr::{LowerName, Name, RecordType},
+    DnsResponse, Metadata, Name, ResponseCode,
+    rr::{LowerName, RecordType},
 };
 use hickory_server::{
     server::{Request, RequestHandler, ResponseInfo},
