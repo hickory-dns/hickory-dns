@@ -30,19 +30,45 @@ pub mod access_control;
 #[cfg(feature = "dnssec-aws-lc-rs")]
 pub mod dnssec;
 
+mod dns_response;
+pub use dns_response::DnsResponse;
+
+mod edns;
+pub use edns::{DEFAULT_MAX_PAYLOAD_LEN, Edns, EdnsFlags};
+
 mod error;
 pub use error::ProtoError;
 
-mod op;
-pub use op::{
-    DEFAULT_MAX_PAYLOAD_LEN, DEFAULT_RETRY_FLOOR, DnsResponse, Edns, EdnsFlags, EmitAndCount,
-    Flags, Header, HeaderCounts, LowerQuery, Message, MessageRequest, MessageType, Metadata,
-    OpCode, Queries, QueriesEmitAndCount, Query, ResponseCode, SerialMessage, UpdateMessage,
-    UpdateRequest, emit_message_parts, update_message,
-};
+mod header;
+pub use header::{Flags, Header, HeaderCounts, MessageType, Metadata};
+
+mod lower_query;
+pub use lower_query::LowerQuery;
+
+mod message;
+pub use message::{EmitAndCount, Message, emit_message_parts};
+
+mod message_request;
+pub use message_request::{MessageRequest, Queries, QueriesEmitAndCount};
+
+mod op_code;
+pub use op_code::OpCode;
+
+mod query;
+pub use query::Query;
+
+mod response_code;
+pub use response_code::ResponseCode;
 
 pub mod rr;
+
+mod serial_message;
+pub use serial_message::SerialMessage;
+
 pub mod serialize;
+
+pub mod update_message;
+pub use update_message::{UpdateMessage, UpdateRequest};
 
 #[cfg(feature = "std")]
 pub(crate) use rand::random;
@@ -52,7 +78,10 @@ pub(crate) use no_std_rand::random;
 #[cfg(all(not(feature = "std"), feature = "no-std-rand"))]
 pub use no_std_rand::seed;
 
-use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use core::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    time::Duration,
+};
 
 /// A simple shim that allows us to use a [`random`] in `no_std` environments.
 #[cfg(all(not(feature = "std"), feature = "no-std-rand"))]
@@ -99,6 +128,12 @@ mod no_std_rand {
         }
     }
 }
+
+/// Default retry interval floor.  This value is somewhat arbitrary, but is based on
+/// observed, real-world latencies and offers the chance to send three queries in a
+/// second to maximize the chance of a successful response in periods of high packet
+/// loss without overwhelming upstream servers.
+pub const DEFAULT_RETRY_FLOOR: Duration = Duration::from_millis(333);
 
 /// Authoritative DNS root servers.
 ///

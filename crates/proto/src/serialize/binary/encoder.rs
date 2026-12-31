@@ -491,10 +491,10 @@ mod tests {
     use core::str::FromStr;
 
     use super::*;
-    use crate::{op::Message, serialize::binary::BinDecoder};
+    use crate::{message::Message, serialize::binary::BinDecoder};
     #[cfg(any(feature = "std", feature = "no-std-rand"))]
     use crate::{
-        op::Query,
+        query::Query,
         rr::Name,
         rr::{
             RData, Record, RecordType,

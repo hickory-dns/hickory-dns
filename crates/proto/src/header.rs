@@ -18,11 +18,7 @@ use core::{
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    error::*,
-    op::{op_code::OpCode, response_code::ResponseCode},
-    serialize::binary::*,
-};
+use crate::{error::*, op_code::OpCode, response_code::ResponseCode, serialize::binary::*};
 
 /// Metadata for the `Message` struct.
 ///

@@ -8,9 +8,12 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::ops::Deref;
 
-use super::{Edns, EmitAndCount, Header, LowerQuery, Message, Metadata, emit_message_parts};
 use crate::{
+    edns::Edns,
     error::ProtoError,
+    header::{Header, Metadata},
+    lower_query::LowerQuery,
+    message::{EmitAndCount, Message, emit_message_parts},
     rr::{Record, rdata::TSIG},
     serialize::binary::{
         BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, NameEncoding,
