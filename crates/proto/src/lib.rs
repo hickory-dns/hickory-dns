@@ -33,6 +33,9 @@ pub mod dnssec;
 mod dns_response;
 pub use dns_response::DnsResponse;
 
+mod domain;
+pub use domain::{IntoLabel, IntoName, Label, LabelCmp, LabelIter, Name, ResolverUsage, is_onion};
+
 mod edns;
 pub use edns::{DEFAULT_MAX_PAYLOAD_LEN, Edns, EdnsFlags};
 
@@ -61,9 +64,6 @@ mod response_code;
 pub use response_code::ResponseCode;
 
 pub mod rr;
-pub use rr::domain::{
-    IntoLabel, IntoName, Label, LabelCmp, LabelIter, Name, ResolverUsage, is_onion,
-};
 
 mod serial_message;
 pub use serial_message::SerialMessage;

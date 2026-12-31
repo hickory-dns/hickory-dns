@@ -18,8 +18,9 @@ use crate::{
         Algorithm, DigestType, PublicKey, PublicKeyBuf, Verifier,
         crypto::{Digest, decode_public_key},
     },
+    domain::Name,
     error::ProtoResult,
-    rr::{Name, RecordData, RecordDataDecodable, RecordType, record_data::RData},
+    rr::{RecordData, RecordDataDecodable, RecordType, record_data::RData},
     serialize::{
         binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, NameEncoding},
         txt::ParseError,

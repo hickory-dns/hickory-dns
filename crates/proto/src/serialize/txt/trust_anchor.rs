@@ -8,7 +8,8 @@ use core::str::FromStr;
 
 use crate::{
     dnssec::rdata::DNSKEY,
-    rr::{DNSClass, Name, RecordData, RecordType},
+    domain::Name,
+    rr::{DNSClass, RecordData, RecordType},
     serialize::txt::{
         ParseError, ParseResult, parse_ttl,
         zone_lex::{Lexer, Token as LexToken},

@@ -154,7 +154,8 @@ mod tests {
             Algorithm,
             rdata::{DNSSECRData, RRSIG, sig::SigInput},
         },
-        rr::{Name, SerialNumber},
+        domain::Name,
+        rr::SerialNumber,
     };
 
     #[test]

@@ -21,7 +21,8 @@ use core::str::FromStr;
 use std::{fs, path::Path};
 
 use crate::dnssec::PublicKey;
-use crate::rr::{LowerName, Name};
+use crate::domain::Name;
+use crate::rr::LowerName;
 use crate::serialize::txt::ParseError;
 use crate::serialize::txt::trust_anchor::{self, Entry};
 
@@ -131,7 +132,7 @@ mod tests {
             Algorithm, PublicKeyBuf,
             trust_anchor::{ROOT_ANCHOR_2024, TrustAnchors},
         },
-        rr::Name,
+        domain::Name,
     };
     use alloc::borrow::ToOwned;
 

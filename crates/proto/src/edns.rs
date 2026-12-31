@@ -16,10 +16,11 @@ use tracing::{trace, warn};
 #[cfg(feature = "__dnssec")]
 use crate::dnssec::{Algorithm, SupportedAlgorithms};
 use crate::{
+    domain::Name,
     error::*,
     response_code::ResponseCode,
     rr::{
-        DNSClass, Name, RData, Record, RecordType,
+        DNSClass, RData, Record, RecordType,
         rdata::{
             OPT,
             opt::{EdnsCode, EdnsOption, NSIDPayload},

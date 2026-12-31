@@ -183,8 +183,8 @@ impl From<DnsResponse> for Message {
 mod tests {
     use crate::rr::RData;
     use crate::rr::rdata::{A, NS, SOA};
-    use crate::rr::{Name, Record, RecordType};
-    use crate::{message::Message, query::Query, response_code::ResponseCode};
+    use crate::rr::{Record, RecordType};
+    use crate::{domain::Name, message::Message, query::Query, response_code::ResponseCode};
 
     use super::*;
 

@@ -33,8 +33,9 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::{
+    domain::Name,
     error::ProtoResult,
-    rr::{RData, RecordData, RecordDataDecodable, RecordType, domain::Name},
+    rr::{RData, RecordData, RecordDataDecodable, RecordType},
     serialize::{binary::*, txt::ParseError},
 };
 

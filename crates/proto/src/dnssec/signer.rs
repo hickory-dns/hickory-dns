@@ -12,8 +12,8 @@ use core::time::Duration;
 use super::{DnsSecResult, SigningKey};
 use crate::{
     dnssec::{TBS, rdata::DNSKEY},
+    domain::Name,
     error::{ProtoError, ProtoResult},
-    rr::Name,
     serialize::binary::{BinEncodable, BinEncoder},
 };
 
@@ -384,8 +384,9 @@ mod tests {
     use crate::dnssec::{
         Algorithm, PublicKey, SigningKey, TBS, crypto::RsaSigningKey, rdata::SigInput,
     };
+    use crate::domain::Name;
     use crate::rr::rdata::{CNAME, NS};
-    use crate::rr::{DNSClass, Name, RData, Record, RecordType, SerialNumber};
+    use crate::rr::{DNSClass, RData, Record, RecordType, SerialNumber};
 
     fn assert_send_and_sync<T: Send + Sync>() {}
 
