@@ -8,7 +8,7 @@
 use alloc::vec::Vec;
 use core::net::SocketAddr;
 
-use crate::op::Message;
+use crate::message::Message;
 use crate::serialize::binary::DecodeError;
 
 /// A DNS message in serialized form, with either the target address or source address

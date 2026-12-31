@@ -17,7 +17,7 @@ use tracing::{trace, warn};
 use crate::dnssec::{Algorithm, SupportedAlgorithms};
 use crate::{
     error::*,
-    op::ResponseCode,
+    response_code::ResponseCode,
     rr::{
         DNSClass, Name, RData, Record, RecordType,
         rdata::{

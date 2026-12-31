@@ -18,7 +18,7 @@ use core::num::ParseIntError;
 
 use thiserror::Error;
 
-use crate::op::Metadata;
+use crate::header::Metadata;
 use crate::serialize::binary::DecodeError;
 
 /// An alias for results returned by functions of this crate

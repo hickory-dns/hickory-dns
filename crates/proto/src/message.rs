@@ -26,8 +26,12 @@ use crate::random;
 #[cfg(feature = "__dnssec")]
 use crate::rr::{TSigVerifier, TSigner};
 use crate::{
+    edns::Edns,
     error::{ProtoError, ProtoResult},
-    op::{Edns, Header, HeaderCounts, MessageType, Metadata, OpCode, Query, ResponseCode},
+    header::{Header, HeaderCounts, MessageType, Metadata},
+    op_code::OpCode,
+    query::Query,
+    response_code::ResponseCode,
     rr::{
         RData, Record, RecordData, RecordRef, RecordType,
         rdata::{SOA, TSIG},

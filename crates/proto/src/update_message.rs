@@ -9,14 +9,17 @@
 
 use core::fmt::Debug;
 
-use super::{lower_query::LowerQuery, message_request::MessageRequest};
 #[cfg(any(feature = "std", feature = "no-std-rand"))]
 use crate::{
-    op::{Edns, OpCode, edns::DEFAULT_MAX_PAYLOAD_LEN},
+    edns::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
+    op_code::OpCode,
     rr::{DNSClass, Name, RData, RecordSet, RecordType, rdata::SOA},
 };
 use crate::{
-    op::{Message, Query},
+    lower_query::LowerQuery,
+    message::Message,
+    message_request::MessageRequest,
+    query::Query,
     rr::{Record, rdata::TSIG},
 };
 
