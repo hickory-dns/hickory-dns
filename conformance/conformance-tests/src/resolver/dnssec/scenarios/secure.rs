@@ -4,7 +4,7 @@ use dns_test::client::{Client, DigSettings, DigStatus};
 use dns_test::name_server::{Graph, NameServer, Sign};
 use dns_test::record::{Record, RecordType};
 use dns_test::tshark::Capture;
-use dns_test::zone_file::{Nsec, SignSettings};
+use dns_test::zone_file::{Nsec, SignSettings, Signer};
 use dns_test::{Error, FQDN, Network, PEER, Resolver, TrustAnchor};
 
 use crate::resolver::dnssec::fixtures;
@@ -39,6 +39,66 @@ fn can_validate_without_delegation() -> Result<(), Error> {
     assert_eq!(output.status, DigStatus::NOERROR);
     assert!(output.flags.authenticated_data);
 
+    Ok(())
+}
+
+// During pre-publication, the next ZSK is in the DNSKEY RRset but does
+// not sign zone data yet. Only the KSK is configured as a trust anchor.
+#[test]
+fn validates_with_prepublished_zsk() -> Result<(), Error> {
+    let network = Network::new()?;
+    let mut ns = NameServer::new(&PEER, FQDN::ROOT, &network)?;
+    ns.add(ns.a());
+
+    let settings = SignSettings::default();
+    let signer = Signer::new(&ns.container, settings.clone())?;
+    let active = signer.generate_keys(&FQDN::ROOT)?;
+    // Avoid key tag collisions when the fixture classifies DS records.
+    let active_tag = active.zsk.public.rdata().calculate_key_tag();
+    let ksk_tag = active.ksk.public.rdata().calculate_key_tag();
+    let mut next = None;
+    for _ in 0..10 {
+        let candidate = signer.generate_keys(&FQDN::ROOT)?.zsk.public;
+        let tag = candidate.rdata().calculate_key_tag();
+        if tag != active_tag && tag != ksk_tag {
+            next = Some(candidate);
+            break;
+        }
+    }
+    let next = next.ok_or("could not generate a distinct ZSK")?;
+    let next_tag = next.rdata().calculate_key_tag();
+    let ttl = ns.zone_file().soa.ttl;
+    ns.add(next.with_ttl(ttl));
+    let ns = ns.sign_with_keys(settings, &active)?;
+    let trust_anchor = TrustAnchor::from_iter([ns.key_signing_key().clone()]);
+    let ns = ns.start()?;
+    let resolver = Resolver::new(&network, ns.root_hint())
+        .trust_anchor(&trust_anchor)
+        .start()?;
+    let client = Client::new(&network)?;
+    let query = *DigSettings::default().recurse().authentic_data();
+    let addr = resolver.ipv4_addr();
+
+    let keys = client.dig(query, addr, RecordType::DNSKEY, &FQDN::ROOT)?;
+    assert_eq!(keys.status, DigStatus::NOERROR);
+    assert!(keys.flags.authenticated_data);
+    let mut tags: Vec<_> = keys
+        .answer
+        .iter()
+        .filter_map(|rr| match rr {
+            Record::DNSKEY(key) if key.is_zone_signing_key() => Some(key.rdata.calculate_key_tag()),
+            _ => None,
+        })
+        .collect();
+    tags.sort_unstable();
+    let mut expected = [active_tag, next_tag];
+    expected.sort_unstable();
+    assert_eq!(tags, expected);
+
+    let soa = client.dig(query, addr, RecordType::SOA, &FQDN::ROOT)?;
+    assert_eq!(soa.status, DigStatus::NOERROR);
+    assert!(soa.flags.authenticated_data);
+    assert!(matches!(soa.answer.as_slice(), [Record::SOA(_)]));
     Ok(())
 }
 
