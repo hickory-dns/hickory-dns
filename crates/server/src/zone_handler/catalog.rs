@@ -555,11 +555,18 @@ async fn build_authoritative_response(
         }
     };
 
+    let is_referral = answers
+        .as_ref()
+        .is_some_and(|records| is_referral(records, query.name(), query.query_type()));
+    if is_referral {
+        response_meta.authoritative = false;
+    }
+
     let lookup_options = LookupOptions::from_edns(request.edns.as_ref());
     #[cfg_attr(not(feature = "__dnssec"), allow(unused_variables))]
     let (ns, soa) = if let Some(answers) = &answers {
         // SOA queries should return the NS records as well.
-        if query.query_type().is_soa() {
+        if query.query_type().is_soa() && !is_referral {
             // This was a successful authoritative lookup for SOA:
             //   get the NS records as well.
 
@@ -716,12 +723,6 @@ async fn build_authoritative_response(
             message.additionals.extend(adds.iter().cloned());
         }
 
-        let is_referral = lookup_records.iter().next().is_some_and(|r| {
-            r.record_type() == RecordType::NS
-                && query.query_type() != RecordType::NS
-                && query.query_type() != RecordType::ANY
-        });
-
         if is_referral {
             message.authorities.extend(lookup_records.iter().cloned());
         } else {
@@ -742,6 +743,20 @@ async fn build_authoritative_response(
     }
 
     message
+}
+
+/// Whether `records` is a referral to a child zone (RFC 1034 section 4.3.2 step 3b).
+///
+/// An NS RRset owned by the query name also answers an NS or ANY query,
+/// so it is not treated as a referral.
+fn is_referral(records: &AuthLookup, query_name: &LowerName, query_type: RecordType) -> bool {
+    let Some(first) = records.iter().next() else {
+        return false;
+    };
+
+    first.record_type() == RecordType::NS
+        && (LowerName::from(&first.name) != *query_name
+            || !matches!(query_type, RecordType::NS | RecordType::ANY))
 }
 
 /// Prepare a response for a forwarded zone.
@@ -1126,6 +1141,7 @@ mod tests {
 
         let message = build_authoritative_response(Ok(auth_lookup), &request, &handler).await;
 
+        assert!(!message.metadata.authoritative);
         assert!(message.answers.is_empty());
         assert!(!message.authorities.is_empty());
         assert_eq!(message.authorities[0].record_type(), RecordType::NS);
@@ -1209,6 +1225,118 @@ mod tests {
                 .iter()
                 .any(|r| r.record_type() == RecordType::SOA)
         );
+    }
+
+    /// Regression test for https://github.com/hickory-dns/hickory-dns/issues/2810
+    #[tokio::test]
+    async fn test_build_authoritative_response_below_delegation() {
+        let handler = delegation_zone();
+        let child = Name::from_str("child.campus.edu.").unwrap();
+        let glue = Name::from_str("ns.child.campus.edu.").unwrap();
+
+        for (name, record_type) in [
+            ("www.child.campus.edu.", RecordType::A),
+            ("www.child.campus.edu.", RecordType::NS),
+            ("www.child.campus.edu.", RecordType::SOA),
+            ("www.child.campus.edu.", RecordType::ANY),
+            ("child.campus.edu.", RecordType::A),
+            ("child.campus.edu.", RecordType::SOA),
+            ("ns.child.campus.edu.", RecordType::A),
+        ] {
+            let message = authoritative_response(&handler, name, record_type).await;
+
+            assert!(!message.metadata.authoritative, "{name} {record_type}");
+            assert_eq!(message.metadata.response_code, ResponseCode::NoError);
+            assert!(message.answers.is_empty(), "{name} {record_type}");
+            assert_eq!(message.authorities.len(), 1, "{name} {record_type}");
+            assert_eq!(message.authorities[0].name, child);
+            assert_eq!(message.authorities[0].record_type(), RecordType::NS);
+            assert!(
+                message
+                    .additionals
+                    .iter()
+                    .any(|r| r.name == glue && r.record_type() == RecordType::A),
+                "{name} {record_type}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_build_authoritative_response_parent_side_of_delegation() {
+        let handler = delegation_zone();
+
+        let message = authoritative_response(&handler, "campus.edu.", RecordType::NS).await;
+        assert!(message.metadata.authoritative);
+        assert_eq!(message.answers.len(), 1);
+        assert_eq!(message.answers[0].record_type(), RecordType::NS);
+
+        let message = authoritative_response(&handler, "child.campus.edu.", RecordType::DS).await;
+        assert!(message.metadata.authoritative);
+        assert!(message.answers.is_empty());
+        assert_eq!(message.authorities.len(), 1);
+        assert_eq!(message.authorities[0].record_type(), RecordType::SOA);
+    }
+
+    fn delegation_zone() -> InMemoryZoneHandler<TokioRuntimeProvider> {
+        let origin = Name::from_str("campus.edu.").unwrap();
+        let ns1 = Name::from_str("ns1.campus.edu.").unwrap();
+        let child = Name::from_str("child.campus.edu.").unwrap();
+        let glue = Name::from_str("ns.child.campus.edu.").unwrap();
+        let www = Name::from_str("www.child.campus.edu.").unwrap();
+
+        let mut handler = InMemoryZoneHandler::<TokioRuntimeProvider>::empty(
+            origin.clone(),
+            AxfrPolicy::Deny,
+            #[cfg(feature = "__dnssec")]
+            None,
+        );
+
+        let soa = SOA::new(
+            ns1.clone(),
+            Name::from_str("root.campus.edu.").unwrap(),
+            8,
+            6048,
+            4000,
+            2419200,
+            6048,
+        );
+        let records = [
+            Record::from_rdata(origin.clone(), 500, RData::SOA(soa)),
+            Record::from_rdata(origin, 500, RData::NS(NS(ns1.clone()))),
+            Record::from_rdata(ns1, 500, RData::A(A(Ipv4Addr::new(192, 0, 2, 1)))),
+            Record::from_rdata(child, 500, RData::NS(NS(glue.clone()))),
+            Record::from_rdata(glue, 500, RData::A(A(Ipv4Addr::new(192, 0, 2, 53)))),
+            Record::from_rdata(www, 500, RData::A(A(Ipv4Addr::new(198, 51, 100, 5)))),
+        ];
+        for record in records {
+            handler.upsert_mut(record, 8);
+        }
+
+        handler
+    }
+
+    async fn authoritative_response(
+        handler: &InMemoryZoneHandler<TokioRuntimeProvider>,
+        name: &str,
+        record_type: RecordType,
+    ) -> Message {
+        let request = mock_request(
+            Metadata::new(0, MessageType::Query, OpCode::Query),
+            Query::new(Name::from_str(name).unwrap(), record_type),
+        );
+
+        let response = handler
+            .lookup(
+                request.query().name(),
+                record_type,
+                None,
+                LookupOptions::default(),
+            )
+            .await
+            .map_result()
+            .expect("lookup should not be skipped");
+
+        build_authoritative_response(response, &request, handler).await
     }
 
     fn mock_request(metadata: Metadata, query: Query) -> Request {
