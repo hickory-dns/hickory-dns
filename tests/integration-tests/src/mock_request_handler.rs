@@ -4,10 +4,7 @@ use hickory_net::client::{ClientHandle, DnssecClient};
 use hickory_net::runtime::Time;
 #[cfg(feature = "__dnssec")]
 use hickory_proto::rr::DNSClass;
-use hickory_proto::{
-    DnsResponse, Metadata, Name, ResponseCode,
-    rr::{LowerName, RecordType},
-};
+use hickory_proto::{DnsResponse, LowerName, Metadata, Name, ResponseCode, rr::RecordType};
 use hickory_server::{
     server::{Request, RequestHandler, ResponseInfo},
     zone_handler::MessageResponseBuilder,

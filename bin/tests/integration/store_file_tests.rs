@@ -4,8 +4,8 @@ use std::{
 };
 
 use hickory_proto::{
-    Name,
-    rr::{LowerName, RecordType, RrKey},
+    LowerName, Name,
+    rr::{RecordType, RrKey},
 };
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;

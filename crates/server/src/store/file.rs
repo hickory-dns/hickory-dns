@@ -21,10 +21,7 @@ use crate::{
     zone_handler::{DnssecZoneHandler, Nsec3QueryInfo},
 };
 use crate::{
-    proto::{
-        Name,
-        rr::{LowerName, RecordType},
-    },
+    proto::{LowerName, Name, rr::RecordType},
     server::Request,
     store::in_memory::{InMemoryZoneHandler, zone_from_path},
     store::rooted,

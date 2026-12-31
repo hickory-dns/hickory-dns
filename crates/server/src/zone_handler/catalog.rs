@@ -31,8 +31,8 @@ use crate::{
 use crate::{
     net::runtime::Time,
     proto::{
-        Edns, Message, MessageType, Metadata, OpCode, ResponseCode,
-        rr::{LowerName, Record, RecordType},
+        Edns, LowerName, Message, MessageType, Metadata, OpCode, ResponseCode,
+        rr::{Record, RecordType},
     },
     server::{Request, RequestHandler, ResponseInfo},
     zone_handler::{

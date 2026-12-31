@@ -31,8 +31,8 @@ use crate::{
 use super::maybe_next_name;
 use crate::{
     proto::{
-        Name,
-        rr::{DNSClass, LowerName, RData, Record, RecordSet, RecordType, RrKey, rdata::SOA},
+        LowerName, Name,
+        rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey, rdata::SOA},
     },
     zone_handler::LookupOptions,
 };

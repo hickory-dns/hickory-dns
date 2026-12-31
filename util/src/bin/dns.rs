@@ -43,8 +43,9 @@ use hickory_proto::{
 };
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{
+    LowerName,
     dnssec::{Algorithm, PublicKey, TrustAnchors, Verifier, rdata::DNSKEY},
-    rr::{LowerName, Record},
+    rr::Record,
 };
 
 /// A CLI interface for the DNS client.

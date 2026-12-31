@@ -3,8 +3,8 @@ use std::sync::Arc;
 use hickory_integration::into_message;
 use hickory_net::{runtime::TokioTime, xfer::Protocol};
 use hickory_proto::{
-    Message, MessageType, Name, Query, ResponseCode,
-    rr::{LowerName, RData, Record, RecordSet, RecordType, TSigResponseContext, rdata::A},
+    LowerName, Message, MessageType, Name, Query, ResponseCode,
+    rr::{RData, Record, RecordSet, RecordType, TSigResponseContext, rdata::A},
     serialize::binary::BinEncodable,
 };
 #[cfg(feature = "__dnssec")]

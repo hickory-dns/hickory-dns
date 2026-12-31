@@ -2,9 +2,9 @@ use std::{net::Ipv4Addr, str::FromStr, sync::Arc};
 
 use hickory_net::{runtime::TokioTime, xfer::Protocol};
 use hickory_proto::{
-    Edns, Message, MessageType, Name, OpCode, Query, ResponseCode,
+    Edns, LowerName, Message, MessageType, Name, OpCode, Query, ResponseCode,
     rr::{
-        LowerName, RData, Record, RecordType,
+        RData, Record, RecordType,
         rdata::{A, AAAA, CNAME, NS, SOA},
     },
     serialize::binary::BinEncodable,

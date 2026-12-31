@@ -21,8 +21,7 @@ use core::str::FromStr;
 use std::{fs, path::Path};
 
 use crate::dnssec::PublicKey;
-use crate::domain::Name;
-use crate::rr::LowerName;
+use crate::domain::{LowerName, Name};
 use crate::serialize::txt::ParseError;
 use crate::serialize::txt::trust_anchor::{self, Entry};
 

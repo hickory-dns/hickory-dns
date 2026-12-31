@@ -7,7 +7,7 @@
 
 use core::cmp::Ordering;
 
-use crate::rr::{LowerName, RecordType};
+use crate::{domain::LowerName, rr::RecordType};
 
 /// Accessor key for RRSets in the Authority.
 #[allow(clippy::exhaustive_structs)]
