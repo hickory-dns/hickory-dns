@@ -13,11 +13,13 @@ use std::{fmt, io, sync::Arc};
 use bytes::Bytes;
 use h3::server::{Connection, RequestResolver};
 use h3_quinn::Endpoint;
-use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Connecting, EndpointConfig, Incoming, ServerConfig};
 use rustls::server::ServerConfig as TlsServerConfig;
 
-use crate::{error::NetError, quic::QuicSocket};
+use crate::{
+    error::NetError,
+    quic::{QuicSocket, server_crypto},
+};
 
 /// A DNS-over-HTTP/3 Server, see H3ClientStream for the client counterpart
 pub struct H3Server {
@@ -29,8 +31,7 @@ impl H3Server {
     ///
     /// The TLS configuration should support TLS 1.3 and have the H3 ALPN protocol enabled.
     pub fn new(socket: QuicSocket, tls_config: Arc<TlsServerConfig>) -> Result<Self, NetError> {
-        let mut server_config =
-            ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls_config)?));
+        let mut server_config = ServerConfig::with_crypto(Arc::new(server_crypto(tls_config)?));
         server_config.transport = Arc::new(super::transport());
 
         let endpoint = Endpoint::new_with_abstract_socket(

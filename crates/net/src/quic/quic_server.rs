@@ -8,7 +8,6 @@
 use core::net::SocketAddr;
 use std::{fmt, io, sync::Arc};
 
-use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Connecting, Connection, Endpoint, Incoming, ServerConfig};
 use rustls::server::ServerConfig as TlsServerConfig;
 
@@ -30,7 +29,7 @@ impl QuicServer {
     /// The caller must ensure the `TlsServerConfig` has the appropriate DoQ ALPN protocol enabled.
     pub fn new(socket: QuicSocket, tls_config: Arc<TlsServerConfig>) -> Result<Self, NetError> {
         let mut server_config =
-            ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls_config)?));
+            ServerConfig::with_crypto(Arc::new(quic_config::server_crypto(tls_config)?));
         server_config.transport = Arc::new(quic_config::transport());
 
         let endpoint_config = quic_config::endpoint();
