@@ -11,7 +11,7 @@ use core::{iter::Chain, slice::Iter};
 use tracing::{info, warn};
 
 use crate::{
-    domain::Name,
+    name::Name,
     rr::{DNSClass, RData, Record, RecordType},
 };
 
@@ -524,7 +524,7 @@ mod test {
     use core::net::Ipv4Addr;
     use core::str::FromStr;
 
-    use crate::domain::Name;
+    use crate::name::Name;
     use crate::rr::rdata::{CNAME, NS, SOA};
     use crate::rr::*;
 

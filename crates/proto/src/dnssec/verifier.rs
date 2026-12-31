@@ -11,8 +11,8 @@ use alloc::sync::Arc;
 
 use super::{Algorithm, PublicKey, rdata::RRSIG, tbs::TBS};
 use crate::{
-    domain::Name,
     error::ProtoResult,
+    name::Name,
     rr::{DNSClass, Record},
 };
 

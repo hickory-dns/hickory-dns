@@ -16,8 +16,8 @@ use tracing::{trace, warn};
 #[cfg(feature = "__dnssec")]
 use crate::dnssec::{Algorithm, SupportedAlgorithms};
 use crate::{
-    domain::Name,
     error::*,
+    name::Name,
     response_code::ResponseCode,
     rr::{
         DNSClass, RData, Record, RecordType,

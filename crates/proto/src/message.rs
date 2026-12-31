@@ -822,7 +822,7 @@ impl fmt::Display for Message {
 mod tests {
     use super::*;
 
-    use crate::domain::Name;
+    use crate::name::Name;
     use crate::rr::RData;
     #[cfg(feature = "std")]
     use crate::rr::rdata::OPT;

@@ -13,8 +13,8 @@ use core::{fmt, str::FromStr};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    domain::Name,
     error::ProtoResult,
+    name::Name,
     rr::{RData, RecordData, RecordType},
     serialize::{
         binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, RDataEncoding},

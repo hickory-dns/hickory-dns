@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::dnssec::crypto::Digest;
-use crate::domain::Name;
 use crate::error::ProtoError;
+use crate::name::Name;
 use crate::rr::{RData, Record, RecordType, rdata::tsig::TsigAlgorithm};
 use crate::serialize::binary::{BinEncodable, BinEncoder, DecodeError, NameEncoding};
 

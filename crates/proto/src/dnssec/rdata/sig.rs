@@ -16,8 +16,8 @@ use time::OffsetDateTime;
 use super::DNSSECRData;
 use crate::{
     dnssec::{Algorithm, DnssecSigner},
-    domain::Name,
     error::{ProtoError, ProtoResult},
+    name::Name,
     rr::{RData, RecordData, RecordDataDecodable, RecordSet, RecordType, SerialNumber},
     serialize::binary::{
         BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, RDataEncoding,

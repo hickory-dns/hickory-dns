@@ -8,7 +8,7 @@ use core::str::FromStr;
 
 use crate::{
     dnssec::rdata::DNSKEY,
-    domain::Name,
+    name::Name,
     rr::{DNSClass, RecordData, RecordType},
     serialize::txt::{
         ParseError, ParseResult, parse_ttl,
