@@ -39,10 +39,10 @@ use crate::dns_response::DnsResponse;
 use crate::error::{ProtoError, ProtoResult};
 #[cfg(feature = "__dnssec")]
 use crate::rr::Record;
-use crate::rr::{Name, RecordType};
+use crate::rr::RecordType;
 #[cfg(feature = "__dnssec")]
 use crate::serialize::binary::{BinEncodable, BinEncoder};
-use crate::{message::Message, op_code::OpCode};
+use crate::{domain::Name, message::Message, op_code::OpCode};
 
 /// Context for a TSIG response, used to construct a TSIG response signer
 #[non_exhaustive]
@@ -445,9 +445,8 @@ impl TSigVerifier {
 mod tests {
     #![allow(clippy::dbg_macro, clippy::print_stdout)]
 
-    use crate::rr::Name;
     use crate::serialize::binary::BinEncodable;
-    use crate::{message::Message, query::Query};
+    use crate::{domain::Name, message::Message, query::Query};
 
     use super::*;
     fn assert_send_and_sync<T: Send + Sync>() {}

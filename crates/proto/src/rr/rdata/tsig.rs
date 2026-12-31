@@ -21,9 +21,10 @@ use crate::dnssec::{DnsSecError, ring_like::hmac};
 #[cfg(feature = "__dnssec")]
 use crate::rr::tsig::TSigner;
 use crate::{
+    domain::Name,
     error::{ProtoError, ProtoResult},
     rr::{
-        Name, Record, RecordData, RecordDataDecodable, dns_class::DNSClass, rdata::sshfp,
+        Record, RecordData, RecordDataDecodable, dns_class::DNSClass, rdata::sshfp,
         record_data::RData, record_type::RecordType,
     },
     serialize::binary::{

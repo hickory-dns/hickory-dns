@@ -19,7 +19,7 @@ use crate::error::*;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::rr::Name;
+use crate::domain::Name;
 use crate::serialize::binary::*;
 
 /// Like [`Name`], except guaranteed to be in lower case form.
@@ -303,7 +303,7 @@ mod tests {
     #[cfg(feature = "std")]
     use std::hash::DefaultHasher;
 
-    use crate::rr::{LowerName, Name};
+    use crate::{domain::Name, rr::LowerName};
 
     #[test]
     fn test_name_lowername_roundtrip() {

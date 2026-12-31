@@ -822,6 +822,8 @@ impl fmt::Display for Message {
 mod tests {
     use super::*;
 
+    use crate::domain::Name;
+    use crate::rr::RData;
     #[cfg(feature = "std")]
     use crate::rr::rdata::OPT;
     #[cfg(feature = "std")]
@@ -829,7 +831,6 @@ mod tests {
     use crate::rr::rdata::{A, NS, TXT};
     #[cfg(feature = "__dnssec")]
     use crate::rr::rdata::{TSIG, tsig::TsigAlgorithm};
-    use crate::rr::{Name, RData};
     #[cfg(feature = "std")]
     use crate::std::net::IpAddr;
     #[cfg(feature = "std")]

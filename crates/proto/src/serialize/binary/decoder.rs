@@ -18,10 +18,7 @@ use alloc::{borrow::ToOwned, boxed::Box, string::String, vec::Vec};
 
 use thiserror::Error;
 
-use crate::{
-    rr::{Name, RecordType},
-    serialize::binary::Restrict,
-};
+use crate::{domain::Name, rr::RecordType, serialize::binary::Restrict};
 
 /// This is non-destructive to the inner buffer, b/c for pointer types we need to perform a reverse
 ///  seek to lookup names

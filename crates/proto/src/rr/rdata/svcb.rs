@@ -23,9 +23,10 @@ use core::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    domain::Name,
     error::{ProtoError, ProtoResult},
     rr::{
-        Name, RData, RecordData, RecordDataDecodable, RecordType,
+        RData, RecordData, RecordDataDecodable, RecordType,
         rdata::{A, AAAA},
     },
     serialize::{

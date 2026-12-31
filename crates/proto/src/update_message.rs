@@ -11,9 +11,10 @@ use core::fmt::Debug;
 
 #[cfg(any(feature = "std", feature = "no-std-rand"))]
 use crate::{
+    domain::Name,
     edns::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
     op_code::OpCode,
-    rr::{DNSClass, Name, RData, RecordSet, RecordType, rdata::SOA},
+    rr::{DNSClass, RData, RecordSet, RecordType, rdata::SOA},
 };
 use crate::{
     lower_query::LowerQuery,

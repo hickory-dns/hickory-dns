@@ -11,8 +11,9 @@ use alloc::sync::Arc;
 
 use super::{Algorithm, PublicKey, rdata::RRSIG, tbs::TBS};
 use crate::{
+    domain::Name,
     error::ProtoResult,
-    rr::{DNSClass, Name, Record},
+    rr::{DNSClass, Record},
 };
 
 /// Types which are able to verify DNS based signatures

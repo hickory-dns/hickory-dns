@@ -11,7 +11,7 @@
 
 use core::iter;
 
-use crate::rr::domain::Name;
+use crate::domain::Name;
 
 /// Returns true if `name` falls within `localhost.`
 ///

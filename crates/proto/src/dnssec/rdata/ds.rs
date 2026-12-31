@@ -19,8 +19,9 @@ use serde::{Deserialize, Serialize};
 use super::DNSSECRData;
 use crate::{
     dnssec::{Algorithm, DigestType, DnsSecError, PublicKey, rdata::DNSKEY},
+    domain::Name,
     error::ProtoResult,
-    rr::{Name, RData, RecordData, RecordDataDecodable, RecordType},
+    rr::{RData, RecordData, RecordDataDecodable, RecordType},
     serialize::{
         binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError},
         txt::ParseError,

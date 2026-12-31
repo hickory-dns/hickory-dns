@@ -12,8 +12,9 @@ use core::fmt;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+use crate::domain::Name;
 use crate::error::*;
-use crate::rr::{Name, RData, RecordData, RecordDataDecodable, RecordType, RecordTypeSet};
+use crate::rr::{RData, RecordData, RecordDataDecodable, RecordType, RecordTypeSet};
 use crate::serialize::binary::*;
 
 use super::DNSSECRData;

@@ -21,12 +21,12 @@ use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use tinyvec::TinyVec;
 
-use crate::error::{ProtoError, ProtoResult};
-use crate::rr::domain::label::{CaseInsensitive, CaseSensitive, IntoLabel, Label, LabelCmp};
-use crate::rr::domain::usage::{
+use crate::domain::label::{CaseInsensitive, CaseSensitive, IntoLabel, Label, LabelCmp};
+use crate::domain::usage::{
     ResolverUsage, is_in_addr_arpa_127, is_invalid, is_ip6_arpa_loopback, is_local, is_localhost,
     is_onion,
 };
+use crate::error::{ProtoError, ProtoResult};
 use crate::serialize::binary::{
     BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, NameEncoding, Restrict,
 };

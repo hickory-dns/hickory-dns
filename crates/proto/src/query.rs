@@ -23,9 +23,9 @@ use core::fmt::{self, Display, Formatter};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+use crate::domain::Name;
 use crate::error::*;
 use crate::rr::dns_class::DNSClass;
-use crate::rr::domain::Name;
 use crate::rr::record_type::RecordType;
 use crate::rr::{Record, RecordData};
 use crate::serialize::binary::*;
