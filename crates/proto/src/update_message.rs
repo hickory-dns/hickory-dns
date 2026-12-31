@@ -11,8 +11,8 @@ use core::fmt::Debug;
 
 #[cfg(any(feature = "std", feature = "no-std-rand"))]
 use crate::{
-    domain::Name,
     edns::{DEFAULT_MAX_PAYLOAD_LEN, Edns},
+    name::Name,
     op_code::OpCode,
     rr::{DNSClass, RData, RecordSet, RecordType, rdata::SOA},
 };

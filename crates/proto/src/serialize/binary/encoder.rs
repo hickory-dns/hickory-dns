@@ -491,16 +491,16 @@ mod tests {
     use core::str::FromStr;
 
     use super::*;
+    use crate::{message::Message, serialize::binary::BinDecoder};
     #[cfg(any(feature = "std", feature = "no-std-rand"))]
     use crate::{
-        domain::Name,
+        name::Name,
         query::Query,
         rr::{
             RData, Record, RecordType,
             rdata::{CNAME, SRV, TXT},
         },
     };
-    use crate::{message::Message, serialize::binary::BinDecoder};
 
     #[test]
     fn test_label_compression_regression() {

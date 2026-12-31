@@ -18,7 +18,7 @@ use std::{
 };
 
 use crate::{
-    domain::{LowerName, Name},
+    name::{LowerName, Name},
     rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey},
     serialize::txt::{
         ParseError, ParseResult, parse_ttl,

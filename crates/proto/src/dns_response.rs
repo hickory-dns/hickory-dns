@@ -184,7 +184,7 @@ mod tests {
     use crate::rr::RData;
     use crate::rr::rdata::{A, NS, SOA};
     use crate::rr::{Record, RecordType};
-    use crate::{domain::Name, message::Message, query::Query, response_code::ResponseCode};
+    use crate::{message::Message, name::Name, query::Query, response_code::ResponseCode};
 
     use super::*;
 

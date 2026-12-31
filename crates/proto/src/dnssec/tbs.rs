@@ -11,8 +11,8 @@ use alloc::{borrow::ToOwned, vec::Vec};
 
 use super::rdata::sig::SigInput;
 use crate::{
-    domain::Name,
     error::{ProtoError, ProtoResult},
+    name::Name,
     rr::{DNSClass, Record},
     serialize::binary::{BinEncodable, BinEncoder, NameEncoding},
 };

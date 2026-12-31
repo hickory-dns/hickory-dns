@@ -33,8 +33,8 @@ pub mod dnssec;
 mod dns_response;
 pub use dns_response::DnsResponse;
 
-mod domain;
-pub use domain::{
+mod name;
+pub use name::{
     IntoLabel, IntoName, Label, LabelCmp, LabelIter, LowerName, Name, ResolverUsage, is_onion,
 };
 

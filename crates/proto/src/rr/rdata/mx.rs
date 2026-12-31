@@ -14,8 +14,8 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    domain::Name,
     error::ProtoResult,
+    name::Name,
     rr::{RData, RecordData, RecordType},
     serialize::{binary::*, txt::ParseError},
 };

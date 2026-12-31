@@ -42,7 +42,7 @@ use crate::rr::Record;
 use crate::rr::RecordType;
 #[cfg(feature = "__dnssec")]
 use crate::serialize::binary::{BinEncodable, BinEncoder};
-use crate::{domain::Name, message::Message, op_code::OpCode};
+use crate::{message::Message, name::Name, op_code::OpCode};
 
 /// Context for a TSIG response, used to construct a TSIG response signer
 #[non_exhaustive]
@@ -446,7 +446,7 @@ mod tests {
     #![allow(clippy::dbg_macro, clippy::print_stdout)]
 
     use crate::serialize::binary::BinEncodable;
-    use crate::{domain::Name, message::Message, query::Query};
+    use crate::{message::Message, name::Name, query::Query};
 
     use super::*;
     fn assert_send_and_sync<T: Send + Sync>() {}

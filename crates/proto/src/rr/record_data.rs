@@ -21,8 +21,8 @@ use tracing::{trace, warn};
 #[cfg(feature = "__dnssec")]
 use crate::dnssec::rdata::{DNSSECRData, DS};
 use crate::{
-    domain::Name,
     error::ProtoResult,
+    name::Name,
     rr::{
         RecordData, RecordDataDecodable,
         rdata::{
@@ -1354,7 +1354,7 @@ mod tests {
     use std::println;
 
     use super::*;
-    use crate::domain::Name;
+    use crate::name::Name;
     use crate::rr::rdata::{MX, SOA, SRV, TXT};
     use crate::serialize::binary::bin_tests::test_emit_data_set;
 
