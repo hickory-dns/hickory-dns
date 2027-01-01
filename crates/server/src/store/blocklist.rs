@@ -122,9 +122,6 @@ impl BlocklistZoneHandler {
                 .with_context(|| format!("unable to add data from blocklist {}", bl.display()))?;
         }
 
-        #[cfg(feature = "metrics")]
-        handler.metrics.entries.set(handler.blocklist.len() as f64);
-
         Ok(handler)
     }
 
@@ -156,6 +153,8 @@ impl BlocklistZoneHandler {
         let mut contents = String::new();
 
         handle.read_to_string(&mut contents)?;
+        #[cfg(feature = "metrics")]
+        let previous = self.blocklist.len();
         for mut entry in contents.lines() {
             // Strip comments
             if let Some((item, _)) = entry.split_once('#') {
@@ -186,6 +185,12 @@ impl BlocklistZoneHandler {
             let lower_name = LowerName::from(name);
             self.blocklist.insert(lower_name);
         }
+
+        // The gauge is shared between all blocklists, so add to it rather than setting it.
+        #[cfg(feature = "metrics")]
+        self.metrics
+            .entries
+            .increment((self.blocklist.len() - previous) as f64);
 
         Ok(())
     }
