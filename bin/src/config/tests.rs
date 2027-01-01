@@ -619,6 +619,28 @@ fn chained_store_config_error_message() {
     }
 }
 
+#[test]
+fn reject_file_with_store() {
+    for store_type in ["file", "sqlite"] {
+        let error = Config::from_toml(&format!(
+            r#"[[zones]]
+               zone = "localhost"
+               file = "default/localhost.zone"
+
+               [zones.stores]
+               type = "{store_type}"
+               zone_path = "default/localhost.zone"
+               {journal}"#,
+            journal = match store_type {
+                "sqlite" => r#"journal_path = "localhost.jrnl""#,
+                _ => "",
+            },
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("both `file` and"));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn udp_socket_count_must_be_nonzero() {

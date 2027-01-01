@@ -433,19 +433,13 @@ impl<'de> Deserialize<'de> for ZoneConfig {
 
         let mut config = ServerZoneConfig::deserialize(table).map_err(de::Error::custom)?;
         if let Some(zone_path) = file {
-            for store in &config.stores {
-                if let ServerStoreConfig::File(_) = store {
-                    return Err(de::Error::custom(
-                        "having `file` and `[zones.store]` item with type `file` is ambiguous",
-                    ));
-                }
-            }
+            let [store @ ServerStoreConfig::Default] = config.stores.as_mut_slice() else {
+                return Err(de::Error::custom(
+                    "cannot use both `file` and `[zones.stores]` in the same zone",
+                ));
+            };
 
-            let store = ServerStoreConfig::File(FileConfig::new(zone_path));
-            match config.stores.as_mut_slice() {
-                [default @ ServerStoreConfig::Default] => *default = store,
-                _ => config.stores.push(store),
-            }
+            *store = ServerStoreConfig::File(FileConfig::new(zone_path));
         }
 
         Ok(Self {
