@@ -14,7 +14,7 @@ use hickory_net::udp::UdpClientStream;
 use hickory_proto::dnssec::TrustAnchors;
 use hickory_proto::rr::{DNSClass, RecordType};
 use hickory_proto::{Name, ResponseCode};
-use hickory_server::zone_handler::{Catalog, Zone, ZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, Catalog, Zone};
 
 use hickory_integration::example_zone::create_secure_example;
 use hickory_integration::{GOOGLE_V4, TestClientStream};

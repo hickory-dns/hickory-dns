@@ -50,7 +50,7 @@ use crate::{
         in_memory::{InMemoryZoneHandler, zone_from_path},
         rooted,
     },
-    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneTransfer},
+    zone_handler::{AuthLookup, AuthoritativeHandler, LookupError, LookupOptions, ZoneTransfer},
 };
 
 pub mod persistence;
@@ -74,7 +74,7 @@ pub struct SqliteZoneHandler<P = TokioRuntimeProvider> {
 }
 
 impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
-    /// Creates a new ZoneHandler.
+    /// Creates a new zone handler.
     ///
     /// # Arguments
     ///
@@ -86,7 +86,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
     ///
     /// # Return value
     ///
-    /// The new `ZoneHandler`.
+    /// The new zone handler.
     pub fn new(
         in_memory: InMemoryZoneHandler<P>,
         axfr_policy: AxfrPolicy,
@@ -269,7 +269,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         Ok(())
     }
 
-    /// Associate a backing Journal with this ZoneHandler for Updatable zones
+    /// Associate a backing Journal with this zone handler for Updatable zones
     pub async fn set_journal(&mut self, journal: Journal) {
         *self.journal.lock().await = Some(journal);
     }
@@ -551,7 +551,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         // does this zone handler allow_updates?
         if !self.allow_update {
             warn!(
-                "update attempted on non-updatable ZoneHandler: {}",
+                "update attempted on non-updatable zone handler: {}",
                 self.origin()
             );
             return (Err(ResponseCode::Refused), None);
@@ -1004,7 +1004,7 @@ impl<P> DerefMut for SqliteZoneHandler<P> {
 }
 
 #[async_trait::async_trait]
-impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
+impl<P: RuntimeProvider + Send + Sync> AuthoritativeHandler for SqliteZoneHandler<P> {
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments

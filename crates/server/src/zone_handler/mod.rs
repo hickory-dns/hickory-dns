@@ -5,7 +5,7 @@
 // https://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
-//! Module for `Catalog` of `ZoneHandler` zones which are responsible for storing `RRSet` records.
+//! Module for `Catalog` and the handlers for the zones it contains
 
 use std::{io, sync::Arc};
 
@@ -46,7 +46,7 @@ pub use self::message_response::{MessageResponse, MessageResponseBuilder};
 #[derive(Clone)]
 pub enum Zone {
     /// A zone that this server is authoritative for
-    Authoritative(Arc<dyn ZoneHandler>),
+    Authoritative(Arc<dyn AuthoritativeHandler>),
     /// A zone that is resolved by querying other name servers
     External(Arc<dyn ExternalHandler>),
 }
@@ -91,9 +91,9 @@ impl Zone {
     }
 }
 
-/// ZoneHandler implementations can be used with a `Catalog`
+/// Answers requests for a zone that this server is authoritative for
 #[async_trait::async_trait]
-pub trait ZoneHandler: Send + Sync {
+pub trait AuthoritativeHandler: Send + Sync {
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -176,10 +176,10 @@ pub trait ZoneHandler: Send + Sync {
     fn metrics_label(&self) -> &'static str;
 }
 
-/// Extension to ZoneHandler to allow for DNSSEC features
+/// Extension to `AuthoritativeHandler` to allow for DNSSEC features
 #[cfg(feature = "__dnssec")]
 #[async_trait::async_trait]
-pub trait DnssecZoneHandler: ZoneHandler {
+pub trait DnssecZoneHandler: AuthoritativeHandler {
     /// Add Signer
     async fn add_zone_signing_key(&self, signer: DnssecSigner) -> DnsSecResult<()>;
 

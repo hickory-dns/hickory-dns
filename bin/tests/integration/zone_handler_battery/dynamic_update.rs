@@ -24,7 +24,7 @@ use hickory_proto::{
 use hickory_server::{
     server::Request,
     store::sqlite::SqliteZoneHandler,
-    zone_handler::{LookupError, LookupOptions, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, LookupError, LookupOptions},
 };
 
 use super::search;
@@ -34,7 +34,7 @@ const TEST_HEADER: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Qu
 fn update_zone_handler(
     mut message: Message,
     key: &TSigner,
-    handler: &mut impl ZoneHandler,
+    handler: &mut impl AuthoritativeHandler,
 ) -> Result<bool, ResponseCode> {
     let now = TokioTime::current_time();
     message.finalize(key, now).expect("failed to sign message");
@@ -49,7 +49,7 @@ fn update_zone_handler(
     block_on(handler.update(&request, now)).0
 }
 
-pub fn test_create(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_create(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("create.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -91,7 +91,7 @@ pub fn test_create(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_create_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_create_multi(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("create-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -131,7 +131,7 @@ pub fn test_create_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_append(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_append(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("append.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -210,7 +210,7 @@ pub fn test_append(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_append_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_append_multi(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("append-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -280,7 +280,7 @@ pub fn test_append_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_compare_and_swap(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_compare_and_swap(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("compare-and-swap.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -345,7 +345,7 @@ pub fn test_compare_and_swap(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_compare_and_swap_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_compare_and_swap_multi(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("compare-and-swap-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -421,7 +421,7 @@ pub fn test_compare_and_swap_multi(mut handler: impl ZoneHandler, keys: &[TSigne
     }
 }
 
-pub fn test_delete_by_rdata(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_delete_by_rdata(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("test-delete-by-rdata.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -477,7 +477,7 @@ pub fn test_delete_by_rdata(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_delete_by_rdata_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_delete_by_rdata_multi(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("test-delete-by-rdata-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -552,7 +552,7 @@ pub fn test_delete_by_rdata_multi(mut handler: impl ZoneHandler, keys: &[TSigner
     }
 }
 
-pub fn test_delete_rrset(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_delete_rrset(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("compare-and-swap-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -610,7 +610,7 @@ pub fn test_delete_rrset(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_delete_all(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_delete_all(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("compare-and-swap-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();

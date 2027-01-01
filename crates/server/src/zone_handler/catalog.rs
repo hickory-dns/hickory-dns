@@ -40,8 +40,8 @@ use crate::{
     },
     server::{Request, RequestHandler, ResponseInfo},
     zone_handler::{
-        AuthLookup, LookupError, LookupOptions, LookupRecords, MessageResponseBuilder, Zone,
-        ZoneHandler,
+        AuthLookup, AuthoritativeHandler, LookupError, LookupOptions, LookupRecords,
+        MessageResponseBuilder, Zone,
     },
 };
 
@@ -467,7 +467,7 @@ fn error_response(request: &Request, response_code: ResponseCode) -> ResponseInf
 async fn build_authoritative_response(
     response: Result<AuthLookup, LookupError>,
     request: &Request,
-    handler: &dyn ZoneHandler,
+    handler: &dyn AuthoritativeHandler,
 ) -> Message {
     let mut response_meta = Metadata::response_from_request(&request.metadata);
     response_meta.authoritative = true;

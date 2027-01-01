@@ -50,7 +50,7 @@ use hickory_server::{
     dnssec::NxProofKind,
     server::{Request, RequestHandler, ResponseInfo, Udp},
     store::{AxfrPolicy, in_memory::InMemoryZoneHandler},
-    zone_handler::{MessageResponseBuilder, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, MessageResponseBuilder},
 };
 use test_support::subscribe;
 use tokio::net::UdpSocket;

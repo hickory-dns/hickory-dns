@@ -18,14 +18,14 @@ use hickory_proto::{
 };
 use hickory_server::{
     server::Request,
-    zone_handler::{LookupError, LookupOptions, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, LookupError, LookupOptions},
 };
 
 use super::search;
 
 const TEST_METADATA: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Query);
 
-pub fn test_a_lookup(handler: impl ZoneHandler) {
+pub fn test_a_lookup(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -50,7 +50,7 @@ pub fn test_a_lookup(handler: impl ZoneHandler) {
 }
 
 #[allow(clippy::unreadable_literal)]
-pub fn test_soa(handler: impl ZoneHandler) {
+pub fn test_soa(handler: impl AuthoritativeHandler) {
     let lookup = block_on(handler.lookup(
         handler.origin(),
         RecordType::SOA,
@@ -78,7 +78,7 @@ pub fn test_soa(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_ns(handler: impl ZoneHandler) {
+pub fn test_ns(handler: impl AuthoritativeHandler) {
     let lookup = block_on(handler.lookup(
         handler.origin(),
         RecordType::NS,
@@ -98,7 +98,7 @@ pub fn test_ns(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_ns_lookup(handler: impl ZoneHandler) {
+pub fn test_ns_lookup(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -129,7 +129,7 @@ pub fn test_ns_lookup(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_mx(handler: impl ZoneHandler) {
+pub fn test_mx(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -174,7 +174,7 @@ pub fn test_mx(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_mx_to_null(handler: impl ZoneHandler) {
+pub fn test_mx_to_null(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -204,7 +204,7 @@ pub fn test_mx_to_null(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_cname(handler: impl ZoneHandler) {
+pub fn test_cname(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -231,7 +231,7 @@ pub fn test_cname(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_cname_alias(handler: impl ZoneHandler) {
+pub fn test_cname_alias(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -270,7 +270,7 @@ pub fn test_cname_alias(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_cname_chain(handler: impl ZoneHandler) {
+pub fn test_cname_chain(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -324,7 +324,7 @@ pub fn test_cname_chain(handler: impl ZoneHandler) {
 }
 
 /// A CNAME query returns only the queried CNAME record without chasing the chain.
-pub fn test_cname_query_on_chain(handler: impl ZoneHandler) {
+pub fn test_cname_query_on_chain(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -365,7 +365,7 @@ pub fn test_cname_query_on_chain(handler: impl ZoneHandler) {
 
 /// In this the ANAME , should, return A and AAAA records in additional section
 /// the answer should be the A record
-pub fn test_aname(handler: impl ZoneHandler) {
+pub fn test_aname(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -417,7 +417,7 @@ pub fn test_aname(handler: impl ZoneHandler) {
 /// In this test the A record that the ANAME resolves to should be returned as the answer,
 ///
 /// The additionals should include the ANAME.
-pub fn test_aname_a_lookup(handler: impl ZoneHandler) {
+pub fn test_aname_a_lookup(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -458,7 +458,7 @@ pub fn test_aname_a_lookup(handler: impl ZoneHandler) {
 /// In this test the A record that the ANAME resolves to should be returned as the answer, not at the apex
 ///
 /// The additionals should include the ANAME, this one should include the CNAME chain as well.
-pub fn test_aname_chain(handler: impl ZoneHandler) {
+pub fn test_aname_chain(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -512,7 +512,7 @@ pub fn test_aname_chain(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_update_errors(handler: impl ZoneHandler) {
+pub fn test_update_errors(handler: impl AuthoritativeHandler) {
     let mut message = Message::query();
     message.add_query(Query::root());
     let bytes = message.to_vec().unwrap();
@@ -531,7 +531,7 @@ pub fn test_update_errors(handler: impl ZoneHandler) {
     );
 }
 
-pub fn test_dots_in_name(handler: impl ZoneHandler) {
+pub fn test_dots_in_name(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -612,7 +612,7 @@ pub fn test_dots_in_name(handler: impl ZoneHandler) {
     assert!(lookup.is_nx_domain());
 }
 
-pub fn test_wildcard(handler: impl ZoneHandler) {
+pub fn test_wildcard(handler: impl AuthoritativeHandler) {
     // check direct lookup
     let request = Request::from_message(
         MessageRequest::mock(
@@ -674,7 +674,7 @@ pub fn test_wildcard(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_wildcard_subdomain(handler: impl ZoneHandler) {
+pub fn test_wildcard_subdomain(handler: impl AuthoritativeHandler) {
     // check wildcard lookup
     let request = Request::from_message(
         MessageRequest::mock(
@@ -711,7 +711,7 @@ pub fn test_wildcard_subdomain(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_wildcard_chain(handler: impl ZoneHandler) {
+pub fn test_wildcard_chain(handler: impl AuthoritativeHandler) {
     // check wildcard lookup
     let request = Request::from_message(
         MessageRequest::mock(
@@ -754,7 +754,7 @@ pub fn test_wildcard_chain(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_wildcard_a(handler: impl ZoneHandler) {
+pub fn test_wildcard_a(handler: impl AuthoritativeHandler) {
     // check direct lookup
     let request = Request::from_message(
         MessageRequest::mock(
@@ -819,7 +819,7 @@ pub fn test_wildcard_a(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_wildcard_a_subdomain(handler: impl ZoneHandler) {
+pub fn test_wildcard_a_subdomain(handler: impl AuthoritativeHandler) {
     // check wildcard lookup
     let request = Request::from_message(
         MessageRequest::mock(
@@ -856,7 +856,7 @@ pub fn test_wildcard_a_subdomain(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_srv(handler: impl ZoneHandler) {
+pub fn test_srv(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,
@@ -911,7 +911,7 @@ pub fn test_srv(handler: impl ZoneHandler) {
     }
 }
 
-pub fn test_invalid_lookup(handler: impl ZoneHandler) {
+pub fn test_invalid_lookup(handler: impl AuthoritativeHandler) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_METADATA,

@@ -11,7 +11,7 @@ use hickory_proto::{
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::{
     store::{AxfrPolicy, in_memory::InMemoryZoneHandler},
-    zone_handler::{LookupOptions, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, LookupOptions},
 };
 
 #[tokio::test]

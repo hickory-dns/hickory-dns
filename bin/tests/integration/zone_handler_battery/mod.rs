@@ -1,7 +1,7 @@
 use futures_executor::block_on;
 use hickory_server::{
     server::Request,
-    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler},
+    zone_handler::{AuthLookup, AuthoritativeHandler, LookupError, LookupOptions},
 };
 
 #[macro_use]
@@ -13,7 +13,7 @@ pub mod dynamic_update;
 
 /// Performs the lookup for the query in `request`
 fn search(
-    handler: &impl ZoneHandler,
+    handler: &impl AuthoritativeHandler,
     request: &Request,
     options: LookupOptions,
 ) -> Result<AuthLookup, LookupError> {

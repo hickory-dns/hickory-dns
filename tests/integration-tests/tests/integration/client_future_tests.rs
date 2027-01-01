@@ -34,7 +34,7 @@ use hickory_proto::{
 };
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_server::store::{AxfrPolicy, sqlite::SqliteZoneHandler};
-use hickory_server::zone_handler::{Catalog, Zone, ZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, Catalog, Zone};
 
 #[tokio::test]
 async fn test_query_nonet() {

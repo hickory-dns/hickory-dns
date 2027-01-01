@@ -74,7 +74,7 @@ use hickory_server::{
         AxfrPolicy,
         file::{FileConfig, FileZoneHandler},
     },
-    zone_handler::{ExternalHandler, Zone, ZoneHandler, ZoneType},
+    zone_handler::{AuthoritativeHandler, ExternalHandler, Zone, ZoneType},
 };
 
 #[cfg(test)]
@@ -412,7 +412,7 @@ impl ServerZoneConfig {
         &self,
         zone_name: &Name,
         zone_dir: &Path,
-    ) -> anyhow::Result<Arc<dyn ZoneHandler>> {
+    ) -> anyhow::Result<Arc<dyn AuthoritativeHandler>> {
         match &self.store {
             #[cfg(feature = "sqlite")]
             ServerStoreConfig::Sqlite(config) => {

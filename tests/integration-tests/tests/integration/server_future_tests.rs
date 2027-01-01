@@ -33,7 +33,7 @@ use hickory_server::Server;
 use hickory_server::server::{Tcp, Udp};
 #[cfg(feature = "__tls")]
 use hickory_server::server::{Tls, default_tls_server_config};
-use hickory_server::zone_handler::{Catalog, Zone, ZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, Catalog, Zone};
 use test_support::subscribe;
 
 #[tokio::test]

@@ -20,7 +20,7 @@ use hickory_server::{
         forwarder::{ForwardConfig, ForwardZoneHandler},
         in_memory::InMemoryZoneHandler,
     },
-    zone_handler::{Catalog, Zone, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, Catalog, Zone},
 };
 
 use hickory_integration::{example_zone::create_example, *};

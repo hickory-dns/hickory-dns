@@ -36,7 +36,7 @@ use crate::{
     server::Request,
     store::AxfrPolicy,
     zone_handler::{
-        AuthLookup, AxfrRecords, LookupError, LookupOptions, LookupRecords, ZoneHandler,
+        AuthLookup, AuthoritativeHandler, AxfrRecords, LookupError, LookupOptions, LookupRecords,
         ZoneTransfer,
     },
 };
@@ -66,7 +66,7 @@ pub struct InMemoryZoneHandler<P = TokioRuntimeProvider> {
 }
 
 impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
-    /// Creates a new ZoneHandler.
+    /// Creates a new zone handler.
     ///
     /// # Arguments
     ///
@@ -78,7 +78,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
     ///
     /// # Return value
     ///
-    /// The new `ZoneHandler`.
+    /// The new zone handler.
     pub fn new(
         origin: Name,
         records: BTreeMap<RrKey, RecordSet>,
@@ -122,7 +122,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
         Ok(this)
     }
 
-    /// Creates an empty ZoneHandler
+    /// Creates an empty zone handler
     ///
     /// # Warning
     ///
@@ -296,7 +296,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
 }
 
 #[async_trait::async_trait]
-impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
+impl<P: RuntimeProvider + Send + Sync> AuthoritativeHandler for InMemoryZoneHandler<P> {
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -323,7 +323,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
 
         if query_type == RecordType::AXFR {
             return Err(LookupError::NetError(
-                "AXFR must be handled with ZoneHandler::zone_transfer()".into(),
+                "AXFR must be handled with AuthoritativeHandler::zone_transfer()".into(),
             ));
         }
 

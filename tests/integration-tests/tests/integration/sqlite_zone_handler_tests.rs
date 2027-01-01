@@ -37,7 +37,7 @@ use hickory_server::store::{
 };
 #[cfg(feature = "__dnssec")]
 use hickory_server::zone_handler::MessageResponseBuilder;
-use hickory_server::zone_handler::{LookupError, LookupOptions, ZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, LookupError, LookupOptions};
 use test_support::subscribe;
 
 const TEST_METADATA: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Query);

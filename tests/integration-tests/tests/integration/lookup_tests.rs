@@ -20,7 +20,7 @@ use hickory_resolver::{
 };
 use hickory_server::{
     store::in_memory::InMemoryZoneHandler,
-    zone_handler::{Catalog, Zone, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, Catalog, Zone},
 };
 use test_support::subscribe;
 

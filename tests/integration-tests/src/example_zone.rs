@@ -168,7 +168,7 @@ pub fn create_secure_example() -> InMemoryZoneHandler {
     use hickory_proto::dnssec::{
         Algorithm, DnssecSigner, SigningKey, crypto::RsaSigningKey, rdata::DNSKEY,
     };
-    use hickory_server::zone_handler::ZoneHandler;
+    use hickory_server::zone_handler::AuthoritativeHandler;
     use rustls_pki_types::PrivatePkcs8KeyDer;
     use time::Duration;
 

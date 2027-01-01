@@ -33,7 +33,7 @@ pub struct RecursiveZoneHandler<P: RuntimeProvider> {
 }
 
 impl<P: RuntimeProvider> RecursiveZoneHandler<P> {
-    /// Read the ZoneHandler for the origin from the specified configuration
+    /// Read the zone handler for the origin from the specified configuration
     pub async fn try_from_config(
         origin: Name,
         config: RecursiveConfig,

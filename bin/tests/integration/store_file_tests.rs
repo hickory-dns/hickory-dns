@@ -13,7 +13,7 @@ use hickory_server::store::{
     AxfrPolicy,
     file::{FileConfig, FileZoneHandler},
 };
-use hickory_server::zone_handler::{LookupOptions, ZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, LookupOptions};
 use test_support::subscribe;
 
 fn file(zone_path: &Path, _module: &str, _test_name: &str) -> FileZoneHandler {

@@ -99,7 +99,7 @@ impl ZoneLookupMetrics {
         let zone_handler_key = "zone_handler";
         let success_key = "success";
 
-        // tags are statically derived from the ZoneHandler ZoneType which is a 1:1 relationship
+        // tags are statically derived from the ZoneType which is a 1:1 relationship
         let new = match zone_type {
             ZoneType::Authoritative => Self {
                 success: counter!(ZONE_LOOKUPS_TOTAL, zone_handler_key => zone_handler, type_key => "authoritative", success_key => "true"),

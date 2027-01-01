@@ -28,7 +28,7 @@ use crate::{
         in_memory::{InMemoryZoneHandler, zone_from_path},
         rooted,
     },
-    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneTransfer},
+    zone_handler::{AuthLookup, AuthoritativeHandler, LookupError, LookupOptions, ZoneTransfer},
 };
 use hickory_proto::rr::TSigResponseContext;
 use serde::Deserialize;
@@ -44,7 +44,7 @@ pub struct FileZoneHandler {
 }
 
 impl FileZoneHandler {
-    /// Creates a new ZoneHandler.
+    /// Creates a new zone handler.
     ///
     /// # Arguments
     ///
@@ -56,7 +56,7 @@ impl FileZoneHandler {
     ///
     /// # Return value
     ///
-    /// The new `ZoneHandler`.
+    /// The new zone handler.
     pub async fn new(in_memory: InMemoryZoneHandler) -> Self {
         Self {
             #[cfg(feature = "metrics")]
@@ -70,7 +70,7 @@ impl FileZoneHandler {
         }
     }
 
-    /// Read the ZoneHandler for the origin from the specified configuration
+    /// Read the zone handler for the origin from the specified configuration
     pub fn try_from_config(
         origin: Name,
         axfr_policy: AxfrPolicy,
@@ -115,7 +115,7 @@ impl DerefMut for FileZoneHandler {
 }
 
 #[async_trait::async_trait]
-impl ZoneHandler for FileZoneHandler {
+impl AuthoritativeHandler for FileZoneHandler {
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -263,7 +263,7 @@ mod tests {
         )
         .expect("failed to load file");
 
-        let lookup = block_on(ZoneHandler::lookup(
+        let lookup = block_on(AuthoritativeHandler::lookup(
             &handler,
             &LowerName::from_str("www.example.com.").unwrap(),
             RecordType::A,
@@ -282,7 +282,7 @@ mod tests {
             _ => panic!("wrong rdata type returned"),
         }
 
-        let include_lookup = block_on(ZoneHandler::lookup(
+        let include_lookup = block_on(AuthoritativeHandler::lookup(
             &handler,
             &LowerName::from_str("include.alias.example.com.").unwrap(),
             RecordType::A,
