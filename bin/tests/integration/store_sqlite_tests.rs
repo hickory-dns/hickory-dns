@@ -7,7 +7,7 @@ use std::{fs, path::Path};
 use futures_executor::block_on;
 
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_proto::rr::Name;
+use hickory_proto::Name;
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::{

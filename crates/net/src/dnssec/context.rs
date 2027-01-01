@@ -10,20 +10,18 @@ use std::{
 use tracing::{debug, warn};
 
 use crate::{
+    DnsRequestOptions,
     dnssec::{
         MAX_KEY_TAG_COLLISIONS, ProofErrorKind, ValidationCacheKey, nsec::ZoneNsecRecords,
         nsec3::ZoneNsec3Records,
     },
     proto::{
+        DnsResponse, Label, LowerName, Name, Query,
         dnssec::{
             Proof, Verifier,
             rdata::{DNSKEY, DNSSECRData, RRSIG},
         },
-        op::{DnsRequestOptions, DnsResponse, Query},
-        rr::{
-            DNSClass, Label, LowerName, Name, RData, Record, RecordRef, RecordType, RrKey,
-            SerialNumber,
-        },
+        rr::{DNSClass, RData, Record, RecordRef, RecordType, RrKey, SerialNumber},
     },
 };
 
@@ -70,8 +68,8 @@ impl<'a> RrsetVerificationContext<'a> {
 
             let tag = match dnskey.data().calculate_key_tag() {
                 Ok(tag) => tag,
-                Err(e) => {
-                    warn!("unable to calculate key tag: {e:?}; skipping key");
+                Err(error) => {
+                    warn!(%error, "unable to calculate key tag; skipping key");
                     return None;
                 }
             };
@@ -80,7 +78,7 @@ impl<'a> RrsetVerificationContext<'a> {
                 Some(n_keys) => {
                     *n_keys += 1;
                     if *n_keys > MAX_KEY_TAG_COLLISIONS {
-                        warn!("too many ({n_keys}) DNSKEYs with key tag {tag}; skipping");
+                        warn!(n_keys, tag, "too many DNSKEYs with same key tag; skipping");
                         return None;
                     }
                 }
@@ -660,12 +658,12 @@ enum RrsigValidity {
 mod test {
     use super::*;
     use crate::proto::{
+        Name, Query,
         dnssec::{
             Algorithm, PublicKeyBuf,
             rdata::{DNSKEY as rdataDNSKEY, DNSSECRData, RRSIG as rdataRRSIG, SigInput},
         },
-        op::Query,
-        rr::{Name, RData, Record, RecordType::A, RrKey, SerialNumber},
+        rr::{RData, Record, RecordType::A, RrKey, SerialNumber},
     };
 
     use test_support::subscribe;

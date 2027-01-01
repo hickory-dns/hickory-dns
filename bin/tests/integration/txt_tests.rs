@@ -2,8 +2,9 @@ use std::str::FromStr;
 
 use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_proto::rr::rdata::{A, AAAA, tlsa::*};
-use hickory_proto::rr::*;
-use hickory_proto::serialize::txt::*;
+use hickory_proto::rr::{DNSClass, RData, RecordType, RrKey};
+use hickory_proto::serialize::txt::Parser;
+use hickory_proto::{LowerName, Name};
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::store::in_memory::InMemoryZoneHandler;

@@ -8,8 +8,8 @@
 use core::fmt::{self, Display};
 
 use crate::error::*;
-use crate::op::Query;
-use crate::rr::LowerName;
+use crate::name::LowerName;
+use crate::query::Query;
 use crate::rr::{DNSClass, RecordType};
 use crate::serialize::binary::*;
 

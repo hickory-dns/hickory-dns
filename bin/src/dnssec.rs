@@ -16,11 +16,9 @@ use serde::Deserialize;
 use time::Duration;
 use tracing::info;
 
-use hickory_proto::rr::domain::Name;
 use hickory_proto::{
-    ProtoError,
+    IntoName, Name, ProtoError,
     dnssec::{Algorithm, DnssecSigner, SigningKey, rdata::DNSKEY},
-    rr::domain::IntoName,
 };
 use hickory_server::zone_handler::DnssecZoneHandler;
 
@@ -148,7 +146,7 @@ pub fn key_from_file(path: &Path, algorithm: Algorithm) -> anyhow::Result<Box<dy
 
     let key = match trim_ascii_start(&buf).starts_with(b"-----BEGIN ") {
         true => PrivateKeyDer::from_pem_slice(&buf)
-            .map_err(|e| anyhow!("could not read pem from {}: {e}", path.display()))?,
+            .with_context(|| format!("could not read pem from {}", path.display()))?,
         false => PrivateKeyDer::try_from(&*buf)
             .map_err(|e| anyhow!("could not read der from {}: {e}", path.display()))?,
     };

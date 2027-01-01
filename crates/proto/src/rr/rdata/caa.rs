@@ -34,7 +34,8 @@ use tracing::warn;
 
 use crate::{
     error::ProtoResult,
-    rr::{RData, RecordData, RecordDataDecodable, RecordType, domain::Name},
+    name::Name,
+    rr::{RData, RecordData, RecordDataDecodable, RecordType},
     serialize::{binary::*, txt::ParseError},
 };
 

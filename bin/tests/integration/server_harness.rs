@@ -13,18 +13,15 @@ use std::{
 
 use tracing::{info, warn};
 
+#[cfg(feature = "__dnssec")]
+use hickory_net::{DnsRequest, client::Client, runtime::TokioRuntimeProvider, xfer::DnsHandle};
 use hickory_net::{NetError, client::ClientHandle, xfer::Protocol};
-#[cfg(feature = "__dnssec")]
-use hickory_net::{client::Client, runtime::TokioRuntimeProvider, xfer::DnsHandle};
-#[cfg(feature = "__dnssec")]
 use hickory_proto::{
-    dnssec::Algorithm,
-    op::{DnsRequest, Edns},
+    DnsResponse, Name, ResponseCode,
+    rr::{DNSClass, RData, RecordType, rdata::A},
 };
-use hickory_proto::{
-    op::{DnsResponse, ResponseCode},
-    rr::{DNSClass, Name, RData, RecordType, rdata::A},
-};
+#[cfg(feature = "__dnssec")]
+use hickory_proto::{Edns, dnssec::Algorithm};
 #[cfg(feature = "__dnssec")]
 use hickory_server::zone_handler::LookupOptions;
 
@@ -186,8 +183,8 @@ impl TestServer {
                         print!("SRV: {line}");
                         line.clear();
                     }
-                    Err(err) => {
-                        warn!("could not read remaining stdout: {err}");
+                    Err(error) => {
+                        warn!(%error, "could not read remaining stdout");
                         break;
                     }
                 }

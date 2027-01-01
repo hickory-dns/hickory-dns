@@ -14,16 +14,17 @@ use time::OffsetDateTime;
 
 use super::DnssecDnsHandle;
 use crate::{
+    DnsRequest, DnsRequestOptions,
     error::{DnsError, NetError},
     proto::{
+        DnsResponse, LowerName, Message, Name, Query, ResponseCode,
         dnssec::{
             DigestType, DnssecSigner, Proof, PublicKeyBuf, SigningKey, TrustAnchors,
             crypto::Ed25519SigningKey,
             rdata::{DNSKEY, DNSSECRData, DS, NSEC, RRSIG},
         },
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, Message, Query, ResponseCode},
         rr::{
-            DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType,
+            DNSClass, RData, Record, RecordSet, RecordType,
             rdata::{A, CNAME, NS, SOA},
         },
     },
@@ -426,13 +427,10 @@ fn unsigned_soa(name: &Name) -> Record {
         name.clone(),
         TTL,
         RData::SOA(SOA::new(
-            Name::from_ascii("ns.")
-                .unwrap()
-                .append_domain(name)
-                .unwrap(),
+            Name::from_ascii("ns.").unwrap().append_name(name).unwrap(),
             Name::from_ascii("admin.")
                 .unwrap()
-                .append_domain(name)
+                .append_name(name)
                 .unwrap(),
             1,
             3600,
@@ -449,7 +447,7 @@ fn ns(name: &Name) -> Record {
         TTL,
         RData::NS(NS(Name::from_ascii("ns.")
             .unwrap()
-            .append_domain(name)
+            .append_name(name)
             .unwrap())),
     )
 }

@@ -16,7 +16,7 @@ use crate::BufDnsStreamHandle;
 use crate::error::NetError;
 use crate::multicast::mdns_stream::{MDNS_IPV4, MDNS_IPV6};
 use crate::multicast::{MdnsQueryType, MdnsStream};
-use crate::proto::op::SerialMessage;
+use crate::proto::SerialMessage;
 use crate::runtime::TokioTime;
 use crate::xfer::DnsClientStream;
 

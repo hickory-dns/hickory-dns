@@ -37,7 +37,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::ProtoResult,
-    rr::{RData, RecordData, RecordType, domain::Name},
+    name::Name,
+    rr::{RData, RecordData, RecordType},
     serialize::binary::*,
 };
 

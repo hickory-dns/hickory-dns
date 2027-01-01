@@ -10,7 +10,10 @@ use alloc::vec::Vec;
 use core::{iter::Chain, slice::Iter};
 use tracing::{info, warn};
 
-use crate::rr::{DNSClass, Name, RData, Record, RecordType};
+use crate::{
+    name::Name,
+    rr::{DNSClass, RData, Record, RecordType},
+};
 
 /// Set of resource records associated to a name and type
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -521,6 +524,7 @@ mod test {
     use core::net::Ipv4Addr;
     use core::str::FromStr;
 
+    use crate::name::Name;
     use crate::rr::rdata::{CNAME, NS, SOA};
     use crate::rr::*;
 

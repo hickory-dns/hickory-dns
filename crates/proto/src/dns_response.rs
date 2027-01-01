@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::ProtoError,
-    op::{Message, MessageType},
+    header::MessageType,
+    message::Message,
     rr::{RData, RecordType},
 };
 
@@ -180,10 +181,10 @@ impl From<DnsResponse> for Message {
 
 #[cfg(all(test, any(feature = "std", feature = "no-std-rand")))]
 mod tests {
-    use crate::op::{Message, Query, ResponseCode};
     use crate::rr::RData;
     use crate::rr::rdata::{A, NS, SOA};
-    use crate::rr::{Name, Record, RecordType};
+    use crate::rr::{Record, RecordType};
+    use crate::{message::Message, name::Name, query::Query, response_code::ResponseCode};
 
     use super::*;
 

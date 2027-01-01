@@ -10,7 +10,7 @@ use std::slice::Iter;
 use std::sync::Arc;
 
 use crate::proto::{
-    op::Message,
+    Message,
     rr::{Record, RecordSet, RecordType, RrsetRecords},
 };
 #[cfg(feature = "resolver")]
@@ -134,10 +134,8 @@ impl<'a> IntoIterator for &'a AuthLookup {
 
 /// An iterator over a ZoneHandler lookup
 #[non_exhaustive]
-#[derive(Default)]
 pub enum AuthLookupIter<'r> {
     /// The empty set
-    #[default]
     Empty,
     /// An iteration over a set of Records
     Records(LookupRecordsIter<'r>),
@@ -308,7 +306,6 @@ impl<'a> IntoIterator for &'a LookupRecords {
 
 /// Iterator over lookup records
 #[non_exhaustive]
-#[derive(Default)]
 pub enum LookupRecordsIter<'r> {
     /// An iteration over a single RecordSet
     RecordsIter(RrsetRecords<'r>),
@@ -317,7 +314,6 @@ pub enum LookupRecordsIter<'r> {
     /// An iteration over a slice of records
     SliceIter(Iter<'r, Record>),
     /// An empty set
-    #[default]
     Empty,
 }
 

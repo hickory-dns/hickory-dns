@@ -19,12 +19,11 @@ use crate::proto::dnssec::DnssecSummary;
 use crate::{
     cache::{MAX_TTL, ResponseCache, TtlConfig},
     lookup::Lookup,
-    net::{DnsError, NetError, NoRecords, xfer::DnsHandle},
+    net::{DnsError, DnsRequestOptions, NetError, NoRecords, xfer::DnsHandle},
     proto::{
-        op::{DnsRequestOptions, DnsResponse, Message, OpCode, Query, ResponseCode},
+        DnsResponse, Message, Name, OpCode, Query, ResolverUsage, ResponseCode,
         rr::{
-            DNSClass, Name, RData, Record, RecordRef, RecordType,
-            domain::ResolverUsage,
+            DNSClass, RData, Record, RecordRef, RecordType,
             rdata::{A, AAAA, CNAME, PTR},
         },
     },
@@ -551,9 +550,9 @@ mod tests {
     use super::*;
     use crate::cache::TtlConfig;
     use crate::lookup_ip::tests::{empty, error, mock, v4_message};
-    use crate::proto::op::{Message, Query};
+    use crate::proto::rr::Record;
     use crate::proto::rr::rdata::{NS, SRV};
-    use crate::proto::rr::{Name, Record};
+    use crate::proto::{Message, Name, Query};
 
     #[test]
     fn test_empty_cache() {

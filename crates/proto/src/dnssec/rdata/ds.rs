@@ -20,7 +20,8 @@ use super::DNSSECRData;
 use crate::{
     dnssec::{Algorithm, DigestType, DnsSecError, PublicKey, rdata::DNSKEY},
     error::ProtoResult,
-    rr::{Name, RData, RecordData, RecordDataDecodable, RecordType},
+    name::Name,
+    rr::{RData, RecordData, RecordDataDecodable, RecordType},
     serialize::{
         binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError},
         txt::ParseError,

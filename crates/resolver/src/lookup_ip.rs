@@ -29,10 +29,10 @@ use crate::caching_client::CachingClient;
 use crate::config::LookupIpStrategy;
 use crate::hosts::Hosts;
 use crate::lookup::Lookup;
-use crate::net::NetError;
 use crate::net::xfer::DnsHandle;
-use crate::proto::op::{DnsRequestOptions, Message, Query};
-use crate::proto::rr::{Name, RData, Record, RecordType};
+use crate::net::{DnsRequestOptions, NetError};
+use crate::proto::rr::{RData, Record, RecordType};
+use crate::proto::{Message, Name, Query};
 
 /// Result of a DNS query when querying for A or AAAA records.
 ///
@@ -281,13 +281,13 @@ impl<C: DnsHandle> LookupContext<C> {
                 let ips = first.append(second);
                 Ok(ips)
             }
-            (Ok(ips), Err(e)) | (Err(e), Ok(ips)) => {
-                debug!("one of ipv4 or ipv6 lookup failed: {e}");
+            (Ok(ips), Err(error)) | (Err(error), Ok(ips)) => {
+                debug!(%error, "one of ipv4 or ipv6 lookup failed");
                 Ok(ips)
             }
-            (Err(e1), Err(e2)) => {
-                debug!("both of ipv4 or ipv6 lookup failed e1: {e1}, e2: {e2}");
-                Err(e1)
+            (Err(error_1), Err(error_2)) => {
+                debug!(%error_1, %error_2, "both of ipv4 and ipv6 lookups failed");
+                Err(error_1)
             }
         }
     }
@@ -344,11 +344,12 @@ pub(crate) mod tests {
     use test_support::subscribe;
 
     use super::*;
+    use crate::net::DnsRequest;
     use crate::net::runtime::TokioRuntimeProvider;
     use crate::net::xfer::DnsHandle;
-    use crate::proto::op::{DnsRequest, DnsResponse, Message};
     use crate::proto::rr::rdata::NS;
-    use crate::proto::rr::{Name, RData, Record};
+    use crate::proto::rr::{RData, Record};
+    use crate::proto::{DnsResponse, Message, Name};
 
     #[derive(Clone)]
     pub(crate) struct MockDnsHandle {

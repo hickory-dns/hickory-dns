@@ -3,7 +3,10 @@ use std::str::FromStr;
 use test_support::subscribe;
 
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_proto::rr::{Name, RData, Record, RecordType, rdata::CNAME};
+use hickory_proto::{
+    Name,
+    rr::{RData, Record, RecordType, rdata::CNAME},
+};
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::{

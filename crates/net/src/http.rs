@@ -21,8 +21,9 @@ use http::{
 };
 use tracing::{debug, warn};
 
+use crate::DnsRequest;
 use crate::error::NetError;
-use crate::proto::op::{DnsRequest, DnsResponse, OpCode};
+use crate::proto::{DnsResponse, OpCode};
 use crate::xfer::DnsResponseStream;
 
 pub(crate) struct RequestContext {
@@ -484,7 +485,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::proto::op::Message;
+    use crate::proto::Message;
     use test_support::subscribe;
 
     #[test]

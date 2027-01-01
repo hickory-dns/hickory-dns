@@ -37,22 +37,18 @@ use crate::proto::{
 #[cfg(feature = "__dnssec")]
 use crate::{
     ResponseCache,
-    net::{DnsError, NetError, NoRecords, dnssec::DnssecDnsHandle, xfer::DnsHandle as _},
-    proto::{
-        dnssec::TrustAnchors,
-        op::{DnsRequestOptions, ResponseCode},
-        rr::RecordType,
+    net::{
+        DnsError, DnsRequestOptions, NetError, NoRecords, dnssec::DnssecDnsHandle,
+        xfer::DnsHandle as _,
     },
+    proto::{ResponseCode, dnssec::TrustAnchors, rr::RecordType},
 };
 use crate::{
     TtlConfig,
     config::OpportunisticEncryption,
     name_server_pool::{NameServerTransportState, PoolContext},
     net::{ConnectionProvider, NetworkConfig, NetworkContext},
-    proto::{
-        op::{DEFAULT_MAX_PAYLOAD_LEN, Message, Query},
-        rr::Name,
-    },
+    proto::{DEFAULT_MAX_PAYLOAD_LEN, Message, Name, Query},
 };
 
 mod error;
@@ -640,7 +636,7 @@ pub struct RecursorOptions {
 
     /// Configure the EDNS UDP payload size used in queries.
     ///
-    /// See [DnsRequestOptions::edns_payload_len][crate::proto::op::DnsRequestOptions::edns_payload_len].
+    /// See [DnsRequestOptions::edns_payload_len][crate::net::DnsRequestOptions::edns_payload_len].
     #[cfg_attr(feature = "serde", serde(default = "default_edns_payload_len"))]
     pub edns_payload_len: u16,
 
@@ -856,10 +852,6 @@ pub enum QNameMinimization {
 /// * [The Hitchiker's Guide to DNS Cache Poisoning](https://www.cs.utexas.edu/%7Eshmat/shmat_securecomm10.pdf) -- for a more in-depth
 ///   discussion of DNS cache poisoning attacks, see section 4, specifically, for a discussion of the Bailiwick rule.
 fn is_subzone(parent: &Name, child: &Name) -> bool {
-    if parent.is_empty() {
-        return false;
-    }
-
     if (parent.is_fqdn() && !child.is_fqdn()) || (!parent.is_fqdn() && child.is_fqdn()) {
         return false;
     }

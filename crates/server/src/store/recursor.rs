@@ -20,10 +20,7 @@ use crate::resolver::{OpportunisticEncryptionStatePersistTask, config::Opportuni
 use crate::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use crate::{
     net::runtime::RuntimeProvider,
-    proto::{
-        op::Query,
-        rr::{LowerName, Name, RecordType},
-    },
+    proto::{LowerName, Name, Query, rr::RecordType},
     resolver::recursor::{RecursiveConfig, Recursor},
     server::Request,
     zone_handler::{
@@ -84,29 +81,6 @@ impl<P: RuntimeProvider> RecursiveZoneHandler<P> {
 
 #[async_trait::async_trait]
 impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
-    /// Always External
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::External
-    }
-
-    /// Always deny for Forward zones
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
-    }
-
-    fn can_validate_dnssec(&self) -> bool {
-        self.recursor.is_validating()
-    }
-
-    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
-    ///
-    /// In the context of a forwarder, this is either a zone which this forwarder is associated,
-    ///   or `.`, the root zone for all zones. If this is not the root zone, then it will only forward
-    ///   for lookups which match the given zone name.
-    fn origin(&self) -> &LowerName {
-        &self.origin
-    }
-
     /// Forwards a lookup given the resolver configuration for this Forwarded zone
     async fn lookup(
         &self,
@@ -154,6 +128,15 @@ impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
         ))))
     }
 
+    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
+    ///
+    /// In the context of a forwarder, this is either a zone which this forwarder is associated,
+    ///   or `.`, the root zone for all zones. If this is not the root zone, then it will only forward
+    ///   for lookups which match the given zone name.
+    fn origin(&self) -> &LowerName {
+        &self.origin
+    }
+
     #[cfg(feature = "__dnssec")]
     fn nx_proof_kind(&self) -> Option<&NxProofKind> {
         None
@@ -161,5 +144,19 @@ impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
 
     fn metrics_label(&self) -> &'static str {
         "recursive"
+    }
+
+    /// Always External
+    fn zone_type(&self) -> ZoneType {
+        ZoneType::External
+    }
+
+    /// Always deny for Forward zones
+    fn axfr_policy(&self) -> AxfrPolicy {
+        AxfrPolicy::Deny
+    }
+
+    fn can_validate_dnssec(&self) -> bool {
+        self.recursor.is_validating()
     }
 }

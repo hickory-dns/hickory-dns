@@ -1,13 +1,10 @@
 use std::{net::Ipv4Addr, str::FromStr, sync::Arc};
 
-use hickory_net::{
-    runtime::{Time, TokioTime},
-    xfer::Protocol,
-};
+use hickory_net::{runtime::TokioTime, xfer::Protocol};
 use hickory_proto::{
-    op::{Edns, Message, MessageType, OpCode, Query, ResponseCode},
+    Edns, LowerName, Message, MessageType, Name, OpCode, Query, ResponseCode,
     rr::{
-        LowerName, Name, RData, Record, RecordType,
+        RData, Record, RecordType,
         rdata::{A, AAAA, CNAME, NS, SOA},
     },
     serialize::binary::BinEncodable,
@@ -136,11 +133,7 @@ async fn test_catalog_lookup() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::NoError);
     assert_eq!(result.metadata.message_type, MessageType::Response);
@@ -169,11 +162,7 @@ async fn test_catalog_lookup() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::NoError);
     assert_eq!(result.metadata.message_type, MessageType::Response);
@@ -213,11 +202,7 @@ async fn test_catalog_lookup_soa() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::NoError);
     assert_eq!(result.metadata.message_type, MessageType::Response);
@@ -279,11 +264,7 @@ async fn test_catalog_nx_soa() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::NXDomain);
     assert_eq!(result.metadata.message_type, MessageType::Response);
@@ -332,11 +313,7 @@ async fn test_catalog_soa_query_for_nx_name() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::NXDomain);
     assert_eq!(result.metadata.message_type, MessageType::Response);
@@ -382,11 +359,7 @@ async fn test_non_authoritive_nx_refused() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::Refused);
     assert_eq!(result.metadata.message_type, MessageType::Response);
@@ -433,11 +406,7 @@ async fn test_axfr_allow_all() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Tcp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     let mut answers = result.answers;
 
@@ -533,11 +502,7 @@ async fn test_axfr_deny_all() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Tcp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::Refused);
     assert!(result.answers.is_empty());
@@ -566,11 +531,7 @@ async fn test_axfr_refused_over_udp() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::Refused);
     assert!(result.answers.is_empty());
@@ -599,7 +560,7 @@ async fn test_axfr_deny_all_sqlite() {
     let request =
         Request::from_bytes(message_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Tcp).unwrap();
 
-    let response = into_message(catalog.lookup(&request, TokioTime::current_time()).await);
+    let response = into_message(catalog.handle_request::<TokioTime>(&request).await);
 
     assert_eq!(response.metadata.response_code, ResponseCode::Refused);
     assert!(response.answers.is_empty());
@@ -630,11 +591,7 @@ async fn test_axfr_deny_unsigned() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Tcp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.response_code, ResponseCode::Refused);
     assert!(result.answers.is_empty());
@@ -732,11 +689,7 @@ async fn test_cname_alias() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.message_type, MessageType::Response);
     assert_eq!(result.metadata.response_code, ResponseCode::NoError);
@@ -778,11 +731,7 @@ async fn test_cname_chain() {
     let question_req =
         Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp).unwrap();
 
-    let result = into_message(
-        catalog
-            .lookup(&question_req, TokioTime::current_time())
-            .await,
-    );
+    let result = into_message(catalog.handle_request::<TokioTime>(&question_req).await);
 
     assert_eq!(result.metadata.message_type, MessageType::Response);
     assert_eq!(result.metadata.response_code, ResponseCode::NoError);
@@ -967,11 +916,7 @@ mod dnssec {
             Request::from_bytes(question_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Udp)
                 .unwrap();
 
-        into_message(
-            catalog
-                .lookup(&question_req, TokioTime::current_time())
-                .await,
-        )
+        into_message(catalog.handle_request::<TokioTime>(&question_req).await)
     }
 
     #[tokio::test]

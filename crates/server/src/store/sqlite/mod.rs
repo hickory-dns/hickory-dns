@@ -29,8 +29,8 @@ use crate::metrics::PersistentStoreMetrics;
 use crate::{
     dnssec::NxProofKind,
     proto::{
+        UpdateRequest,
         dnssec::{DnsSecResult, DnssecSigner},
-        op::UpdateRequest,
         rr::{
             TSigner,
             rdata::tsig::{TSIG, TsigAlgorithm, TsigError},
@@ -41,11 +41,8 @@ use crate::{
 use crate::{
     net::runtime::{RuntimeProvider, TokioRuntimeProvider},
     proto::{
-        op::ResponseCode,
-        rr::{
-            DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType, RrKey,
-            TSigResponseContext,
-        },
+        LowerName, Name, ResponseCode,
+        rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey, TSigResponseContext},
     },
     server::Request,
     store::in_memory::{InMemoryZoneHandler, zone_from_path},
@@ -724,7 +721,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         //  subsequent to a failure of the server.
         if let Some(journal) = &*self.journal.lock().await {
             if let Err(error) = journal.insert_records(serial, records) {
-                error!("could not persist update records: {error}");
+                error!(%error, "could not persist update records");
                 return Err(ResponseCode::ServFail);
             }
         }
@@ -936,7 +933,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         };
 
         if let Err(error) = journal.insert_record(new_serial, soa_record) {
-            error!("could not persist updated SOA record: {error}");
+            error!(%error, "could not persist updated SOA record");
             return Err(ResponseCode::ServFail);
         }
 
@@ -1009,66 +1006,6 @@ impl<P> DerefMut for SqliteZoneHandler<P> {
 
 #[async_trait::async_trait]
 impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        self.in_memory.zone_type()
-    }
-
-    /// Return a policy that can be used to determine how AXFR requests should be handled.
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.axfr_policy
-    }
-
-    /// Takes the UpdateMessage, extracts the Records, and applies the changes to the record set.
-    ///
-    /// # Arguments
-    ///
-    /// * `update` - The `UpdateMessage` records will be extracted and used to perform the update
-    ///              actions as specified in the above RFC.
-    ///
-    /// # Return value
-    ///
-    /// Always returns `Err(NotImp)` if DNSSEC is disabled. Returns `Ok(true)` if any of additions,
-    /// updates or deletes were made to the zone, false otherwise. Err is returned in the case of
-    /// bad data, etc.
-    ///
-    /// See [RFC 2136](https://datatracker.ietf.org/doc/html/rfc2136#section-3) section 3.4 for
-    /// details.
-    async fn update(
-        &self,
-        _request: &Request,
-        _now: u64,
-    ) -> (Result<bool, ResponseCode>, Option<TSigResponseContext>) {
-        #[cfg(feature = "__dnssec")]
-        {
-            // the spec says to authorize after prereqs, seems better to auth first.
-            let signer = match self.authorize_update(_request, _now).await {
-                (Err(e), signer) => return (Err(e), signer),
-                (_, signer) => signer,
-            };
-
-            if let Err(code) = self.verify_prerequisites(_request.prerequisites()).await {
-                return (Err(code), signer);
-            }
-
-            if let Err(code) = self.pre_scan(_request.updates()).await {
-                return (Err(code), signer);
-            }
-
-            (self.update_records(_request.updates(), true).await, signer)
-        }
-        #[cfg(not(feature = "__dnssec"))]
-        {
-            // if we don't have dnssec, we can't do updates.
-            (Err(ResponseCode::NotImp), None)
-        }
-    }
-
-    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
-    fn origin(&self) -> &LowerName {
-        self.in_memory.origin()
-    }
-
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -1139,6 +1076,51 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
         Some((zone_transfer, signer))
     }
 
+    /// Takes the UpdateMessage, extracts the Records, and applies the changes to the record set.
+    ///
+    /// # Arguments
+    ///
+    /// * `update` - The `UpdateMessage` records will be extracted and used to perform the update
+    ///              actions as specified in the above RFC.
+    ///
+    /// # Return value
+    ///
+    /// Always returns `Err(NotImp)` if DNSSEC is disabled. Returns `Ok(true)` if any of additions,
+    /// updates or deletes were made to the zone, false otherwise. Err is returned in the case of
+    /// bad data, etc.
+    ///
+    /// See [RFC 2136](https://datatracker.ietf.org/doc/html/rfc2136#section-3) section 3.4 for
+    /// details.
+    async fn update(
+        &self,
+        _request: &Request,
+        _now: u64,
+    ) -> (Result<bool, ResponseCode>, Option<TSigResponseContext>) {
+        #[cfg(feature = "__dnssec")]
+        {
+            // the spec says to authorize after prereqs, seems better to auth first.
+            let signer = match self.authorize_update(_request, _now).await {
+                (Err(e), signer) => return (Err(e), signer),
+                (_, signer) => signer,
+            };
+
+            if let Err(code) = self.verify_prerequisites(_request.prerequisites()).await {
+                return (Err(code), signer);
+            }
+
+            if let Err(code) = self.pre_scan(_request.updates()).await {
+                return (Err(code), signer);
+            }
+
+            (self.update_records(_request.updates(), true).await, signer)
+        }
+        #[cfg(not(feature = "__dnssec"))]
+        {
+            // if we don't have dnssec, we can't do updates.
+            (Err(ResponseCode::NotImp), None)
+        }
+    }
+
     /// Return the NSEC records based on the given name
     ///
     /// # Arguments
@@ -1167,6 +1149,11 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
         self.in_memory.nsec3_records(info, lookup_options).await
     }
 
+    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
+    fn origin(&self) -> &LowerName {
+        self.in_memory.origin()
+    }
+
     #[cfg(feature = "__dnssec")]
     fn nx_proof_kind(&self) -> Option<&NxProofKind> {
         self.in_memory.nx_proof_kind()
@@ -1174,6 +1161,16 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
 
     fn metrics_label(&self) -> &'static str {
         "sqlite"
+    }
+
+    /// What type is this zone
+    fn zone_type(&self) -> ZoneType {
+        self.in_memory.zone_type()
+    }
+
+    /// Return a policy that can be used to determine how AXFR requests should be handled.
+    fn axfr_policy(&self) -> AxfrPolicy {
+        self.axfr_policy
     }
 }
 
@@ -1272,7 +1269,10 @@ mod tests {
     use std::time::SystemTime;
 
     use crate::net::runtime::TokioRuntimeProvider;
-    use crate::proto::rr::{Name, RData, Record};
+    use crate::proto::{
+        Name,
+        rr::{RData, Record},
+    };
     use crate::store::in_memory::{InMemoryZoneHandler, zone_from_path};
     use crate::store::sqlite::{Journal, SqliteZoneHandler};
     use crate::zone_handler::AxfrPolicy;

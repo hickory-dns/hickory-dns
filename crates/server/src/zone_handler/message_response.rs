@@ -10,11 +10,8 @@ use tracing::{debug, error};
 use crate::{
     net::xfer::Protocol,
     proto::{
-        ProtoError,
-        op::{
-            Edns, Header, HeaderCounts, MessageRequest, MessageType, Metadata, OpCode, Queries,
-            QueriesEmitAndCount, ResponseCode, emit_message_parts,
-        },
+        Edns, Header, HeaderCounts, MessageRequest, MessageType, Metadata, OpCode, ProtoError,
+        Queries, QueriesEmitAndCount, ResponseCode, emit_message_parts,
         rr::{RData, Record, rdata::TSIG},
         serialize::binary::{BinEncodable, BinEncoder},
     },
@@ -223,7 +220,7 @@ impl<'q> MessageResponseBuilder<'q> {
     /// # Example
     ///
     /// ```rust
-    /// use hickory_proto::{op::ResponseCode, rr::Record};
+    /// use hickory_proto::{ResponseCode, rr::Record};
     /// use hickory_server::{
     ///     server::Request,
     ///     zone_handler::{MessageResponse, MessageResponseBuilder},
@@ -378,10 +375,10 @@ mod tests {
     use std::net::Ipv4Addr;
     use std::str::FromStr;
 
-    use crate::proto::op::{Header, Message, MessageType, Metadata, OpCode, Query};
     use crate::proto::rr::rdata::SOA;
-    use crate::proto::rr::{DNSClass, Name, RData, Record};
+    use crate::proto::rr::{DNSClass, RData, Record};
     use crate::proto::serialize::binary::{BinDecodable, BinDecoder, BinEncoder};
+    use crate::proto::{Header, Message, MessageType, Metadata, Name, OpCode, Query};
 
     use super::*;
 

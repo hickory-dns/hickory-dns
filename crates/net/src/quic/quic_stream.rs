@@ -11,10 +11,7 @@ use tracing::debug;
 
 use crate::{
     error::NetError,
-    proto::{
-        ProtoError,
-        op::{DnsResponse, Message},
-    },
+    proto::{DnsResponse, Message, ProtoError},
 };
 
 /// ```text

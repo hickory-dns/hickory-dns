@@ -14,8 +14,7 @@ use std::fmt::Debug;
 use libfuzzer_sys::fuzz_target;
 
 use hickory_proto::{
-    ProtoError,
-    op::Message,
+    Message, ProtoError,
     serialize::binary::{BinDecodable, BinEncodable},
 };
 

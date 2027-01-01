@@ -10,12 +10,12 @@ use futures_executor::block_on;
 use hickory_dns::dnssec::KeyConfig;
 use hickory_net::xfer::Protocol;
 use hickory_proto::{
+    MessageRequest, MessageType, Metadata, Name, OpCode, Query,
     dnssec::{
         Algorithm, Verifier,
         rdata::{DNSKEY, DNSSECRData, RRSIG},
     },
-    op::{MessageRequest, MessageType, Metadata, OpCode, Query},
-    rr::{DNSClass, Name, RData, Record, RecordType},
+    rr::{DNSClass, RData, Record, RecordType},
 };
 use hickory_server::{
     server::Request,

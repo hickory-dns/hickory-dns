@@ -13,7 +13,8 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::error::*;
-use crate::rr::{Name, RData, RecordData, RecordDataDecodable, RecordType, RecordTypeSet};
+use crate::name::Name;
+use crate::rr::{RData, RecordData, RecordDataDecodable, RecordType, RecordTypeSet};
 use crate::serialize::binary::*;
 
 use super::DNSSECRData;

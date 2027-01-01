@@ -19,10 +19,8 @@ use crate::name_server_pool::StatePersistenceError;
 use crate::{
     net::{DnsError, NetError, NoRecords},
     proto::{
-        ProtoError,
-        op::Query,
-        op::ResponseCode,
-        rr::{Name, Record, RecordType, rdata::SOA},
+        Name, ProtoError, Query, ResponseCode,
+        rr::{Record, RecordType, rdata::SOA},
     },
 };
 
@@ -73,7 +71,7 @@ pub enum RecursorError {
     /// An error occurred loading the persisted opportunistic encryption state
     #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
     #[error("failed to load opportunistic encryption state")]
-    StatePersistence(#[source] StatePersistenceError),
+    StatePersistence(#[from] StatePersistenceError),
 }
 
 impl RecursorError {
@@ -169,13 +167,6 @@ impl From<String> for RecursorError {
 impl From<&'static str> for RecursorError {
     fn from(msg: &'static str) -> Self {
         Self::Message(msg.into())
-    }
-}
-
-#[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
-impl From<StatePersistenceError> for RecursorError {
-    fn from(e: StatePersistenceError) -> Self {
-        Self::StatePersistence(e)
     }
 }
 

@@ -13,11 +13,7 @@ use clap::Parser;
 use console::style;
 
 use hickory_net::runtime::TokioRuntimeProvider;
-use hickory_proto::{
-    ROOTS,
-    op::Query,
-    rr::{Name, RecordType},
-};
+use hickory_proto::{Name, Query, ROOTS, rr::RecordType};
 use hickory_resolver::recursor::{Recursor, RecursorOptions};
 
 /// A CLI interface for the hickory-dns-recursor.

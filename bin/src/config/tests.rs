@@ -137,8 +137,8 @@ fn test_parse_toml() {
 #[cfg(feature = "__dnssec")]
 #[test]
 fn test_parse_zone_keys() {
+    use hickory_proto::Name;
     use hickory_proto::dnssec::Algorithm;
-    use hickory_proto::rr::Name;
 
     let config = Config::from_toml(
         "

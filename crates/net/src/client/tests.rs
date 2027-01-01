@@ -19,6 +19,7 @@ use crate::{
         rdata::{A, SOA},
     },
     runtime::TokioRuntimeProvider,
+    tcp::TcpClientStreamBuilder,
 };
 
 // Keep this in sync with the example in the README.
@@ -29,7 +30,10 @@ async fn readme_example() {
     use core::net::SocketAddr;
 
     use crate::client::{Client, ClientHandle};
-    use crate::proto::rr::{DNSClass, Name, RecordType};
+    use crate::proto::{
+        Name,
+        rr::{DNSClass, RecordType},
+    };
     use crate::runtime::TokioRuntimeProvider;
     use crate::udp::UdpClientStream;
 
@@ -49,7 +53,7 @@ async fn readme_example() {
 
     // Messages are the packets sent between client and server in DNS, DnsResponse's can be
     //  dereferenced to a Message. There are many fields to a Message, It's beyond the scope
-    //  of these examples to explain them. See hickory_dns::op::message::Message for more details.
+    //  of these examples to explain them. See hickory_proto::Message for more details.
     //  generally we will be interested in the Message::answers
     let answers = &response.answers;
 
@@ -353,25 +357,21 @@ async fn test_stream_xfr_axfr_truncated() {
 async fn async_client() {
     subscribe();
     use crate::client::{Client, ClientHandle};
-    use crate::{
-        proto::rr::{DNSClass, Name, RData, RecordType},
-        tcp::TcpClientStream,
+    use crate::proto::{
+        Name,
+        rr::{DNSClass, RData, RecordType},
     };
     use core::str::FromStr;
 
     // Since we used UDP in the previous examples, let's change things up a bit and use TCP here
     let addr = SocketAddr::from(([8, 8, 8, 8], 53));
-    let (future, sender) = TcpClientStream::new(addr, None, None, TokioRuntimeProvider::new());
+    let provider = TokioRuntimeProvider::default();
+    let handle = TcpClientStreamBuilder::new(addr, &provider)
+        .connect()
+        .await
+        .unwrap();
 
-    // Create a new client, the bg is a background future which handles
-    //   the multiplexing of the DNS requests to the server.
-    //   the client is a handle to an unbounded queue for sending requests via the
-    //   background. The background must be scheduled to run before the client can
-    //   send any dns requests
-    let (mut client, bg) = Client::<TokioRuntimeProvider>::new(future.await.unwrap(), sender);
-
-    // make sure to run the background task
-    tokio::spawn(bg);
+    let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(handle));
 
     // Create a query future
     let query = client.query(

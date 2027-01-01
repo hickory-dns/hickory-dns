@@ -983,9 +983,7 @@ fn check_drop_privs(user: &str, group: &str) -> anyhow::Result<()> {
     let (uid, gid, euid, egid) = unsafe { (getuid(), getgid(), geteuid(), getegid()) };
 
     if uid == 0 || euid == 0 {
-        info!(
-            "running as root (uid: {uid} gid: {gid} euid: {euid} egid: {egid})...dropping privileges.",
-        );
+        info!(uid, gid, euid, egid, "running as root, dropping privileges");
 
         let Ok(user_cstring) = CString::new(user) else {
             return Err(anyhow::Error::msg(format!(

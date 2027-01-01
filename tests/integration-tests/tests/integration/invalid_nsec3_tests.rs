@@ -17,14 +17,14 @@ use hickory_integration::{
 };
 use hickory_net::{DnsError, NetError, client::ClientHandle};
 use hickory_proto::{
+    DnsResponse, Name, ResponseCode,
     dnssec::{
         Algorithm, DigestType, DnssecSigner, Nsec3HashAlgorithm, Proof, SigningKey,
         crypto::Ed25519SigningKey,
         rdata::{DNSKEY, DNSSECRData, DS},
     },
-    op::{DnsResponse, ResponseCode},
     rr::{
-        DNSClass, Name, RData, Record, RecordType,
+        DNSClass, RData, Record, RecordType,
         rdata::{A, AAAA, HINFO, MX, NS, SOA},
     },
 };

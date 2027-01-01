@@ -19,13 +19,12 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "__dnssec")]
 use crate::dnssec::{DnsSecError, ring_like::hmac};
 #[cfg(feature = "__dnssec")]
-use crate::op::{Header, Message, Query};
-#[cfg(feature = "__dnssec")]
 use crate::rr::tsig::TSigner;
 use crate::{
     error::{ProtoError, ProtoResult},
+    name::Name,
     rr::{
-        Name, Record, RecordData, RecordDataDecodable, dns_class::DNSClass, rdata::sshfp,
+        Record, RecordData, RecordDataDecodable, dns_class::DNSClass, rdata::sshfp,
         record_data::RData, record_type::RecordType,
     },
     serialize::binary::{
@@ -33,6 +32,8 @@ use crate::{
         RDataEncoding,
     },
 };
+#[cfg(feature = "__dnssec")]
+use crate::{header::Header, message::Message, query::Query};
 
 /// [RFC 8945, Secret Key Transaction Authentication for DNS](https://tools.ietf.org/html/rfc8945#section-4.2)
 ///

@@ -12,13 +12,13 @@ use hickory_integration::{
 };
 use hickory_net::client::ClientHandle;
 use hickory_proto::{
+    DnsResponse, Name, ResponseCode,
     dnssec::{
         Algorithm, DnssecSigner, Proof, SigningKey,
         rdata::{DNSKEY, DNSSECRData, RRSIG},
     },
-    op::{DnsResponse, ResponseCode},
     rr::{
-        DNSClass, Name, RData, Record, RecordType,
+        DNSClass, RData, Record, RecordType,
         rdata::{A, NS, SOA},
     },
 };

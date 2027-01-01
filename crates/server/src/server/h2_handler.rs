@@ -177,8 +177,8 @@ impl<L: DnsTcpListener> SealedTransport for H2<L> {
 
                 let tls_stream = match tls_stream {
                     Ok(tls_stream) => tls_stream,
-                    Err(e) => {
-                        debug!("https handshake src: {src_addr} error: {e}");
+                    Err(error) => {
+                        debug!(%src_addr, %error, "https handshake");
                         return;
                     }
                 };

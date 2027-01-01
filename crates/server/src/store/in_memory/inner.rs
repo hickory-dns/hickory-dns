@@ -30,8 +30,9 @@ use crate::{
 
 use super::maybe_next_name;
 use crate::{
-    proto::rr::{
-        DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType, RrKey, rdata::SOA,
+    proto::{
+        LowerName, Name,
+        rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey, rdata::SOA},
     },
     zone_handler::LookupOptions,
 };
@@ -907,8 +908,8 @@ impl InnerInMemory {
 
             let rrsig = match RRSIG::from_rrset(rr_set, zone_class, inception, signer) {
                 Ok(rrsig) => rrsig,
-                Err(err) => {
-                    error!("could not create RRSIG for rrset: {err}");
+                Err(error) => {
+                    error!(%error, "could not create RRSIG for rrset");
                     continue;
                 }
             };
@@ -1052,7 +1053,10 @@ mod tests {
     use std::str::FromStr;
 
     use super::*;
-    use crate::proto::rr::{Name, Record, rdata::NS};
+    use crate::proto::{
+        Name,
+        rr::{Record, rdata::NS},
+    };
 
     #[test]
     fn test_inner_lookup_delegation() {

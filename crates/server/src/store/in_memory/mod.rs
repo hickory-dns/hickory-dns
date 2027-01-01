@@ -29,8 +29,8 @@ use crate::{
 use crate::{
     net::runtime::{RuntimeProvider, TokioRuntimeProvider},
     proto::{
-        op::ResponseCode,
-        rr::{DNSClass, LowerName, Name, RData, Record, RecordSet, RecordType, RrKey},
+        LowerName, Name, ResponseCode,
+        rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey},
         serialize::txt::Parser,
     },
     server::Request,
@@ -39,7 +39,7 @@ use crate::{
         LookupRecords, ZoneHandler, ZoneTransfer, ZoneType,
     },
 };
-use anyhow::{Context, anyhow};
+use anyhow::Context;
 use hickory_proto::rr::TSigResponseContext;
 #[cfg(feature = "__dnssec")]
 use time::OffsetDateTime;
@@ -101,7 +101,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
                 RData::SOA(soa) => Some(soa),
                 _ => None,
             })
-            .ok_or_else(|| anyhow!("SOA record must be present: {origin}"))?;
+            .with_context(|| format!("SOA record must be present: {origin}"))?;
         let serial = soa.serial;
 
         let iter = records.into_values();
@@ -298,21 +298,6 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
 
 #[async_trait::async_trait]
 impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::Authoritative
-    }
-
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.axfr_policy
-    }
-
-    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
-    fn origin(&self) -> &LowerName {
-        &self.origin
-    }
-
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -656,6 +641,11 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
         )
     }
 
+    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
+    fn origin(&self) -> &LowerName {
+        &self.origin
+    }
+
     #[cfg(feature = "__dnssec")]
     fn nx_proof_kind(&self) -> Option<&NxProofKind> {
         self.nx_proof_kind.as_ref()
@@ -663,6 +653,16 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
 
     fn metrics_label(&self) -> &'static str {
         "in-memory"
+    }
+
+    /// What type is this zone
+    fn zone_type(&self) -> ZoneType {
+        ZoneType::Authoritative
+    }
+
+    /// Return the policy for determining if AXFR requests are allowed
+    fn axfr_policy(&self) -> AxfrPolicy {
+        self.axfr_policy
     }
 }
 

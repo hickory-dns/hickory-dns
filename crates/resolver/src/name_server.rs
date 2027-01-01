@@ -32,14 +32,12 @@ use crate::{
     config::{NameServerConfig, OpportunisticEncryption, ResolverOpts, ServerOrderingStrategy},
     name_server_pool::{NameServerTransportState, PoolContext},
     net::{
-        ConnectionConfig, ConnectionProvider, DnsError, NetError, NoRecords,
+        ConnectionConfig, ConnectionProvider, DnsError, DnsRequest, DnsRequestOptions, NetError,
+        NoRecords,
         runtime::{RuntimeProvider, Spawn},
         xfer::{DnsRequestSender, Protocol},
     },
-    proto::{
-        op::{DnsRequest, DnsRequestOptions, DnsResponse, Query, ResponseCode},
-        rr::{Name, RecordType},
-    },
+    proto::{DnsResponse, Name, Query, ResponseCode, rr::RecordType},
 };
 
 /// A remote DNS server, identified by its IP address.
@@ -198,7 +196,7 @@ impl<P: ConnectionProvider> NameServer<P> {
                 Ok(response) => {
                     meta.set_status(Status::Established);
                     let result =
-                        DnsError::from_response(response, request.options().recursion_desired);
+                        DnsError::from_response(response, request.options.recursion_desired);
                     let error = match result {
                         Ok(response) => {
                             meta.srtt.record(rtt);
@@ -1050,10 +1048,12 @@ mod tests {
 
     use super::*;
     use crate::net::runtime::TokioRuntimeProvider;
-    use crate::net::{ConnectionConfig, NetworkConfig, NetworkContext};
-    use crate::proto::op::{DnsRequest, DnsRequestOptions, Message, Query, ResponseCode};
+    use crate::net::{
+        ConnectionConfig, DnsRequest, DnsRequestOptions, NetworkConfig, NetworkContext,
+    };
     use crate::proto::rr::rdata::NULL;
-    use crate::proto::rr::{Name, RData, Record, RecordType};
+    use crate::proto::rr::{RData, Record, RecordType};
+    use crate::proto::{Message, Name, Query, ResponseCode};
 
     #[tokio::test]
     async fn test_name_server() {
@@ -1161,21 +1161,20 @@ mod tests {
             connections: vec![udp],
         };
 
-        let resolver_opts = ResolverOpts {
-            case_randomization: true,
-            ..Default::default()
-        };
-
+        let mut network = NetworkConfig::default();
+        network.case_randomization = true;
         let cx = Arc::new(PoolContext::new(
-            resolver_opts,
-            NetworkContext::new(NetworkConfig::default()).unwrap(),
+            ResolverOpts::default(),
+            NetworkContext::new(network).unwrap(),
         ));
-        let mut request_options = DnsRequestOptions::default();
-        request_options.case_randomization = true;
+
         let ns = Arc::new(NameServer::new([], config, &cx.options, provider));
         let response = ns
             .send(
-                DnsRequest::from_query(Query::new(name.clone(), RecordType::NULL), request_options),
+                DnsRequest::from_query(
+                    Query::new(name.clone(), RecordType::NULL),
+                    DnsRequestOptions::default(),
+                ),
                 ConnectionPolicy::default(),
                 &cx,
             )
@@ -2596,9 +2595,9 @@ mod reconnect_tests {
     use super::{ConnectionPolicy, NameServer};
     use crate::config::{NameServerConfig, ResolverOpts};
     use crate::name_server_pool::PoolContext;
-    use crate::net::{NetError, NetworkConfig, NetworkContext};
-    use crate::proto::op::{DnsRequest, DnsRequestOptions, Query};
-    use crate::proto::rr::{Name, RecordType};
+    use crate::net::{DnsRequest, DnsRequestOptions, NetError, NetworkConfig, NetworkContext};
+    use crate::proto::rr::RecordType;
+    use crate::proto::{Name, Query};
 
     fn connection_closed() -> NetError {
         NetError::from(io::Error::from(io::ErrorKind::ConnectionReset))
@@ -2681,7 +2680,7 @@ pub(crate) mod mock_provider {
     use std::collections::VecDeque;
     use std::future::Future;
     use std::io;
-    use std::pin::Pin;
+    use std::pin::{Pin, pin};
     use std::task::{Context, Poll};
 
     use futures_util::future;
@@ -2693,7 +2692,7 @@ pub(crate) mod mock_provider {
     use crate::net::runtime::iocompat::AsyncIoTokioAsStd;
     use crate::net::xfer::DnsHandle;
     use crate::net::{NetworkContext, ProtocolConfig};
-    use crate::proto::op::Message;
+    use crate::proto::Message;
     use crate::proto::rr::{RData, Record, rdata::A};
 
     /// `MockProvider` is a `ConnectionProvider` that uses a synchronous runtime provider.
@@ -2840,7 +2839,7 @@ pub(crate) mod mock_provider {
             // until completion.
             let waker = futures_util::task::noop_waker();
             let mut context = Context::from_waker(&waker);
-            let mut future = Box::pin(future);
+            let mut future = pin!(future);
 
             loop {
                 match future.as_mut().poll(&mut context) {

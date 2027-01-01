@@ -10,8 +10,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use futures::{StreamExt, future};
 use hickory_net::{DnsStreamHandle, runtime::iocompat::AsyncIoTokioAsStd, tcp::TcpStream};
 use hickory_proto::{
-    op::{Message, SerialMessage},
-    rr::{Name, RecordType},
+    Message, Name, SerialMessage,
+    rr::RecordType,
     serialize::binary::{BinEncodable, BinEncoder},
 };
 use tokio::net::{TcpListener, UdpSocket};
@@ -387,10 +387,13 @@ mod test {
     use hickory_net::{
         client::{Client, ClientHandle},
         runtime::TokioRuntimeProvider,
-        tcp::TcpClientStream,
+        tcp::TcpClientStreamBuilder,
         udp::UdpClientStream,
     };
-    use hickory_proto::rr::{DNSClass, RData, RecordType, domain::Name, rdata};
+    use hickory_proto::{
+        Name,
+        rr::{DNSClass, RData, RecordType, rdata},
+    };
 
     use crate::{HandlerArg, Transport};
 
@@ -419,12 +422,12 @@ mod test {
         let tcp = super::TcpServer::new((Ipv4Addr::LOCALHOST, 0).into()).await?;
         let tcp_peer = tcp.addr()?;
         let _handle = tokio::spawn(tcp.run(HandlerArg::Base.into_handler()));
-
-        let (future, sender) =
-            TcpClientStream::new(tcp_peer, None, None, TokioRuntimeProvider::new());
-
-        let (mut client, bg) = Client::<TokioRuntimeProvider>::new(future.await?, sender);
-        let _handle = tokio::spawn(bg);
+        let provider = TokioRuntimeProvider::default();
+        let mut client = Client::<TokioRuntimeProvider>::from_sender(Arc::new(
+            TcpClientStreamBuilder::new(tcp_peer, &provider)
+                .connect()
+                .await?,
+        ));
 
         let query = client.query(
             Name::from_str("foo.example.com.").unwrap(),
@@ -452,16 +455,17 @@ mod test {
     }
 
     async fn basic_test(socket: SocketAddr, transport: Transport) -> Result<()> {
+        let provider = TokioRuntimeProvider::default();
         let mut client = match transport {
             Transport::Tcp => {
                 let tcp = super::TcpServer::new(socket).await?;
                 let tcp_peer = tcp.addr()?;
                 let _handle = tokio::spawn(tcp.run(HandlerArg::Base.into_handler()));
-                let (future, sender) =
-                    TcpClientStream::new(tcp_peer, None, None, TokioRuntimeProvider::new());
-                let (client, bg) = Client::<TokioRuntimeProvider>::new(future.await?, sender);
-                let _handle = tokio::spawn(bg);
-                client
+                Client::<TokioRuntimeProvider>::from_sender(Arc::new(
+                    TcpClientStreamBuilder::new(tcp_peer, &provider)
+                        .connect()
+                        .await?,
+                ))
             }
             Transport::Udp => {
                 let udp = super::UdpServer::new(socket).await?;

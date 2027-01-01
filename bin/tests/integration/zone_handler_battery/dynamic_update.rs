@@ -13,14 +13,13 @@ use hickory_net::{
     xfer::Protocol,
 };
 use hickory_proto::{
-    op::{
-        Message, MessageRequest, MessageType, Metadata, OpCode, Query, ResponseCode, update_message,
-    },
+    Message, MessageRequest, MessageType, Metadata, Name, OpCode, Query, ResponseCode,
     rr::{
-        DNSClass, Name, RData, Record, RecordSet, RecordType, TSigner,
+        DNSClass, RData, Record, RecordSet, RecordType, TSigner,
         rdata::{A as A4, AAAA, tsig::TsigAlgorithm},
     },
     serialize::binary::BinEncodable,
+    update_message,
 };
 use hickory_server::{
     server::Request,
@@ -713,10 +712,11 @@ pub fn add_auth(handler: &mut SqliteZoneHandler) -> Vec<TSigner> {
         for algo in tsig_algorithms {
             let secret_key = b"test_secret_key_for_dynamic_update".to_vec();
 
-            let key_name = Name::from_str(&format!("update-{}", algo.to_name().to_lowercase()))
+            let mut key_name = Name::from_str(&format!("update-{}", algo.to_name().to_lowercase()))
                 .unwrap()
-                .append_domain(&handler.origin().to_owned().into())
+                .append_name(&handler.origin().to_owned().into())
                 .unwrap();
+            key_name.set_fqdn(true);
 
             let signer =
                 TSigner::new(secret_key, algo, key_name, 300).expect("failed to create TSigner");

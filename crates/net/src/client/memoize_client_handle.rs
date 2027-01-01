@@ -12,8 +12,8 @@ use futures_util::lock::Mutex;
 
 use super::ClientHandle;
 use crate::{
-    NetError,
-    proto::op::{DnsRequest, DnsResponse, Query},
+    DnsRequest, NetError,
+    proto::{DnsResponse, Query},
     xfer::DnsHandle,
 };
 
@@ -81,10 +81,8 @@ mod test {
 
     use super::*;
     use crate::{
-        proto::{
-            op::{DnsRequest, DnsResponse, Message, MessageType, OpCode, Query},
-            rr::{Name, RecordType},
-        },
+        DnsRequest,
+        proto::{DnsResponse, Message, MessageType, Name, OpCode, Query, rr::RecordType},
         runtime::TokioRuntimeProvider,
         xfer::DnsHandle,
     };

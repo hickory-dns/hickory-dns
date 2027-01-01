@@ -3,7 +3,10 @@ use std::{
     str::FromStr,
 };
 
-use hickory_proto::rr::{LowerName, Name, RecordType, RrKey};
+use hickory_proto::{
+    LowerName, Name,
+    rr::{RecordType, RrKey},
+};
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::store::file::{FileConfig, FileZoneHandler};

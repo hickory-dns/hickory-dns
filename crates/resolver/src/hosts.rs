@@ -8,10 +8,10 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use crate::proto::op::Query;
+use crate::proto::rr::RecordType;
 use crate::proto::rr::rdata::PTR;
-use crate::proto::rr::{Name, RecordType};
 use crate::proto::rr::{RData, Record};
+use crate::proto::{Name, Query};
 use tracing::warn;
 
 use crate::cache::MAX_TTL;

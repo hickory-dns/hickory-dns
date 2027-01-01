@@ -15,11 +15,18 @@
  */
 
 //! TCP protocol related components for DNS
+
+use std::time::Duration;
+
 mod tcp_client_stream;
+pub use tcp_client_stream::{TcpClientStream, TcpClientStreamBuilder};
+
 mod tcp_stream;
+pub use tcp_stream::TcpStream;
+
 #[cfg(test)]
 #[allow(clippy::print_stdout)]
 mod tests;
 
-pub use self::tcp_client_stream::TcpClientStream;
-pub use self::tcp_stream::TcpStream;
+/// The default timeout for individual DNS requests over TCP.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);

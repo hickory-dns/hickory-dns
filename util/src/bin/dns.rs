@@ -34,17 +34,18 @@ use hickory_net::{
     NetError,
     client::{Client, ClientHandle},
     runtime::{RuntimeProvider, TokioRuntimeProvider},
-    tcp::TcpClientStream,
+    tcp::TcpClientStreamBuilder,
     udp::UdpClientStream,
+};
+use hickory_proto::{
+    DnsResponse, Name,
+    rr::{DNSClass, RData, RecordSet, RecordType},
 };
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{
+    LowerName,
     dnssec::{Algorithm, PublicKey, TrustAnchors, Verifier, rdata::DNSKEY},
-    rr::{LowerName, Record},
-};
-use hickory_proto::{
-    op::DnsResponse,
-    rr::{DNSClass, Name, RData, RecordSet, RecordType},
+    rr::Record,
 };
 
 /// A CLI interface for the DNS client.
@@ -450,12 +451,12 @@ async fn tcp<P: RuntimeProvider>(
     let nameserver = opts.nameserver;
 
     println!("; using tcp:{nameserver}");
-    let (future, sender) = TcpClientStream::new(nameserver, None, None, provider);
-    let (client, bg) = Client::<P>::new(future.await?, sender);
-
-    let handle = tokio::spawn(bg);
+    let client = Client::<P>::from_sender(Arc::new(
+        TcpClientStreamBuilder::new(nameserver, &provider)
+            .connect()
+            .await?,
+    ));
     handle_request(opts.class, opts.command, client).await?;
-    drop(handle);
 
     Ok(())
 }

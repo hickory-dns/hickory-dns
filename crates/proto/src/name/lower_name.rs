@@ -19,7 +19,7 @@ use crate::error::*;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::rr::Name;
+use crate::name::Name;
 use crate::serialize::binary::*;
 
 /// Like [`Name`], except guaranteed to be in lower case form.
@@ -45,7 +45,7 @@ impl LowerName {
     /// # Examples
     ///
     /// ```
-    /// use hickory_proto::rr::{LowerName, Name};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let root = LowerName::from(Name::root());
     /// assert_eq!(&root.to_string(), ".");
@@ -65,7 +65,7 @@ impl LowerName {
     ///
     /// ```
     /// use std::str::FromStr;
-    /// use hickory_proto::rr::{LowerName, Name};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let name = LowerName::from(Name::from_str("www").unwrap());
     /// assert!(!name.is_fqdn());
@@ -86,7 +86,7 @@ impl LowerName {
     ///
     /// ```
     /// use std::str::FromStr;
-    /// use hickory_proto::rr::{LowerName, Name};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let example_com = LowerName::from(Name::from_str("example.com").unwrap());
     /// assert_eq!(example_com.base_name(), LowerName::from(Name::from_str("com.").unwrap()));
@@ -103,7 +103,7 @@ impl LowerName {
     ///
     /// ```rust
     /// use std::str::FromStr;
-    /// use hickory_proto::rr::{LowerName, Name};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let name = LowerName::from(Name::from_str("www.example.com").unwrap());
     /// let zone = LowerName::from(Name::from_str("example.com").unwrap());
@@ -121,7 +121,7 @@ impl LowerName {
     ///
     /// ```
     /// use std::str::FromStr;
-    /// use hickory_proto::rr::{LowerName, Name};
+    /// use hickory_proto::{LowerName, Name};
     ///
     /// let root = LowerName::from(Name::root());
     /// assert_eq!(root.num_labels(), 0);
@@ -134,19 +134,6 @@ impl LowerName {
     /// ```
     pub fn num_labels(&self) -> u8 {
         self.0.num_labels()
-    }
-
-    /// returns the length in bytes of the labels. '.' counts as 1
-    ///
-    /// This can be used as an estimate, when serializing labels, they will often be compressed
-    /// and/or escaped causing the exact length to be different.
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// Returns true if the name is empty
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 
     /// Pass through for Name::is_wildcard
@@ -316,7 +303,7 @@ mod tests {
     #[cfg(feature = "std")]
     use std::hash::DefaultHasher;
 
-    use crate::rr::{LowerName, Name};
+    use crate::name::{LowerName, Name};
 
     #[test]
     fn test_name_lowername_roundtrip() {

@@ -22,8 +22,9 @@ use tracing::{trace, warn};
 use crate::dnssec::rdata::{DNSSECRData, DS};
 use crate::{
     error::ProtoResult,
+    name::Name,
     rr::{
-        Name, RecordData, RecordDataDecodable,
+        RecordData, RecordDataDecodable,
         rdata::{
             A, AAAA, ANAME, CAA, CERT, CNAME, CSYNC, HINFO, HTTPS, MX, NAPTR, NS, NULL, OPENPGPKEY,
             OPT, PTR, SMIMEA, SOA, SRV, SSHFP, SVCB, TLSA, TSIG, TXT,
@@ -1353,7 +1354,7 @@ mod tests {
     use std::println;
 
     use super::*;
-    use crate::rr::domain::Name;
+    use crate::name::Name;
     use crate::rr::rdata::{MX, SOA, SRV, TXT};
     use crate::serialize::binary::bin_tests::test_emit_data_set;
 

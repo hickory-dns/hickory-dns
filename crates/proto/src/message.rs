@@ -26,8 +26,12 @@ use crate::random;
 #[cfg(feature = "__dnssec")]
 use crate::rr::{TSigVerifier, TSigner};
 use crate::{
+    edns::Edns,
     error::{ProtoError, ProtoResult},
-    op::{Edns, Header, HeaderCounts, MessageType, Metadata, OpCode, Query, ResponseCode},
+    header::{Header, HeaderCounts, MessageType, Metadata},
+    op_code::OpCode,
+    query::Query,
+    response_code::ResponseCode,
     rr::{
         RData, Record, RecordData, RecordRef, RecordType,
         rdata::{SOA, TSIG},
@@ -818,6 +822,8 @@ impl fmt::Display for Message {
 mod tests {
     use super::*;
 
+    use crate::name::Name;
+    use crate::rr::RData;
     #[cfg(feature = "std")]
     use crate::rr::rdata::OPT;
     #[cfg(feature = "std")]
@@ -825,7 +831,6 @@ mod tests {
     use crate::rr::rdata::{A, NS, TXT};
     #[cfg(feature = "__dnssec")]
     use crate::rr::rdata::{TSIG, tsig::TsigAlgorithm};
-    use crate::rr::{Name, RData};
     #[cfg(feature = "std")]
     use crate::std::net::IpAddr;
     #[cfg(feature = "std")]

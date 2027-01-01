@@ -24,7 +24,7 @@ use tracing::{debug, trace};
 
 use crate::BufDnsStreamHandle;
 use crate::multicast::MdnsQueryType;
-use crate::proto::op::SerialMessage;
+use crate::proto::SerialMessage;
 use crate::udp::{MAX_RECEIVE_BUFFER_SIZE, UdpStream};
 
 pub(crate) const MDNS_PORT: u16 = 5353;

@@ -81,7 +81,7 @@ mod test {
     use futures_util::future::{err, ok};
 
     use super::*;
-    use crate::proto::op::Message;
+    use crate::proto::Message;
     use crate::runtime::TokioRuntimeProvider;
     use crate::xfer::{DnsHandle, DnsRequest, DnsResponse};
     use test_support::subscribe;

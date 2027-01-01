@@ -19,7 +19,8 @@ use crate::dnssec::{Proof, Proven};
 use crate::rr::rdata::A;
 use crate::{
     error::ProtoResult,
-    rr::{Name, RData, RecordData, RecordType, dns_class::DNSClass},
+    name::Name,
+    rr::{RData, RecordData, RecordType, dns_class::DNSClass},
     serialize::binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError},
 };
 
@@ -674,7 +675,7 @@ mod tests {
     use std::println;
 
     use super::*;
-    use crate::rr::Name;
+    use crate::name::Name;
     use crate::rr::dns_class::DNSClass;
     use crate::rr::rdata::{A, AAAA};
     use crate::rr::record_data::RData;

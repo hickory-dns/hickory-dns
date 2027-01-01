@@ -46,7 +46,7 @@ __https = []
 __quic = []
 __h3 = ["__quic"]
 
-dnssec-aws-lc-rs = ["hickory-server/dnssec-aws-lc-rs", "dep:rustls-pki-types", "__dnssec"]
+dnssec-aws-lc-rs = ["hickory-server/dnssec-aws-lc-rs", "dep:rustls-pki-types", "rustls-pki-types/std", "__dnssec"]
 __dnssec = []
 
 jemalloc-profiling = ["jemalloc", "tikv-jemallocator/profiling"]

@@ -24,8 +24,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{ProtoError, ProtoResult},
+    name::Name,
     rr::{
-        Name, RData, RecordData, RecordDataDecodable, RecordType,
+        RData, RecordData, RecordDataDecodable, RecordType,
         rdata::{A, AAAA},
     },
     serialize::{
@@ -1687,7 +1688,7 @@ mod tests {
             255, 121, 0, 0, 0, 0, 40, 255, 255, 160, 160, 0, 0, 0, 64, 0, 1, 255, 158, 0, 0, 0, 8,
             0, 0, 7, 7, 0, 0, 0, 0, 0, 0, 0,
         ];
-        assert!(crate::op::Message::from_vec(BUF).is_err());
+        assert!(crate::message::Message::from_vec(BUF).is_err());
     }
 
     #[test]

@@ -33,14 +33,14 @@ use hickory_net::{
     runtime::TokioRuntimeProvider,
     udp::UdpClientStream,
 };
+use hickory_proto::{
+    DnsResponse, Message, SerialMessage,
+    serialize::binary::{BinDecodable, BinDecoder},
+};
 #[cfg(feature = "__dnssec")]
 use hickory_proto::{
+    LowerName,
     dnssec::{PublicKeyBuf, SigningKey, TrustAnchors, crypto::Ed25519SigningKey},
-    rr::LowerName,
-};
-use hickory_proto::{
-    op::{DnsResponse, Message, SerialMessage},
-    serialize::binary::{BinDecodable, BinDecoder},
 };
 #[cfg(feature = "__dnssec")]
 use hickory_server::{Server, server::Udp};
@@ -59,20 +59,15 @@ pub struct TestClientStream {
 }
 
 impl TestClientStream {
-    pub fn new(
-        catalog: Arc<Mutex<Catalog>>,
-    ) -> (
-        BoxFuture<'static, Result<Self, NetError>>,
-        BufDnsStreamHandle,
-    ) {
+    pub fn new(catalog: Arc<Mutex<Catalog>>) -> (Self, BufDnsStreamHandle) {
         let (message_sender, outbound_messages) = BufDnsStreamHandle::new(([0, 0, 0, 0], 0).into());
-
-        let stream = Box::pin(future::ok(Self {
-            catalog,
-            outbound_messages,
-        }));
-
-        (stream, message_sender)
+        (
+            Self {
+                catalog,
+                outbound_messages,
+            },
+            message_sender,
+        )
     }
 }
 
