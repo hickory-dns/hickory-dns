@@ -34,7 +34,7 @@ zone = "example.com"
 ## to limit this set for performance reasons.
 
 ## The store for this zone
-[zones.stores]
+[zones.store]
 type = "sqlite"
 zone_path = "example.com.zone"
 journal_path = "example.com_dnssec_update.jrnl"

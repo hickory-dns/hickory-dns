@@ -144,7 +144,7 @@ fn test_parse_zone_keys() {
         "
 [[zones]]
 zone = \"example.com\"
-[zones.stores]
+[zones.store]
 type = \"file\"
 zone_path = \"example.com.zone\"
 
@@ -460,7 +460,7 @@ fn test_reject_unknown_fields() {
                 skip = true;
             }
 
-            let Some(store) = zone.get("stores") else {
+            let Some(store) = zone.get("store") else {
                 continue;
             };
 
@@ -555,7 +555,7 @@ fn blocklist_store_error_message() {
         r#"[[zones]]
                zone = "."
 
-               [zones.stores]
+               [zones.store]
                type = "blocklist""#,
     )
     .unwrap_err();
@@ -569,7 +569,7 @@ fn single_store_config_error_message() {
         r#"[[zones]]
                zone = "."
 
-               [zones.stores]
+               [zones.store]
                ype = "forward""#,
     ) {
         Ok(val) => panic!("expected error value; got ok: {val:?}"),
@@ -584,10 +584,10 @@ fn nested_store_config_error_message() {
         r#"[[zones]]
                zone = "."
 
-               [zones.stores]
+               [zones.store]
                type = "forward"
 
-               [[zones.stores.name_servers]]
+               [[zones.store.name_servers]]
                ip = "1.1.1.1"
                trust_negative_responses = false
                connections = [
@@ -600,12 +600,28 @@ fn nested_store_config_error_message() {
 }
 
 #[test]
+fn reject_old_stores_key() {
+    for header in ["[zones.stores]", "[[zones.stores]]"] {
+        let error = Config::from_toml(&format!(
+            r#"[[zones]]
+               zone = "localhost"
+
+               {header}
+               type = "file"
+               zone_path = "default/localhost.zone""#,
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("`stores` has been renamed"));
+    }
+}
+
+#[test]
 fn reject_store_array() {
     let error = Config::from_toml(
         r#"[[zones]]
                zone = "localhost"
 
-               [[zones.stores]]
+               [[zones.store]]
                type = "file"
                zone_path = "default/localhost.zone""#,
     )
@@ -621,7 +637,7 @@ fn reject_file_with_store() {
                zone = "localhost"
                file = "default/localhost.zone"
 
-               [zones.stores]
+               [zones.store]
                type = "{store_type}"
                zone_path = "default/localhost.zone"
                {journal}"#,
@@ -649,7 +665,7 @@ fn file_store_zone_path() {
         r#"[[zones]]
                zone = "localhost"
 
-               [zones.stores]
+               [zones.store]
                type = "file"
                zone_path = "default/localhost.zone""#,
     ) {

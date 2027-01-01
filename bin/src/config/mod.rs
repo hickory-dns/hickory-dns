@@ -290,11 +290,17 @@ impl<'de> Deserialize<'de> for ZoneConfig {
             return Err(de::Error::missing_field("zone"));
         };
 
-        let store_type = match table.get("stores") {
+        if table.contains_key("stores") {
+            return Err(de::Error::custom(
+                "`stores` has been renamed; use a single `[zones.store]` section",
+            ));
+        }
+
+        let store_type = match table.get("store") {
             Some(toml::Value::Array(_)) => {
                 return Err(de::Error::custom(
                     "a zone can only have a single store; \
-                     use `[zones.stores]` instead of `[[zones.stores]]`",
+                     use `[zones.store]` instead of `[[zones.store]]`",
                 ));
             }
             Some(store) => store.get("type").and_then(toml::Value::as_str),
@@ -334,7 +340,7 @@ impl<'de> Deserialize<'de> for ZoneConfig {
         if let Some(zone_path) = file {
             let ServerStoreConfig::Default = config.store else {
                 return Err(de::Error::custom(
-                    "cannot use both `file` and `[zones.stores]` in the same zone",
+                    "cannot use both `file` and `[zones.store]` in the same zone",
                 ));
             };
 
@@ -396,7 +402,7 @@ pub(crate) struct ServerZoneConfig {
     #[cfg(feature = "__dnssec")]
     pub nx_proof_kind: Option<NxProofKind>,
     /// Store configuration, which may be left out if the zone has a `file`
-    #[serde(default, rename = "stores")]
+    #[serde(default)]
     pub store: ServerStoreConfig,
 }
 
@@ -448,7 +454,7 @@ impl ServerZoneConfig {
                  which was not enabled when this binary was built",
             )),
             ServerStoreConfig::Default => Err(anyhow::Error::msg(
-                "zone needs either a `file` or a `[zones.stores]` section",
+                "zone needs either a `file` or a `[zones.store]` section",
             )),
         }
     }
@@ -491,7 +497,6 @@ impl ServerZoneConfig {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExternalZoneConfig {
     /// Store configuration
-    #[serde(rename = "stores")]
     pub store: ExternalStoreConfig,
 }
 

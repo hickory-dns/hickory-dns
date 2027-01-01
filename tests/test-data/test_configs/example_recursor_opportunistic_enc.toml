@@ -27,7 +27,7 @@ file = "default/0.zone"
 ##  queries for "www.example.com" or "example.com" would be recursively queried.
 zone = "."
 
-[zones.stores]
+[zones.store]
 type = "recursor"
 roots = "default/root.zone"
 ns_cache_size = 1024
@@ -76,11 +76,11 @@ deny_server = ["0.0.0.0/8", "127.0.0.0/8", "::/128", "::1/128"]
 ## See RFC 9539 for more information.
 
 ## Simple default config:
-# [zones.stores.opportunistic_encryption]
+# [zones.store.opportunistic_encryption]
 # enabled = {}
 
 ## Customized config:
-[zones.stores.opportunistic_encryption.enabled]
+[zones.store.opportunistic_encryption.enabled]
 # How long the recursive resolver remembers a successful encrypted transport connection (seconds)
 persistence_period = 259200
 # How long the recursive resolver remembers a failed encrypted transport connection (seconds).
@@ -94,11 +94,11 @@ persistence = { path = "opp_enc_state.toml", save_interval = 600 }
 
 ## cache_policy: set the minimum/maximum TTL for positive/negative responses.
 ## This can be set for all queries and for specific query types.
-[zones.stores.cache_policy.default]
+[zones.store.cache_policy.default]
 positive_max_ttl = 86400
 
-[zones.stores.cache_policy.A]
+[zones.store.cache_policy.A]
 positive_max_ttl = 3600
 
-[zones.stores.cache_policy.AAAA]
+[zones.store.cache_policy.AAAA]
 positive_max_ttl = 3600

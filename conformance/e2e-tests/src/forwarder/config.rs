@@ -86,12 +86,12 @@ group = "nogroup"
 [[zones]]
 zone = "."
 
-[zones.stores]
+[zones.store]
 type = "forward"
 options.allow_answers = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
 options.edns_payload_len = 1234
 
-[[zones.stores.name_servers]]
+[[zones.store.name_servers]]
 ip = "{{resolver}}"
 trust_negative_responses = true
 connections = [ { protocol = { type = "udp" } } ]
