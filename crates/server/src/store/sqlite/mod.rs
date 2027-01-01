@@ -1036,25 +1036,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
             .await
     }
 
-    async fn search(
-        &self,
-        request: &Request,
-        lookup_options: LookupOptions,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        if request.query().query_type() == RecordType::AXFR {
-            return (
-                LookupControlFlow::Break(Err(LookupError::NetError(
-                    "AXFR must be handled with ZoneHandler::zone_transfer()".into(),
-                ))),
-                None,
-            );
-        }
-
-        let (search, _) = self.in_memory.search(request, lookup_options).await;
-
-        (search, None)
-    }
-
     async fn zone_transfer(
         &self,
         request: &Request,

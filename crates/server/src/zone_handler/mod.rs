@@ -68,37 +68,6 @@ pub trait ZoneHandler: Send + Sync {
         lookup_options: LookupOptions,
     ) -> LookupControlFlow<AuthLookup>;
 
-    /// Using the specified query, perform a lookup against this zone.
-    ///
-    /// # Arguments
-    ///
-    /// * `request` - the query to perform the lookup with.
-    /// * `lookup_options` - Query-related lookup options (e.g., DNSSEC DO bit, supported hash
-    ///                      algorithms, etc.)
-    ///
-    /// # Return value
-    ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
-    ///
-    /// An optional `ResponseSigner` to use to sign the response returned to the client.
-    async fn search(
-        &self,
-        request: &Request,
-        lookup_options: LookupOptions,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        let query = request.query();
-        (
-            self.lookup(
-                query.name(),
-                query.query_type(),
-                Some(request),
-                lookup_options,
-            )
-            .await,
-            None,
-        )
-    }
-
     /// Returns all records in the zone.
     ///
     /// This will return `None` if the next zone handler in the zone handler chain should be used instead.

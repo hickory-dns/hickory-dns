@@ -21,6 +21,8 @@ use hickory_server::{
     zone_handler::{LookupError, LookupOptions, ZoneHandler},
 };
 
+use super::search;
+
 const TEST_METADATA: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Query);
 
 pub fn test_a_lookup(handler: impl ZoneHandler) {
@@ -34,9 +36,7 @@ pub fn test_a_lookup(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let a = lookup
         .into_iter()
@@ -109,9 +109,7 @@ pub fn test_ns_lookup(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let additionals = lookup.additionals().expect("no additionals in response");
     let ns = lookup
@@ -142,9 +140,7 @@ pub fn test_mx(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let additionals = lookup.additionals().expect("no additionals in response");
     let mx = lookup
@@ -192,9 +188,7 @@ pub fn test_mx_to_null(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     // In this case there should be no additional records
     assert!(lookup.additionals().is_none());
@@ -224,9 +218,7 @@ pub fn test_cname(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let cname = lookup
         .into_iter()
@@ -250,9 +242,7 @@ pub fn test_cname_alias(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     // CNAME chasing should place both the CNAME and the target A record in the
     // answer section, with no additionals.
@@ -294,9 +284,7 @@ pub fn test_cname_chain(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     // CNAME chasing should place the full chain in the answer section, with no
     // additionals.
@@ -350,9 +338,7 @@ pub fn test_cname_query_on_chain(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     assert!(
         lookup.additionals().is_none(),
@@ -390,9 +376,7 @@ pub fn test_aname(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let aname = lookup
         .into_iter()
@@ -444,9 +428,7 @@ pub fn test_aname_a_lookup(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let additionals = lookup.additionals().expect("no additionals for aname");
 
@@ -490,9 +472,7 @@ pub fn test_aname_chain(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let additionals = lookup.additionals().expect("no additionals");
 
@@ -565,9 +545,7 @@ pub fn test_dots_in_name(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let record = lookup
         .into_iter()
@@ -593,9 +571,7 @@ pub fn test_dots_in_name(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap_err();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap_err();
 
     assert!(
         matches!(lookup, LookupError::NameExists),
@@ -613,9 +589,7 @@ pub fn test_dots_in_name(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap_err();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap_err();
 
     assert!(matches!(lookup, LookupError::NameExists));
 
@@ -633,9 +607,7 @@ pub fn test_dots_in_name(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap_err();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap_err();
 
     assert!(lookup.is_nx_domain());
 }
@@ -655,9 +627,7 @@ pub fn test_wildcard(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let record = lookup
         .into_iter()
@@ -685,8 +655,7 @@ pub fn test_wildcard(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::default())
         .expect("lookup of www.wildcard.example.com. failed");
 
     let record = lookup
@@ -720,8 +689,7 @@ pub fn test_wildcard_subdomain(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::default())
         .expect("lookup of subdomain.www.wildcard.example.com. failed");
 
     let record = lookup
@@ -758,8 +726,7 @@ pub fn test_wildcard_chain(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::default())
         .expect("lookup of www.wildcard.example.com. failed");
 
     // CNAME chasing puts the full chain in the answer section
@@ -802,9 +769,7 @@ pub fn test_wildcard_a(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let record = lookup
         .into_iter()
@@ -832,8 +797,7 @@ pub fn test_wildcard_a(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::default())
         .expect("lookup of www.awildcard.example.com. failed");
 
     let record = lookup
@@ -870,8 +834,7 @@ pub fn test_wildcard_a_subdomain(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::default())
         .expect("lookup of subdomain.www.awildcard.example.com. failed");
 
     let record = lookup
@@ -907,9 +870,7 @@ pub fn test_srv(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
     let additionals = lookup.additionals().expect("no additionals in response");
 
@@ -961,9 +922,9 @@ pub fn test_invalid_lookup(handler: impl ZoneHandler) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::default()));
+    let lookup = search(&handler, &request, LookupOptions::default());
 
-    let err = lookup.0.expect_err("Lookup for www.google.com succeeded");
+    let err = lookup.expect_err("Lookup for www.google.com succeeded");
     match err {
         LookupError::ResponseCode(code) => assert_eq!(code, ResponseCode::Refused),
         _ => panic!("invalid error enum variant"),

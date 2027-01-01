@@ -480,34 +480,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
         )))
     }
 
-    async fn search(
-        &self,
-        request: &Request,
-        lookup_options: LookupOptions,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        let query = request.query();
-        debug!(?query, "searching InMemoryZoneHandler");
-
-        let lookup_name = query.name();
-        let record_type: RecordType = query.query_type();
-
-        // perform the actual lookup
-        match record_type {
-            RecordType::AXFR => (
-                LookupControlFlow::Break(Err(LookupError::NetError(
-                    "AXFR must be handled with ZoneHandler::zone_transfer()".into(),
-                ))),
-                None,
-            ),
-            // A standard Lookup path
-            _ => (
-                self.lookup(lookup_name, record_type, Some(request), lookup_options)
-                    .await,
-                None,
-            ),
-        }
-    }
-
     async fn zone_transfer(
         &self,
         request: &Request,

@@ -22,6 +22,8 @@ use hickory_server::{
     zone_handler::{DnssecZoneHandler, LookupOptions, ZoneHandler},
 };
 
+use super::search;
+
 const TEST_HEADER: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Query);
 
 pub fn test_a_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
@@ -35,9 +37,7 @@ pub fn test_a_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::for_dnssec()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::for_dnssec()).unwrap();
 
     let (a_records, other_records): (Vec<_>, Vec<_>) = lookup
         .into_iter()
@@ -139,9 +139,7 @@ pub fn test_aname_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::for_dnssec()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::for_dnssec()).unwrap();
 
     let (a_records, other_records): (Vec<_>, Vec<_>) = lookup
         .into_iter()
@@ -172,8 +170,7 @@ pub fn test_wildcard(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::for_dnssec()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::for_dnssec())
         .expect("lookup of www.wildcard.example.com. failed");
 
     let (cname_records, other_records): (Vec<_>, Vec<_>) = lookup
@@ -211,8 +208,7 @@ pub fn test_wildcard_subdomain(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::for_dnssec()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::for_dnssec())
         .expect("lookup of subdomain.www.wildcard.example.com. failed");
 
     let (cname_records, other_records): (Vec<_>, Vec<_>) = lookup

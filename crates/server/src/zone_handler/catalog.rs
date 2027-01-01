@@ -259,8 +259,14 @@ async fn lookup(
 
         // Wait so we can determine if we need to fire a request to the next zone handler in a
         // chained configuration if the current zone handler declines to answer.
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-        let (result, signer) = handler.search(request, lookup_options).await;
+        let result = handler
+            .lookup(
+                query.name(),
+                query.query_type(),
+                Some(request),
+                lookup_options,
+            )
+            .await;
         #[cfg(feature = "metrics")]
         metrics.update_zone_lookup(handler.as_ref(), &result);
 
@@ -284,8 +290,7 @@ async fn lookup(
             ),
         };
 
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
-        let mut message_response = MessageResponseBuilder::new(
+        let message_response = MessageResponseBuilder::new(
             &request.queries,
             request.response_edns.as_ref(),
             request.max_payload_size(),
@@ -297,35 +302,6 @@ async fn lookup(
             iter::empty(),
             response_message.additionals.iter(),
         );
-
-        #[cfg(feature = "__dnssec")]
-        if let Some(signer) = signer {
-            let mut tbs_response_buf = Vec::with_capacity(512);
-            let mut encoder = BinEncoder::new(&mut tbs_response_buf);
-            let tbs_response = MessageResponseBuilder::new(
-                &request.queries,
-                request.response_edns.as_ref(),
-                request.max_payload_size(),
-            )
-            .build(
-                response_message.metadata,
-                response_message.answers.iter(),
-                response_message.authorities.iter(),
-                iter::empty(),
-                response_message.additionals.iter(),
-            );
-            if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
-                error!(%error, "error encoding response");
-                return error_response(request, ResponseCode::ServFail);
-            }
-            match signer.sign(&tbs_response_buf) {
-                Ok(signature) => message_response.set_signature(signature),
-                Err(error) => {
-                    error!(%error, "error signing response");
-                    return error_response(request, ResponseCode::ServFail);
-                }
-            }
-        }
 
         #[cfg(feature = "metrics")]
         metrics.update_request_response(query, response_message.answers.iter());

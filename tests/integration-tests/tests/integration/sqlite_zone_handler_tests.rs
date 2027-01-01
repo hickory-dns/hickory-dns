@@ -70,9 +70,13 @@ async fn test_search() {
     .unwrap();
 
     let result = example
-        .search(&request, LookupOptions::default())
+        .lookup(
+            request.query().name(),
+            request.query().query_type(),
+            Some(&request),
+            LookupOptions::default(),
+        )
         .await
-        .0
         .unwrap();
     if !result.is_empty() {
         let record = result.iter().next().unwrap();
@@ -100,9 +104,13 @@ async fn test_search_www() {
     .unwrap();
 
     let result = example
-        .search(&request, LookupOptions::default())
+        .lookup(
+            request.query().name(),
+            request.query().query_type(),
+            Some(&request),
+            LookupOptions::default(),
+        )
         .await
-        .0
         .unwrap();
     if !result.is_empty() {
         let record = result.iter().next().unwrap();

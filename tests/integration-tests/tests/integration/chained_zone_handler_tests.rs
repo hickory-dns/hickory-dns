@@ -4,7 +4,7 @@ use hickory_integration::into_message;
 use hickory_net::{runtime::TokioTime, xfer::Protocol};
 use hickory_proto::{
     LowerName, Message, MessageType, Name, Query, ResponseCode,
-    rr::{RData, Record, RecordSet, RecordType, TSigResponseContext, rdata::A},
+    rr::{RData, Record, RecordSet, RecordType, rdata::A},
     serialize::binary::BinEncodable,
 };
 #[cfg(feature = "__dnssec")]
@@ -180,24 +180,6 @@ impl ZoneHandler for TestZoneHandler {
             panic!("reached end of records without a match");
         };
         res
-    }
-
-    async fn search(
-        &self,
-        request: &Request,
-        lookup_options: LookupOptions,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        let query = request.query();
-        (
-            self.lookup(
-                query.name(),
-                query.query_type(),
-                Some(request),
-                lookup_options,
-            )
-            .await,
-            None,
-        )
     }
 
     fn metrics_label(&self) -> &'static str {
