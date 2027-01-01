@@ -285,62 +285,56 @@ impl<'r> BinDecodable<'r> for Record<RData> {
         //                 resource record pertains.
         let name_labels: Name = Name::read(decoder)?;
 
-        // TYPE            two octets containing one of the RR TYPE codes.
-        let record_type: RecordType = RecordType::read(decoder)?;
+        // TYPE (2) + CLASS (2) + TTL (4) + RDLENGTH (2) = 10 fixed octets.
+        let fixed = decoder
+            .read_array::<10>()?
+            .unverified(/*type, class, ttl, and rd_length verified below*/);
+        let record_type = RecordType::from(u16::from_be_bytes([fixed[0], fixed[1]]));
 
         #[cfg(feature = "mdns")]
         let mut mdns_cache_flush = false;
 
+        if record_type == RecordType::OPT && !name_labels.is_root() {
+            return Err(DecodeError::EdnsNameNotRoot(Box::new(name_labels)));
+        }
+
+        let class_raw = u16::from_be_bytes([fixed[2], fixed[3]]);
+
         // CLASS           two octets containing one of the RR CLASS codes.
         let class: DNSClass = if record_type == RecordType::OPT {
-            // verify that the OPT record is Root
-            if !name_labels.is_root() {
-                return Err(DecodeError::EdnsNameNotRoot(Box::new(name_labels)));
-            }
-
             //  DNS Class is overloaded for OPT records in EDNS - RFC 6891
-            DNSClass::for_opt(
-                decoder.read_u16()?.unverified(/*restricted to a min of 512 in for_opt*/),
-            )
+            DNSClass::for_opt(class_raw)
         } else {
             #[cfg(not(feature = "mdns"))]
             {
-                DNSClass::read(decoder)?
+                DNSClass::from(class_raw)
             }
 
             #[cfg(feature = "mdns")]
             {
-                let dns_class_value =
-                    decoder.read_u16()?.unverified(/*DNSClass::from_u16 will verify the value*/);
-                if dns_class_value & MDNS_ENABLE_CACHE_FLUSH > 0 {
+                if class_raw & MDNS_ENABLE_CACHE_FLUSH > 0 {
                     mdns_cache_flush = true;
-                    DNSClass::from(dns_class_value & !MDNS_ENABLE_CACHE_FLUSH)
+                    DNSClass::from(class_raw & !MDNS_ENABLE_CACHE_FLUSH)
                 } else {
-                    DNSClass::from(dns_class_value)
+                    DNSClass::from(class_raw)
                 }
             }
         };
 
         // TTL             a 32 bit signed integer that specifies the time interval
         //                that the resource record may be cached before the source
-        //                of the information should again be consulted.  Zero
-        //                values are interpreted to mean that the RR can only be
-        //                used for the transaction in progress, and should not be
-        //                cached.  For example, SOA records are always distributed
-        //                with a zero TTL to prohibit caching.  Zero values can
-        //                also be used for extremely volatile data.
-        // note: u32 seems more accurate given that it can only be positive
-        let ttl: u32 = decoder.read_u32()?.unverified(/*any u32 is valid*/);
+        //                of the information should again be consulted.
+        let ttl: u32 = u32::from_be_bytes([fixed[4], fixed[5], fixed[6], fixed[7]]);
 
         // RDLENGTH        an unsigned 16 bit integer that specifies the length in
         //                octets of the RDATA field.
-        let rd_length = decoder
-            .read_u16()?
-            .verify_unwrap(|u| (*u as usize) <= decoder.len())
-            .map_err(|u| DecodeError::IncorrectRDataLengthRead {
+        let rd_length = u16::from_be_bytes([fixed[8], fixed[9]]);
+        if (rd_length as usize) > decoder.len() {
+            return Err(DecodeError::IncorrectRDataLengthRead {
                 read: decoder.len(),
-                len: u as usize,
-            })?;
+                len: rd_length as usize,
+            });
+        }
 
         // this is to handle updates, RFC 2136, which uses 0 to indicate certain aspects of pre-requisites.
         // Null represents any data. The caller should validate whether this is allowed.

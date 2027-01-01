@@ -23,7 +23,7 @@ use tinyvec::TinyVec;
 
 use crate::error::{ProtoError, ProtoResult};
 use crate::serialize::binary::{
-    BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, NameEncoding, Restrict,
+    BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, NameEncoding,
 };
 use crate::serialize::txt::ParseError;
 
@@ -284,7 +284,13 @@ impl Name {
         Ok(self)
     }
 
-    /// Creates a new Name with all labels lowercased
+    /// Converts the name to ASCII lowercase in place.
+    #[inline]
+    pub(crate) fn make_ascii_lowercase(&mut self) {
+        self.label_data.make_ascii_lowercase();
+    }
+
+    /// Returns a new Name with all labels lowercased
     ///
     /// # Examples
     ///
@@ -1223,140 +1229,81 @@ impl<'r> BinDecodable<'r> for Name {
     ///
     /// The maximum length of a name is 255 octets, and the maximum length of each label is 63.
     fn read(decoder: &mut BinDecoder<'r>) -> Result<Self, DecodeError> {
-        let mut name = Self::default();
-        read_inner(decoder, &mut name)?;
-        Ok(name)
+        read_inner(decoder)
     }
 }
 
-fn read_inner(decoder: &mut BinDecoder<'_>, name: &mut Name) -> Result<(), DecodeError> {
-    let mut state: LabelParseState = LabelParseState::LabelLengthOrPointer;
-    let mut ptr_max_idx = None;
+fn read_inner(decoder: &mut BinDecoder<'_>) -> Result<Name, DecodeError> {
+    let mut name = Name::new();
+    // Encoded wire length starts at 1 for the terminating root label.
+    let mut encoded_len = 1usize;
+
+    let mut ptr_max_idx = usize::MAX;
     let mut decoder_tmp;
     let mut decoder = &mut *decoder;
     let mut name_start = decoder.index();
 
-    // assume all chars are utf-8. We're doing byte-by-byte operations, no endianness issues...
-    // reserved: (1000 0000 aka 0800) && (0100 0000 aka 0400)
-    // pointer: (slice == 1100 0000 aka C0) & C0 == true, then 03FF & slice = offset
-    // label: 03FF & slice = length; slice.next(length) = label
-    // root: 0000
+    // RFC 1035 Section 3.1 & 4.1.4:
+    //   00xxxxxx (0x00)       -> root terminator
+    //   00xxxxxx (0x01..=0x3F)-> label length (1..=63 octets)
+    //   11xxxxxx (0xC0..=0xFF)-> 14-bit compression pointer offset
+    //   01xxxxxx / 10xxxxxx   -> reserved / unrecognized
     loop {
-        // this protects against overlapping labels when chasing pointers
-        if let Some(max_idx) = ptr_max_idx {
-            if decoder.index() >= max_idx {
-                return Err(DecodeError::LabelOverlapsWithOther {
-                    label: name_start,
-                    other: max_idx,
-                });
-            }
+        // Protect against overlapping labels when chasing pointers.
+        if decoder.index() >= ptr_max_idx {
+            return Err(DecodeError::LabelOverlapsWithOther {
+                label: name_start,
+                other: ptr_max_idx,
+            });
         }
 
-        state = match state {
-            LabelParseState::LabelLengthOrPointer => {
-                // determine what the next label is
-                match decoder
-                    .peek()
-                    .map(Restrict::unverified /*verified in this usage*/)
-                {
-                    Some(0) => {
-                        // RFC 1035 Section 3.1 - Name space definitions
-                        //
-                        // Domain names in messages are expressed in terms of a sequence of labels.
-                        // Each label is represented as a one octet length field followed by that
-                        // number of octets.  **Since every domain name ends with the null label of
-                        // the root, a domain name is terminated by a length byte of zero.**  The
-                        // high order two bits of every length octet must be zero, and the
-                        // remaining six bits of the length field limit the label to 63 octets or
-                        // less.
-                        name.set_fqdn(true);
-                        // need to pop() the 0 off the stack...
-                        decoder.pop()?;
-                        break;
-                    }
-                    None => {
-                        // Valid names on the wire should end in a 0-octet, signifying the end of
-                        // the name. If the last byte wasn't 00, the name is invalid.
-                        return Err(DecodeError::InsufficientBytes);
-                    }
-                    Some(byte) if byte & 0b1100_0000 == 0b1100_0000 => LabelParseState::Pointer,
-                    Some(byte) if byte & 0b1100_0000 == 0b0000_0000 => LabelParseState::Label,
-                    Some(byte) => return Err(DecodeError::UnrecognizedLabelCode(byte)),
+        let byte = decoder
+            .pop()?
+            .unverified(/*label length or pointer tag checked below*/);
+
+        match byte {
+            0 => {
+                name.set_fqdn(true);
+                break;
+            }
+            1..=63 => {
+                let len = byte as usize;
+                let new_encoded_len = encoded_len + len + 1;
+                if new_encoded_len > Name::MAX_LENGTH {
+                    return Err(DecodeError::DomainNameTooLong(new_encoded_len));
                 }
-            }
-            // labels must have a maximum length of 63
-            LabelParseState::Label => {
+
                 let label = decoder
-                    .read_character_data()?
-                    .verify_unwrap(|l| l.len() <= 63)
-                    .map_err(|l| DecodeError::LabelBytesTooLong(l.len()))?;
-
-                name.extend_name(label)
-                    .map_err(|_| DecodeError::DomainNameTooLong(label.len()))?;
-
-                // reset to collect more data
-                LabelParseState::LabelLengthOrPointer
+                    .read_slice(len)?
+                    .unverified(/*raw DNS label bytes*/);
+                name.label_data.extend_from_slice(label);
+                name.label_ends.push(name.label_data.len() as u8);
+                encoded_len = new_encoded_len;
             }
-            //         4.1.4. Message compression
-            //
-            // In order to reduce the size of messages, the domain system utilizes a
-            // compression scheme which eliminates the repetition of domain names in a
-            // message.  In this scheme, an entire domain name or a list of labels at
-            // the end of a domain name is replaced with a pointer to a prior occurrence
-            // of the same name.
-            //
-            // The pointer takes the form of a two octet sequence:
-            //
-            //     +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
-            //     | 1  1|                OFFSET                   |
-            //     +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
-            //
-            // The first two bits are ones.  This allows a pointer to be distinguished
-            // from a label, since the label must begin with two zero bits because
-            // labels are restricted to 63 octets or less.  (The 10 and 01 combinations
-            // are reserved for future use.)  The OFFSET field specifies an offset from
-            // the start of the message (i.e., the first octet of the ID field in the
-            // domain header).  A zero offset specifies the first byte of the ID field,
-            // etc.
-            LabelParseState::Pointer => {
-                let pointer_location = decoder.index();
-                let location = decoder
-                    .read_u16()?
-                    .map(|u| {
-                        // get rid of the two high order bits, they are markers for length or pointers
-                        u & 0x3FFF
-                    })
-                    .verify_unwrap(|ptr| {
-                        // all labels must appear "prior" to this Name
-                        (*ptr as usize) < name_start
-                    })
-                    .map_err(|e| DecodeError::PointerNotPriorToLabel {
+            0b1100_0000..=0b1111_1111 => {
+                let pointer_location = decoder.index() - 1;
+                let lo = decoder
+                    .pop()?
+                    .unverified(/*pointer offset verified below*/);
+                let ptr = u16::from_be_bytes([byte & 0b0011_1111, lo]);
+                if (ptr as usize) >= name_start {
+                    return Err(DecodeError::PointerNotPriorToLabel {
                         idx: pointer_location,
-                        ptr: e,
-                    })?;
+                        ptr,
+                    });
+                }
 
-                // chase the pointer
-                ptr_max_idx = Some(name_start);
-                decoder_tmp = decoder.clone(location);
+                // Chase the pointer; subsequent labels must precede `name_start`.
+                ptr_max_idx = name_start;
+                decoder_tmp = decoder.clone(ptr);
                 decoder = &mut decoder_tmp;
-                name_start = decoder.index();
-                LabelParseState::LabelLengthOrPointer
+                name_start = ptr as usize;
             }
-        };
-
-        // Early check for names that are definitely too long:
-        let len = name.encoded_len();
-        if len > 255 {
-            return Err(DecodeError::DomainNameTooLong(len));
+            _ => return Err(DecodeError::UnrecognizedLabelCode(byte)),
         }
     }
 
-    let len = name.encoded_len();
-    if len > 255 {
-        return Err(DecodeError::DomainNameTooLong(len));
-    }
-
-    Ok(())
+    Ok(name)
 }
 
 impl fmt::Display for Name {
@@ -1410,13 +1357,6 @@ impl Ord for Name {
     fn cmp(&self, other: &Self) -> Ordering {
         self.cmp_with_f::<CaseInsensitive>(other)
     }
-}
-
-/// This is the list of states for the label parsing state machine
-enum LabelParseState {
-    LabelLengthOrPointer, // basically the start of the FSM
-    Label,                // storing length of the label, must be < 63
-    Pointer,              // location of pointer in slice,
 }
 
 impl FromStr for Name {

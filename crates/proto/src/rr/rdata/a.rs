@@ -98,14 +98,8 @@ impl BinEncodable for A {
 
 impl<'r> BinDecodable<'r> for A {
     fn read(decoder: &mut BinDecoder<'r>) -> Result<Self, DecodeError> {
-        // TODO: would this be more efficient as a single u32 read?
-        Ok(Ipv4Addr::new(
-            decoder.pop()?.unverified(/*valid as any u8*/),
-            decoder.pop()?.unverified(/*valid as any u8*/),
-            decoder.pop()?.unverified(/*valid as any u8*/),
-            decoder.pop()?.unverified(/*valid as any u8*/),
-        )
-        .into())
+        let octets = decoder.read_array::<4>()?.unverified(/*valid as any [u8; 4]*/);
+        Ok(Ipv4Addr::from(octets).into())
     }
 }
 

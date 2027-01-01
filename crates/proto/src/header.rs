@@ -111,9 +111,10 @@ impl BinEncodable for Header {
 
 impl<'r> BinDecodable<'r> for Header {
     fn read(decoder: &mut BinDecoder<'r>) -> Result<Self, DecodeError> {
-        let id = decoder.read_u16()?.unverified(/*it is valid for this to be any u16*/);
+        let bytes = decoder.read_array::<12>()?.unverified(/*header fields verified below*/);
+        let id = u16::from_be_bytes([bytes[0], bytes[1]]);
 
-        let q_opcd_a_t_r = decoder.pop()?.unverified(/*used as a bitfield, this is safe*/);
+        let q_opcd_a_t_r = bytes[2];
         // if the first bit is set
         let message_type = if (0b1000_0000 & q_opcd_a_t_r) == 0b1000_0000 {
             MessageType::Response
@@ -126,7 +127,7 @@ impl<'r> BinDecodable<'r> for Header {
         let truncation = (0b0000_0010 & q_opcd_a_t_r) == 0b0000_0010;
         let recursion_desired = (0b0000_0001 & q_opcd_a_t_r) == 0b0000_0001;
 
-        let r_z_ad_cd_rcod = decoder.pop()?.unverified(/*used as a bitfield, this is safe*/); // fail fast...
+        let r_z_ad_cd_rcod = bytes[3];
 
         let recursion_available = (0b1000_0000 & r_z_ad_cd_rcod) == 0b1000_0000;
         let authentic_data = (0b0010_0000 & r_z_ad_cd_rcod) == 0b0010_0000;
@@ -148,10 +149,10 @@ impl<'r> BinDecodable<'r> for Header {
         };
 
         let counts = HeaderCounts {
-            queries: decoder.read_u16()?.unverified(/*this must be verified when reading queries*/),
-            answers: decoder.read_u16()?.unverified(/*this must be verified when reading answers*/),
-            authorities: decoder.read_u16()?.unverified(/*this must be verified when reading answers*/),
-            additionals: decoder.read_u16()?.unverified(/*this must be verified when reading answers*/),
+            queries: u16::from_be_bytes([bytes[4], bytes[5]]),
+            answers: u16::from_be_bytes([bytes[6], bytes[7]]),
+            authorities: u16::from_be_bytes([bytes[8], bytes[9]]),
+            additionals: u16::from_be_bytes([bytes[10], bytes[11]]),
         };
 
         Ok(Self { metadata, counts })
