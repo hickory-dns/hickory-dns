@@ -485,15 +485,15 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
         request: &Request,
         lookup_options: LookupOptions,
         _now: u64,
-    ) -> Option<(
+    ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    )> {
+    ) {
         let query = request.query();
         if query.query_type() == RecordType::AXFR {
             // TODO: support more advanced AXFR options
             if !matches!(self.axfr_policy, AxfrPolicy::AllowAll) {
-                return Some((Err(LookupError::from(ResponseCode::Refused)), None));
+                return (Err(LookupError::from(ResponseCode::Refused)), None);
             }
         }
 
@@ -521,14 +521,14 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
             self.inner.read().await.records.values().cloned().collect(),
         );
 
-        Some((
+        (
             Ok(ZoneTransfer {
                 start_soa,
                 records,
                 end_soa,
             }),
             None,
-        ))
+        )
     }
 
     /// Return the NSEC records based on the given name

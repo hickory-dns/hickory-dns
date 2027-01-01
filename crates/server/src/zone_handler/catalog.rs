@@ -297,10 +297,7 @@ async fn zone_transfer(handler: &dyn ZoneHandler, request: &Request, now: u64) -
         "performing zone transfer"
     );
     #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-    let Some((result, signer)) = handler.zone_transfer(request, lookup_options, now).await else {
-        error!("zone handler did not handle zone transfer");
-        return error_response(request, ResponseCode::ServFail);
-    };
+    let (result, signer) = handler.zone_transfer(request, lookup_options, now).await;
 
     let mut response_meta = Metadata::response_from_request(&request.metadata);
     let zone_transfer = match result {

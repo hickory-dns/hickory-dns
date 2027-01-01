@@ -557,7 +557,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -577,7 +576,6 @@ async fn test_update() {
                     TokioTime::current_time()
                 )
                 .await
-                .unwrap()
                 .0
                 .unwrap()
                 .iter()
@@ -606,7 +604,6 @@ async fn test_update() {
                 TokioTime::current_time()
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -637,7 +634,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -673,7 +669,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -703,7 +698,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -750,7 +744,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -783,7 +776,6 @@ async fn test_update() {
                 TokioTime::current_time()
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -869,7 +861,6 @@ async fn test_update_tsig_valid() {
                 TokioTime::current_time()
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -952,7 +943,6 @@ async fn test_update_tsig_valid() {
             TokioTime::current_time(),
         )
         .await
-        .unwrap()
         .0
         .unwrap()
         .iter()
@@ -1197,8 +1187,7 @@ async fn test_zone_signing() {
             LookupOptions::for_dnssec(),
             TokioTime::current_time(),
         )
-        .await
-        .unwrap();
+        .await;
     let records = results.unwrap();
 
     assert!(
@@ -1456,7 +1445,6 @@ async fn test_axfr_allow_all() {
             TokioTime::current_time(),
         )
         .await
-        .unwrap()
         .0
         .unwrap();
 
@@ -1487,7 +1475,6 @@ async fn test_axfr_deny_all() {
             TokioTime::current_time(),
         )
         .await
-        .unwrap()
         .0
         .map(|_| ())
         .unwrap_err();
@@ -1522,7 +1509,6 @@ async fn test_axfr_deny_unsigned() {
             TokioTime::current_time(),
         )
         .await
-        .unwrap()
         .0
         .map(|_| ())
         .unwrap_err();
@@ -1566,8 +1552,7 @@ async fn test_axfr_allow_tsig_signed() {
             LookupOptions::default(),
             TokioTime::current_time(),
         )
-        .await
-        .unwrap();
+        .await;
 
     // We should get results back.
     assert_eq!(resp.unwrap().iter().count(), 12);

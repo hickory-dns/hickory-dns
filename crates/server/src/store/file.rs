@@ -153,10 +153,10 @@ impl ZoneHandler for FileZoneHandler {
         request: &Request,
         lookup_options: LookupOptions,
         now: u64,
-    ) -> Option<(
+    ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    )> {
+    ) {
         self.in_memory
             .zone_transfer(request, lookup_options, now)
             .await

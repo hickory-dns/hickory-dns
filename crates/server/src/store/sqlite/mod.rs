@@ -1041,23 +1041,23 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
         request: &Request,
         lookup_options: LookupOptions,
         now: u64,
-    ) -> Option<(
+    ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    )> {
+    ) {
         let (resp, signer) = self.authorize_axfr(request, now).await;
         if let Err(code) = resp {
             warn!(axfr_policy = ?self.axfr_policy, "rejected AXFR");
-            return Some((Err(LookupError::ResponseCode(code)), signer));
+            return (Err(LookupError::ResponseCode(code)), signer);
         }
         debug!(axfr_policy = ?self.axfr_policy, "authorized AXFR");
 
         let (zone_transfer, _) = self
             .in_memory
             .zone_transfer(request, lookup_options, now)
-            .await?;
+            .await;
 
-        Some((zone_transfer, signer))
+        (zone_transfer, signer)
     }
 
     /// Takes the UpdateMessage, extracts the Records, and applies the changes to the record set.

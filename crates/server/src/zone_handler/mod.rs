@@ -68,19 +68,17 @@ pub trait ZoneHandler: Send + Sync {
         lookup_options: LookupOptions,
     ) -> LookupControlFlow<AuthLookup>;
 
-    /// Returns all records in the zone.
-    ///
-    /// This will return `None` if the next zone handler in the zone handler chain should be used instead.
+    /// Returns all records in the zone
     async fn zone_transfer(
         &self,
         _request: &Request,
         _lookup_options: LookupOptions,
         _now: u64,
-    ) -> Option<(
+    ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    )> {
-        Some((Err(LookupError::from(ResponseCode::NotImp)), None))
+    ) {
+        (Err(LookupError::from(ResponseCode::NotImp)), None)
     }
 
     /// Perform a dynamic update of a zone
