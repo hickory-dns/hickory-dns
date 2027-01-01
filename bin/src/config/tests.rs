@@ -460,49 +460,39 @@ fn test_reject_unknown_fields() {
                 skip = true;
             }
 
-            let Some(stores) = zone.get("stores") else {
+            let Some(store) = zone.get("stores") else {
                 continue;
             };
 
-            let vec_stores: Vec<Value>;
-            let stores = if !stores.is_array() {
-                vec_stores = vec![stores.clone()];
-                &vec_stores
-            } else {
-                stores.as_array().unwrap()
-            };
+            let store = store.as_table().unwrap();
+            let _store_type = store.get("type").unwrap().as_str().unwrap();
 
-            for store in stores {
-                let store = store.as_table().unwrap();
-                let _store_type = store.get("type").unwrap().as_str().unwrap();
+            #[cfg(not(feature = "sqlite"))]
+            if _store_type == "sqlite" {
+                println!("skipping due to sqlite store");
+                skip = true;
+                break;
+            }
 
-                #[cfg(not(feature = "sqlite"))]
-                if _store_type == "sqlite" {
-                    println!("skipping due to sqlite store");
-                    skip = true;
-                    break;
-                }
+            #[cfg(not(feature = "resolver"))]
+            if _store_type == "forward" {
+                println!("skipping due to forward store");
+                skip = true;
+                break;
+            }
 
-                #[cfg(not(feature = "resolver"))]
-                if _store_type == "forward" {
-                    println!("skipping due to forward store");
-                    skip = true;
-                    break;
-                }
+            #[cfg(not(feature = "recursor"))]
+            if _store_type == "recursor" {
+                println!("skipping due to recursor store");
+                skip = true;
+                break;
+            }
 
-                #[cfg(not(feature = "recursor"))]
-                if _store_type == "recursor" {
-                    println!("skipping due to recursor store");
-                    skip = true;
-                    break;
-                }
-
-                #[cfg(not(feature = "__dnssec"))]
-                if store.contains_key("dnssec_policy") {
-                    println!("skipping due to dnssec_policy setting");
-                    skip = true;
-                    break;
-                }
+            #[cfg(not(feature = "__dnssec"))]
+            if store.contains_key("dnssec_policy") {
+                println!("skipping due to dnssec_policy setting");
+                skip = true;
+                break;
             }
         }
 
@@ -565,7 +555,7 @@ fn blocklist_store_error_message() {
         r#"[[zones]]
                zone = "."
 
-               [[zones.stores]]
+               [zones.stores]
                type = "blocklist""#,
     )
     .unwrap_err();
@@ -589,22 +579,12 @@ fn single_store_config_error_message() {
 
 #[cfg(feature = "resolver")]
 #[test]
-fn chained_store_config_error_message() {
+fn nested_store_config_error_message() {
     match toml::from_str::<Config>(
         r#"[[zones]]
                zone = "."
 
-               [[zones.stores]]
-               type = "forward"
-
-               [[zones.stores.name_servers]]
-               ip = "8.8.8.8"
-               trust_negative_responses = false
-               connections = [
-                   { protocol = { type = "udp" } },
-               ]
-
-               [[zones.stores]]
+               [zones.stores]
                type = "forward"
 
                [[zones.stores.name_servers]]
@@ -617,6 +597,20 @@ fn chained_store_config_error_message() {
         Ok(val) => panic!("expected error value; got ok: {val:?}"),
         Err(e) => assert!(e.to_string().contains("unknown field `rotocol`")),
     }
+}
+
+#[test]
+fn reject_store_array() {
+    let error = Config::from_toml(
+        r#"[[zones]]
+               zone = "localhost"
+
+               [[zones.stores]]
+               type = "file"
+               zone_path = "default/localhost.zone""#,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("single store"));
 }
 
 #[test]
@@ -664,9 +658,8 @@ fn file_store_zone_path() {
                 panic!("expected primary zone type");
             };
 
-            assert_eq!(config.stores.len(), 1);
             assert!(matches!(
-                    &config.stores[0],
+                    &config.store,
                 ServerStoreConfig::File(FileConfig { zone_path, .. }) if zone_path == Path::new("default/localhost.zone"),
             ));
         }

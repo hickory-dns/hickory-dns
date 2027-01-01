@@ -423,11 +423,11 @@ impl DnsServer {
             #[cfg(feature = "metrics")]
             config_metrics.increment_zone_metrics(&zone);
 
-            let handlers = zone
+            let handler = zone
                 .load(&zone_dir)
                 .await
                 .with_context(|| format!("could not load zone {zone_name}"))?;
-            catalog.upsert(zone_name.into(), handlers);
+            catalog.upsert(zone_name.into(), vec![handler]);
         }
 
         if udp_max_payload_size < 512 {

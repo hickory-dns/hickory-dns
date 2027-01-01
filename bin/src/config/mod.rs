@@ -16,11 +16,9 @@ use std::net::SocketAddr;
 #[cfg(unix)]
 use std::num::NonZero;
 use std::{
-    fmt, fs, io,
-    marker::PhantomData,
+    fs, io,
     net::{Ipv4Addr, Ipv6Addr},
     path::{Path, PathBuf},
-    slice,
     sync::Arc,
     time::Duration,
 };
@@ -40,7 +38,7 @@ use rustls::{
 // unused when every store feature is enabled.
 #[allow(unused_imports)]
 use serde::de::IgnoredAny;
-use serde::de::{self, DeserializeOwned, Error as _, MapAccess, SeqAccess, Visitor};
+use serde::de::{self, DeserializeOwned, Error as _};
 use serde::{self, Deserialize, Deserializer};
 use thiserror::Error;
 use tracing::{debug, info};
@@ -250,39 +248,28 @@ pub(crate) struct ZoneConfig {
 }
 
 impl ZoneConfig {
-    pub(crate) async fn load(self, zone_dir: &Path) -> anyhow::Result<Vec<Arc<dyn ZoneHandler>>> {
+    pub(crate) async fn load(self, zone_dir: &Path) -> anyhow::Result<Arc<dyn ZoneHandler>> {
         debug!("loading zone with config: {self:#?}");
 
         let zone_name = self.zone()?;
 
-        // load the zone and insert any configured zone handlers in the catalog.
-
-        let mut handlers: Vec<Arc<dyn ZoneHandler>> = vec![];
-        match self.zone_type_config {
+        let handler = match self.zone_type_config {
             ZoneTypeConfig::Authoritative(server_config) => {
                 debug!(
-                    "loading zone handlers for {zone_name} with stores {:?}",
-                    server_config.stores
+                    "loading zone handler for {zone_name} with store {:?}",
+                    server_config.store
                 );
 
-                for store in &server_config.stores {
-                    handlers.push(server_config.load(store, &zone_name, zone_dir).await?);
-                }
+                server_config.load(&zone_name, zone_dir).await?
             }
-            ZoneTypeConfig::External(ExternalZoneConfig { stores }) => {
-                debug!(
-                    "loading zone handlers for {zone_name} with stores {:?}",
-                    stores
-                );
-
-                for store in stores {
-                    handlers.push(store.load(&zone_name, zone_dir).await?);
-                }
+            ZoneTypeConfig::External(ExternalZoneConfig { store }) => {
+                debug!("loading zone handler for {zone_name} with store {store:?}");
+                store.load(&zone_name, zone_dir).await?
             }
-        }
+        };
 
         info!("zone successfully loaded: {zone_name}");
-        Ok(handlers)
+        Ok(handler)
     }
 
     // TODO this is a little ugly for the parse, b/c there is no terminal char
@@ -303,26 +290,27 @@ impl<'de> Deserialize<'de> for ZoneConfig {
             return Err(de::Error::missing_field("zone"));
         };
 
-        let stores = match table.get("stores") {
-            Some(toml::Value::Array(stores)) => stores.as_slice(),
-            Some(store) => slice::from_ref(store),
-            None => &[],
+        let store_type = match table.get("stores") {
+            Some(toml::Value::Array(_)) => {
+                return Err(de::Error::custom(
+                    "a zone can only have a single store; \
+                     use `[zones.stores]` instead of `[[zones.stores]]`",
+                ));
+            }
+            Some(store) => store.get("type").and_then(toml::Value::as_str),
+            None => None,
         };
 
-        let mut zone_type = ZoneType::Authoritative;
-        for store in stores {
-            match store.get("type").and_then(toml::Value::as_str) {
-                Some("file" | "sqlite") => zone_type = ZoneType::Authoritative,
-                Some("forward" | "recursor") => zone_type = ZoneType::External,
-                Some("blocklist") => {
-                    return Err(de::Error::custom(
-                        "blocklists are not stores; use a top-level `[[blocklists]]` section",
-                    ));
-                }
-                Some(_) => return Err(de::Error::custom("unknown store type")),
-                None => {}
+        let zone_type = match store_type {
+            Some("file" | "sqlite") | None => ZoneType::Authoritative,
+            Some("forward" | "recursor") => ZoneType::External,
+            Some("blocklist") => {
+                return Err(de::Error::custom(
+                    "blocklists are not stores; use a top-level `[[blocklists]]` section",
+                ));
             }
-        }
+            Some(_) => return Err(de::Error::custom("unknown store type")),
+        };
 
         let file = remove_key::<PathBuf, D::Error>(&mut table, "file")?;
         let file = match (zone_type, file) {
@@ -344,13 +332,13 @@ impl<'de> Deserialize<'de> for ZoneConfig {
 
         let mut config = ServerZoneConfig::deserialize(table).map_err(de::Error::custom)?;
         if let Some(zone_path) = file {
-            let [store @ ServerStoreConfig::Default] = config.stores.as_mut_slice() else {
+            let ServerStoreConfig::Default = config.store else {
                 return Err(de::Error::custom(
                     "cannot use both `file` and `[zones.stores]` in the same zone",
                 ));
             };
 
-            *store = ServerStoreConfig::File(FileConfig::new(zone_path));
+            config.store = ServerStoreConfig::File(FileConfig::new(zone_path));
         }
 
         Ok(Self {
@@ -375,6 +363,7 @@ fn remove_key<T: DeserializeOwned, E: de::Error>(
 }
 
 /// Enumeration over each zone type's configuration.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub(crate) enum ZoneTypeConfig {
     Authoritative(ServerZoneConfig),
@@ -406,25 +395,19 @@ pub(crate) struct ServerZoneConfig {
     /// The kind of non-existence proof provided by the nameserver
     #[cfg(feature = "__dnssec")]
     pub nx_proof_kind: Option<NxProofKind>,
-    /// Store configurations.  Note: we specify a default handler to get a Vec containing a
-    /// StoreConfig::Default, which is used for authoritative file-based zones and legacy sqlite
-    /// configurations. #[serde(default)] cannot be used, because it will invoke Default for Vec,
-    /// i.e., an empty Vec and we cannot implement Default for StoreConfig and return a Vec.  The
-    /// custom visitor is used to handle map (single store) or sequence (chained store) configurations.
-    #[serde(default = "store_config_default")]
-    #[serde(deserialize_with = "store_config_visitor")]
-    pub stores: Vec<ServerStoreConfig>,
+    /// Store configuration, which may be left out if the zone has a `file`
+    #[serde(default, rename = "stores")]
+    pub store: ServerStoreConfig,
 }
 
 impl ServerZoneConfig {
-    /// Load the zone handler for one of this zone's stores
+    /// Load the zone handler for this zone's store
     async fn load(
         &self,
-        store: &ServerStoreConfig,
         zone_name: &Name,
         zone_dir: &Path,
     ) -> anyhow::Result<Arc<dyn ZoneHandler>> {
-        match store {
+        match &self.store {
             #[cfg(feature = "sqlite")]
             ServerStoreConfig::Sqlite(config) => {
                 #[cfg_attr(not(feature = "__dnssec"), allow(unused_mut))]
@@ -464,7 +447,9 @@ impl ServerZoneConfig {
                 "store type `sqlite` requires the `sqlite` Cargo feature, \
                  which was not enabled when this binary was built",
             )),
-            _ => Err(anyhow::Error::msg(EMPTY_STORES)),
+            ServerStoreConfig::Default => Err(anyhow::Error::msg(
+                "zone needs either a `file` or a `[zones.stores]` section",
+            )),
         }
     }
 
@@ -474,14 +459,14 @@ impl ServerZoneConfig {
     /// file is the actual source of truth for the zone.
     #[cfg(test)]
     fn file(&self) -> Option<&Path> {
-        self.stores.iter().find_map(|store| match store {
+        match &self.store {
             ServerStoreConfig::File(file_config) => Some(&*file_config.zone_path),
             #[cfg(feature = "sqlite")]
             ServerStoreConfig::Sqlite(sqlite_config) => Some(&*sqlite_config.zone_path),
             ServerStoreConfig::Default => None,
             #[cfg(not(feature = "sqlite"))]
             ServerStoreConfig::Sqlite(_) => None,
-        })
+        }
     }
 
     /// Return a policy that can be used to determine how AXFR requests should be handled.
@@ -505,14 +490,9 @@ impl ServerZoneConfig {
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExternalZoneConfig {
-    /// Store configurations.  Note: we specify a default handler to get a Vec containing a
-    /// StoreConfig::Default, which is used for authoritative file-based zones and legacy sqlite
-    /// configurations. #[serde(default)] cannot be used, because it will invoke Default for Vec,
-    /// i.e., an empty Vec and we cannot implement Default for StoreConfig and return a Vec.  The
-    /// custom visitor is used to handle map (single store) or sequence (chained store) configurations.
-    #[serde(default = "store_config_default")]
-    #[serde(deserialize_with = "store_config_visitor")]
-    pub stores: Vec<ExternalStoreConfig>,
+    /// Store configuration
+    #[serde(rename = "stores")]
+    pub store: ExternalStoreConfig,
 }
 
 /// Enumeration over store types for secondary nameservers.
@@ -539,7 +519,7 @@ pub(crate) enum ServerStoreConfig {
 
 /// Enumeration over store types for external nameservers.
 #[allow(clippy::large_enum_variant)]
-#[derive(Deserialize, Debug, Default)]
+#[derive(Deserialize, Debug)]
 #[serde(rename_all = "lowercase", tag = "type")]
 #[non_exhaustive]
 pub(crate) enum ExternalStoreConfig {
@@ -555,9 +535,6 @@ pub(crate) enum ExternalStoreConfig {
     /// Fallback variant for when the `recursor` feature is not enabled.
     #[cfg(not(feature = "recursor"))]
     Recursor(IgnoredAny),
-    /// This is used by the configuration processing code to represent a deprecated or main-block config without an associated store.
-    #[default]
-    Default,
 }
 
 impl ExternalStoreConfig {
@@ -593,56 +570,9 @@ impl ExternalStoreConfig {
                 "store type `recursor` requires the `recursor` Cargo feature, \
                  which was not enabled when this binary was built",
             )),
-            _ => Err(anyhow::Error::msg(EMPTY_STORES)),
         }
     }
 }
-
-/// Create a default value for serde for store config enums.
-fn store_config_default<S: Default>() -> Vec<S> {
-    vec![Default::default()]
-}
-
-/// Custom serde visitor that can deserialize a map (single configuration store, expressed as a TOML
-/// table) or sequence (chained configuration stores, expressed as a TOML array of tables.)
-/// This is used instead of an untagged enum because serde cannot provide variant-specific error
-/// messages when using an untagged enum.
-fn store_config_visitor<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    struct MapOrSequence<T>(PhantomData<T>);
-
-    impl<'de, T: Deserialize<'de>> Visitor<'de> for MapOrSequence<T> {
-        type Value = Vec<T>;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("map or sequence")
-        }
-
-        fn visit_seq<S>(self, seq: S) -> Result<Vec<T>, S::Error>
-        where
-            S: SeqAccess<'de>,
-        {
-            Deserialize::deserialize(de::value::SeqAccessDeserializer::new(seq))
-        }
-
-        fn visit_map<M>(self, map: M) -> Result<Vec<T>, M::Error>
-        where
-            M: MapAccess<'de>,
-        {
-            match Deserialize::deserialize(de::value::MapAccessDeserializer::new(map)) {
-                Ok(seq) => Ok(vec![seq]),
-                Err(e) => Err(e),
-            }
-        }
-    }
-
-    deserializer.deserialize_any(MapOrSequence::<T>(PhantomData))
-}
-
-const EMPTY_STORES: &str = "empty [[zones.stores]] in config";
 
 /// Configuration for a TLS certificate
 #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]

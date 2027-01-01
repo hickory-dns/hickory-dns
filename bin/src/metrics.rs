@@ -90,29 +90,24 @@ impl ConfigMetrics {
 
     pub(super) fn increment_zone_metrics(&self, zone: &ZoneConfig) {
         match &zone.zone_type_config {
-            ZoneTypeConfig::Authoritative(server_config) => self.increment_stores(server_config),
+            ZoneTypeConfig::Authoritative(server_config) => self.increment_store(server_config),
             #[cfg_attr(not(feature = "resolver"), allow(unused_variables))]
-            ZoneTypeConfig::External(ExternalZoneConfig { stores }) =>
+            ZoneTypeConfig::External(ExternalZoneConfig { store }) =>
             {
                 #[cfg(feature = "resolver")]
-                for store in stores {
-                    if let ExternalStoreConfig::Forward(_) = store {
-                        self.zones_forwarder.increment(1)
-                    }
+                if let ExternalStoreConfig::Forward(_) = store {
+                    self.zones_forwarder.increment(1)
                 }
             }
         }
     }
 
-    fn increment_stores(&self, server_config: &ServerZoneConfig) {
-        for store in &server_config.stores {
-            if matches!(store, ServerStoreConfig::File(_)) {
-                self.zones_file.increment(1)
-            }
+    fn increment_store(&self, server_config: &ServerZoneConfig) {
+        match server_config.store {
+            ServerStoreConfig::File(_) => self.zones_file.increment(1),
             #[cfg(feature = "sqlite")]
-            if matches!(store, ServerStoreConfig::Sqlite(_)) {
-                self.zones_sqlite.increment(1)
-            };
+            ServerStoreConfig::Sqlite(_) => self.zones_sqlite.increment(1),
+            _ => {}
         }
     }
 }
