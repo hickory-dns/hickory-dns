@@ -50,7 +50,7 @@ use crate::{
         in_memory::{InMemoryZoneHandler, zone_from_path},
         rooted,
     },
-    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneTransfer, ZoneType},
+    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneTransfer},
 };
 
 pub mod persistence;
@@ -58,8 +58,7 @@ pub use persistence::{Journal, PersistenceError};
 
 /// SqliteZoneHandler is responsible for storing the resource records for a particular zone.
 ///
-/// Zone handlers default to DNSClass IN. The ZoneType specifies if this should be treated as the
-/// start of authority for the zone, is a Secondary, or a cached zone.
+/// Zone handlers default to DNSClass IN.
 #[allow(dead_code)]
 pub struct SqliteZoneHandler<P = TokioRuntimeProvider> {
     in_memory: InMemoryZoneHandler<P>,
@@ -1142,11 +1141,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
 
     fn metrics_label(&self) -> &'static str {
         "sqlite"
-    }
-
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        self.in_memory.zone_type()
     }
 }
 

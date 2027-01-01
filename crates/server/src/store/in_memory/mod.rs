@@ -37,7 +37,7 @@ use crate::{
     store::AxfrPolicy,
     zone_handler::{
         AuthLookup, AxfrRecords, LookupError, LookupOptions, LookupRecords, ZoneHandler,
-        ZoneTransfer, ZoneType,
+        ZoneTransfer,
     },
 };
 use anyhow::Context;
@@ -54,8 +54,7 @@ use inner::InnerInMemory;
 
 /// InMemoryZoneHandler is responsible for storing the resource records for a particular zone.
 ///
-/// Zone handlers default to DNSClass IN. The ZoneType specifies if this should be treated as the
-/// start of authority for the zone, is a Secondary, or a cached zone.
+/// Zone handlers default to DNSClass IN.
 pub struct InMemoryZoneHandler<P = TokioRuntimeProvider> {
     origin: LowerName,
     class: DNSClass,
@@ -74,7 +73,6 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
     /// * `origin` - The zone `Name` being created, this should match that of the `RecordType::SOA`
     ///   record.
     /// * `records` - The map of the initial set of records in the zone.
-    /// * `zone_type` - The type of zone, i.e. is this authoritative?
     /// * `axfr_policy` - A policy for determining if AXFR is allowed.
     /// * `nx_proof_kind` - The kind of non-existence proof to be used by the server.
     ///
@@ -623,11 +621,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
 
     fn metrics_label(&self) -> &'static str {
         "in-memory"
-    }
-
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::Authoritative
     }
 }
 

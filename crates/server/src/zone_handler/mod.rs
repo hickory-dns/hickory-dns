@@ -121,17 +121,17 @@ pub trait ZoneHandler: Send + Sync {
     /// Returns all records in the zone
     async fn zone_transfer(
         &self,
-        _request: &Request,
-        _lookup_options: LookupOptions,
-        _now: u64,
+        request: &Request,
+        lookup_options: LookupOptions,
+        now: u64,
     ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    ) {
-        (Err(LookupError::from(ResponseCode::NotImp)), None)
-    }
+    );
 
     /// Perform a dynamic update of a zone
+    ///
+    /// The default implementation returns `NotImp`, for handlers that do not support updates.
     async fn update(
         &self,
         _update: &Request,
@@ -174,14 +174,6 @@ pub trait ZoneHandler: Send + Sync {
 
     /// Returns the zone handler metrics label.
     fn metrics_label(&self) -> &'static str;
-
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType;
-
-    /// Whether the zone handler can perform DNSSEC validation
-    fn can_validate_dnssec(&self) -> bool {
-        false
-    }
 }
 
 /// Extension to ZoneHandler to allow for DNSSEC features

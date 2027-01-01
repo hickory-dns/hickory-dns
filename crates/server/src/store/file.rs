@@ -28,15 +28,14 @@ use crate::{
         in_memory::{InMemoryZoneHandler, zone_from_path},
         rooted,
     },
-    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneTransfer, ZoneType},
+    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneTransfer},
 };
 use hickory_proto::rr::TSigResponseContext;
 use serde::Deserialize;
 
 /// FileZoneHandler is responsible for storing the resource records for a particular zone.
 ///
-/// Zone handlers default to DNSClass IN. The ZoneType specifies if this should be treated as the
-/// start of authority for the zone, is a Secondary, or a cached zone.
+/// Zone handlers default to DNSClass IN.
 pub struct FileZoneHandler {
     in_memory: InMemoryZoneHandler,
     #[cfg(feature = "metrics")]
@@ -52,7 +51,6 @@ impl FileZoneHandler {
     /// * `origin` - The zone `Name` being created, this should match that of the `RecordType::SOA`
     ///   record.
     /// * `records` - The map of the initial set of records in the zone.
-    /// * `zone_type` - The type of zone, i.e. is this authoritative?
     /// * `axfr_policy` - A policy for determining if AXFR is allowed.
     /// * `nx_proof_kind` - The kind of non-existence proof to be used by the server.
     ///
@@ -199,11 +197,6 @@ impl ZoneHandler for FileZoneHandler {
 
     fn metrics_label(&self) -> &'static str {
         "file"
-    }
-
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        self.in_memory.zone_type()
     }
 }
 
