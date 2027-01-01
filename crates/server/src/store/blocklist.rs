@@ -540,10 +540,9 @@ impl NameHasher {
 /// A set of name hashes: a sorted `Vec<u64>` (8 bytes per name) with a Bloom filter in front.
 ///
 /// Most queried names are not blocked.  The Bloom filter rejects most of them before the binary
-/// search, which takes one cache miss per step on a large list.  It uses 16 bits per name and two
-/// hash functions, for about 1.4% false positives.  More hash functions would lower that rate,
-/// but make every rejection slower, and a false positive only costs a binary search: it never
-/// blocks a name.
+/// search, which takes one cache miss per step on a large list.  It uses 16 bits per name, and
+/// lets `fastbloom` choose the number of hash functions.  A false positive only costs a binary
+/// search: it never blocks a name.
 #[derive(Default)]
 struct HashedNameSet {
     /// Sorted and deduplicated after `rebuild()`.
@@ -568,7 +567,7 @@ impl HashedNameSet {
         self.bloom = (!self.hashes.is_empty()).then(|| {
             let mut bloom =
                 BloomFilter::with_num_bits(self.hashes.len() * Self::BLOOM_BITS_PER_ENTRY)
-                    .hashes(Self::BLOOM_HASHES);
+                    .expected_items(self.hashes.len());
             for &hash in &self.hashes {
                 bloom.insert_hash(hash);
             }
@@ -593,9 +592,6 @@ impl HashedNameSet {
 
     /// Number of Bloom filter bits per entry.
     const BLOOM_BITS_PER_ENTRY: usize = 16;
-
-    /// Number of Bloom filter hash functions.
-    const BLOOM_HASHES: u32 = 2;
 }
 
 /// Consult action enum.  Controls how consult lookups are handled.
@@ -1067,9 +1063,9 @@ mod test {
                 hashed.exact.bloom_contains(hashed.hasher.hash(name))
             })
             .count();
-        // The expected rate is under 1.4%; allow some slack.
+        // The expected rate is about 0.05%; allow plenty of slack.
         assert!(
-            bloom_hits < ENTRIES / 40,
+            bloom_hits < ENTRIES / 100,
             "{bloom_hits} Bloom filter false positives"
         );
     }
