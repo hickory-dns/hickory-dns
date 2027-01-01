@@ -17,7 +17,6 @@ use core::str::FromStr;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use tracing::warn;
 
 use crate::{
     error::{ProtoError, ProtoResult},
@@ -276,7 +275,6 @@ impl<'r> RecordDataDecodable<'r> for OPT {
                             code,
                             length,
                             // TODO: this can be replaced with decoder.read_vec(), right?
-                            //  the current version allows for malformed opt to be skipped...
                             collected: Vec::<u8>::with_capacity(length),
                         }
                     };
@@ -303,10 +301,7 @@ impl<'r> RecordDataDecodable<'r> for OPT {
         }
 
         if state != OptReadState::ReadCode {
-            // there was some problem parsing the data for the options, ignoring them
-            // TODO: should we ignore all of the EDNS data in this case?
-            warn!("incomplete or poorly formatted EDNS options: {:?}", state);
-            options.clear();
+            return Err(DecodeError::InsufficientBytes);
         }
 
         // the record data is stored as unstructured data, the expectation is that this will be processed after initial parsing.
@@ -980,6 +975,23 @@ mod tests {
         ];
         let options = OPT::new(options);
         assert_eq!(opt, options);
+    }
+
+    #[test]
+    fn test_truncated_option_is_rejected() {
+        for bytes in [
+            // option code without a length
+            [0x00, 0x0a].as_slice(),
+            // option length of 4 followed by 2 bytes
+            [0x00, 0x0a, 0x00, 0x04, 0x0b, 0x64].as_slice(),
+        ] {
+            let mut decoder = BinDecoder::new(bytes);
+            let err = OPT::read_data(&mut decoder).unwrap_err();
+            assert!(
+                matches!(err, DecodeError::InsufficientBytes),
+                "expected InsufficientBytes, got {err}"
+            );
+        }
     }
 
     #[test]
