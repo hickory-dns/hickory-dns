@@ -427,7 +427,7 @@ impl DnsServer {
                 .load(&zone_dir)
                 .await
                 .with_context(|| format!("could not load zone {zone_name}"))?;
-            catalog.upsert(zone_name.into(), vec![handler]);
+            catalog.upsert(zone_name.into(), handler);
         }
 
         if udp_max_payload_size < 512 {

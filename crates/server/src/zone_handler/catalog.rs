@@ -46,7 +46,7 @@ use crate::{
 /// Set of zones and zone handlers available to this server.
 #[derive(Default)]
 pub struct Catalog {
-    handlers: HashMap<LowerName, Vec<Arc<dyn ZoneHandler>>>,
+    handlers: HashMap<LowerName, Arc<dyn ZoneHandler>>,
     /// Blocklists that are checked before external zone handlers
     ///
     /// These are checked in order until one of them blocks the query, so a blocklist that only logs
@@ -94,23 +94,21 @@ impl Catalog {
         ))
     }
 
-    /// Insert or update the provided zone handlers
+    /// Insert or update the zone handler for a zone
     ///
     /// # Arguments
     ///
     /// * `name` - zone name, e.g. example.com.
-    /// * `handlers` - a vec of zone handler objects
-    pub fn upsert(&mut self, name: LowerName, handlers: Vec<Arc<dyn ZoneHandler>>) {
+    /// * `handler` - the handler for this zone
+    pub fn upsert(&mut self, name: LowerName, handler: Arc<dyn ZoneHandler>) {
         #[cfg(feature = "metrics")]
-        for handler in handlers.iter() {
-            self.metrics.add_handler(handler.as_ref())
-        }
+        self.metrics.add_handler(handler.as_ref());
 
-        self.handlers.insert(name, handlers);
+        self.handlers.insert(name, handler);
     }
 
     /// Remove a zone from the catalog
-    pub fn remove(&mut self, name: &LowerName) -> Option<Vec<Arc<dyn ZoneHandler>>> {
+    pub fn remove(&mut self, name: &LowerName) -> Option<Arc<dyn ZoneHandler>> {
         // NOTE: metrics are not removed to avoid dropping counters that are potentially still
         // being used by other zone handlers having the same labels
         self.handlers.remove(name)
@@ -163,17 +161,17 @@ impl RequestHandler for Catalog {
         let query = request.query();
         let mut name = query.name().clone();
         debug!(%name, "searching zone handlers");
-        let mut handlers;
+        let mut handler;
         loop {
-            handlers = self.handlers.get(&name);
-            if handlers.is_some() || name.is_root() {
+            handler = self.handlers.get(&name);
+            if handler.is_some() || name.is_root() {
                 break;
             }
 
             name = name.base_name();
         }
 
-        let Some(handlers) = handlers else {
+        let Some(handler) = handler else {
             return error_response(request, ResponseCode::Refused);
         };
 
@@ -181,21 +179,18 @@ impl RequestHandler for Catalog {
             OpCode::Query => {
                 debug!("query received: {}", request.metadata.id);
                 if query.query_type() == RecordType::AXFR {
-                    return zone_transfer(handlers, request, T::current_time()).await;
+                    return zone_transfer(handler.as_ref(), request, T::current_time()).await;
                 }
 
                 #[cfg(feature = "blocklist")]
-                if handlers
-                    .iter()
-                    .any(|handler| handler.zone_type() == ZoneType::External)
-                {
+                if handler.zone_type() == ZoneType::External {
                     if let Some(response) = self.blocked(request) {
                         return response;
                     }
                 }
 
                 lookup(
-                    handlers,
+                    handler.as_ref(),
                     request,
                     #[cfg(feature = "metrics")]
                     &self.metrics,
@@ -217,7 +212,7 @@ impl RequestHandler for Catalog {
                     return error_response(request, ResponseCode::FormErr);
                 }
 
-                update(handlers, request, T::current_time()).await
+                update(handler.as_ref(), request, T::current_time()).await
             }
             _ => unreachable!("unhandled op_code"),
         }
@@ -225,7 +220,7 @@ impl RequestHandler for Catalog {
 }
 
 async fn lookup(
-    handlers: &[Arc<dyn ZoneHandler>],
+    handler: &dyn ZoneHandler,
     request: &Request,
     #[cfg(feature = "metrics")] metrics: &CatalogMetrics,
 ) -> ResponseInfo {
@@ -238,62 +233,49 @@ async fn lookup(
     }
 
     let query = request.query();
-    for handler in handlers {
-        debug!(
-            "performing {query} on zone handler {origin} with request id {request_id}",
-            origin = handler.origin(),
-        );
+    debug!(
+        "performing {query} on zone handler {origin} with request id {request_id}",
+        origin = handler.origin(),
+    );
 
-        // Wait so we can determine if we need to fire a request to the next zone handler in a
-        // chained configuration if the current zone handler declines to answer.
-        let result = handler
-            .lookup(
-                query.name(),
-                query.query_type(),
-                Some(request),
-                lookup_options,
-            )
-            .await;
-        #[cfg(feature = "metrics")]
-        metrics.update_zone_lookup(handler.as_ref(), &result);
+    let result = handler
+        .lookup(
+            query.name(),
+            query.query_type(),
+            Some(request),
+            lookup_options,
+        )
+        .await;
+    #[cfg(feature = "metrics")]
+    metrics.update_zone_lookup(handler, &result);
 
-        let result = match result {
-            LookupControlFlow::Continue(result) | LookupControlFlow::Break(result) => result,
-            LookupControlFlow::Skip => {
-                trace!("catalog::lookup: zone handler did not handle request");
-                continue;
-            }
-        };
+    let result = match result {
+        LookupControlFlow::Continue(result) | LookupControlFlow::Break(result) => result,
+        LookupControlFlow::Skip => {
+            error!("zone handler did not handle request");
+            return error_response(request, ResponseCode::ServFail);
+        }
+    };
 
-        let response = match handler.zone_type() {
-            ZoneType::Authoritative => {
-                build_authoritative_response(result, request, &**handler).await
-            }
-            ZoneType::External => build_forwarded_response(
-                result,
-                request,
-                #[cfg(feature = "__dnssec")]
-                handler.can_validate_dnssec(),
-            ),
-        };
-
-        return encode_response(
-            &response,
+    let response = match handler.zone_type() {
+        ZoneType::Authoritative => build_authoritative_response(result, request, handler).await,
+        ZoneType::External => build_forwarded_response(
+            result,
             request,
-            #[cfg(feature = "metrics")]
-            metrics,
-        );
-    }
+            #[cfg(feature = "__dnssec")]
+            handler.can_validate_dnssec(),
+        ),
+    };
 
-    error!("end of chained zone handler loop reached with all zone handlers not answering");
-    error_response(request, ResponseCode::ServFail)
+    encode_response(
+        &response,
+        request,
+        #[cfg(feature = "metrics")]
+        metrics,
+    )
 }
 
-async fn zone_transfer(
-    handlers: &[Arc<dyn ZoneHandler>],
-    request: &Request,
-    now: u64,
-) -> ResponseInfo {
+async fn zone_transfer(handler: &dyn ZoneHandler, request: &Request, now: u64) -> ResponseInfo {
     // AXFR is restricted to stream transports: RFC 1035 section 4.2.1 states that "UDP is not
     // acceptable for zone transfers" and RFC 5936 section 4.2 leaves AXFR over UDP undefined.
     let query = request.query();
@@ -308,46 +290,64 @@ async fn zone_transfer(
 
     let request_edns = request.edns.as_ref();
     let lookup_options = LookupOptions::from_edns(request_edns);
-    for handler in handlers.iter() {
-        debug!(
-            %query,
-            origin = %handler.origin(),
-            request_id = request.metadata.id,
-            "performing zone transfer"
-        );
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-        let Some((result, signer)) = handler.zone_transfer(request, lookup_options, now).await
-        else {
-            continue;
-        };
+    debug!(
+        %query,
+        origin = %handler.origin(),
+        request_id = request.metadata.id,
+        "performing zone transfer"
+    );
+    #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
+    let Some((result, signer)) = handler.zone_transfer(request, lookup_options, now).await else {
+        error!("zone handler did not handle zone transfer");
+        return error_response(request, ResponseCode::ServFail);
+    };
 
-        let mut response_meta = Metadata::response_from_request(&request.metadata);
-        let zone_transfer = match result {
-            Ok(zone_transfer) => {
-                response_meta.response_code = ResponseCode::NoError;
-                response_meta.authoritative = true;
-                Some(zone_transfer)
-            }
-            Err(e) => {
-                match e {
-                    LookupError::ResponseCode(
-                        rcode @ ResponseCode::Refused | rcode @ ResponseCode::NotAuth,
-                    ) => {
-                        response_meta.response_code = rcode;
-                    }
-                    _ => {
-                        if e.is_nx_domain() {
-                            response_meta.response_code = ResponseCode::NXDomain;
-                        }
+    let mut response_meta = Metadata::response_from_request(&request.metadata);
+    let zone_transfer = match result {
+        Ok(zone_transfer) => {
+            response_meta.response_code = ResponseCode::NoError;
+            response_meta.authoritative = true;
+            Some(zone_transfer)
+        }
+        Err(e) => {
+            match e {
+                LookupError::ResponseCode(
+                    rcode @ ResponseCode::Refused | rcode @ ResponseCode::NotAuth,
+                ) => {
+                    response_meta.response_code = rcode;
+                }
+                _ => {
+                    if e.is_nx_domain() {
+                        response_meta.response_code = ResponseCode::NXDomain;
                     }
                 }
-                None
             }
-        };
+            None
+        }
+    };
 
-        // TODO(issue #351): Send more than one message in response as needed.
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
-        let mut message_response = MessageResponseBuilder::new(
+    // TODO(issue #351): Send more than one message in response as needed.
+    #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
+    let mut message_response = MessageResponseBuilder::new(
+        &request.queries,
+        request.response_edns.as_ref(),
+        request.max_payload_size(),
+    )
+    .build(
+        response_meta,
+        zone_transfer
+            .iter()
+            .flat_map(|zone_transfer| zone_transfer.iter()),
+        iter::empty(),
+        iter::empty(),
+        iter::empty(),
+    );
+
+    #[cfg(feature = "__dnssec")]
+    if let Some(signer) = signer {
+        let mut tbs_response_buf = Vec::with_capacity(512);
+        let mut encoder = BinEncoder::new(&mut tbs_response_buf);
+        let tbs_response = MessageResponseBuilder::new(
             &request.queries,
             request.response_edns.as_ref(),
             request.max_payload_size(),
@@ -361,102 +361,74 @@ async fn zone_transfer(
             iter::empty(),
             iter::empty(),
         );
-
-        #[cfg(feature = "__dnssec")]
-        if let Some(signer) = signer {
-            let mut tbs_response_buf = Vec::with_capacity(512);
-            let mut encoder = BinEncoder::new(&mut tbs_response_buf);
-            let tbs_response = MessageResponseBuilder::new(
-                &request.queries,
-                request.response_edns.as_ref(),
-                request.max_payload_size(),
-            )
-            .build(
-                response_meta,
-                zone_transfer
-                    .iter()
-                    .flat_map(|zone_transfer| zone_transfer.iter()),
-                iter::empty(),
-                iter::empty(),
-                iter::empty(),
-            );
-            if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
-                error!(%error, "error encoding response");
+        if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
+            error!(%error, "error encoding response");
+            return error_response(request, ResponseCode::ServFail);
+        }
+        match signer.sign(&tbs_response_buf) {
+            Ok(signature) => message_response.set_signature(signature),
+            Err(error) => {
+                error!(%error, "error signing response");
                 return error_response(request, ResponseCode::ServFail);
             }
-            match signer.sign(&tbs_response_buf) {
-                Ok(signature) => message_response.set_signature(signature),
-                Err(error) => {
-                    error!(%error, "error signing response");
-                    return error_response(request, ResponseCode::ServFail);
-                }
-            }
         }
-
-        return message_response.encode(request.protocol());
     }
 
-    error!("end of chained zone handler loop with all zone handlers not answering");
-    error_response(request, ResponseCode::ServFail)
+    message_response.encode(request.protocol())
 }
 
-async fn update(handlers: &[Arc<dyn ZoneHandler>], update: &Request, now: u64) -> ResponseInfo {
-    #[allow(clippy::never_loop)]
-    for handler in handlers {
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-        let (response_code, signer) = match handler.zone_type() {
-            ZoneType::Authoritative => {
-                let (update_result, signer) = handler.update(update, now).await;
-                match update_result {
-                    // successful update
-                    Ok(_) => (ResponseCode::NoError, signer),
-                    Err(response_code) => (response_code, signer),
-                }
+async fn update(handler: &dyn ZoneHandler, update: &Request, now: u64) -> ResponseInfo {
+    #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
+    let (response_code, signer) = match handler.zone_type() {
+        ZoneType::Authoritative => {
+            let (update_result, signer) = handler.update(update, now).await;
+            match update_result {
+                // successful update
+                Ok(_) => (ResponseCode::NoError, signer),
+                Err(response_code) => (response_code, signer),
             }
-            _ => (ResponseCode::NotAuth, None),
-        };
+        }
+        _ => (ResponseCode::NotAuth, None),
+    };
 
-        let response = MessageResponseBuilder::new(
-            &update.queries,
-            update.response_edns.as_ref(),
-            Some(update.max_payload()),
-        );
+    let response = MessageResponseBuilder::new(
+        &update.queries,
+        update.response_edns.as_ref(),
+        Some(update.max_payload()),
+    );
+    let mut response_meta =
+        Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
+    response_meta.response_code = response_code;
+    #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
+    let mut response = response.build_no_records(response_meta);
+
+    #[cfg(feature = "__dnssec")]
+    if let Some(signer) = signer {
+        let mut tbs_response_buf = Vec::with_capacity(512);
+        let mut encoder = BinEncoder::new(&mut tbs_response_buf);
         let mut response_meta =
             Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
         response_meta.response_code = response_code;
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
-        let mut response = response.build_no_records(response_meta);
-
-        #[cfg(feature = "__dnssec")]
-        if let Some(signer) = signer {
-            let mut tbs_response_buf = Vec::with_capacity(512);
-            let mut encoder = BinEncoder::new(&mut tbs_response_buf);
-            let mut response_meta =
-                Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
-            response_meta.response_code = response_code;
-            let tbs_response = MessageResponseBuilder::new(
-                &update.queries,
-                update.response_edns.as_ref(),
-                Some(update.max_payload()),
-            )
-            .build_no_records(response_meta);
-            if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
-                error!(%error, "error encoding response");
+        let tbs_response = MessageResponseBuilder::new(
+            &update.queries,
+            update.response_edns.as_ref(),
+            Some(update.max_payload()),
+        )
+        .build_no_records(response_meta);
+        if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
+            error!(%error, "error encoding response");
+            return error_response(update, ResponseCode::ServFail);
+        }
+        match signer.sign(&tbs_response_buf) {
+            Ok(signature) => response.set_signature(signature),
+            Err(error) => {
+                error!(%error, "error signing response");
                 return error_response(update, ResponseCode::ServFail);
             }
-            match signer.sign(&tbs_response_buf) {
-                Ok(signature) => response.set_signature(signature),
-                Err(error) => {
-                    error!(%error, "error signing response");
-                    return error_response(update, ResponseCode::ServFail);
-                }
-            }
         }
-
-        return response.encode(update.protocol());
     }
 
-    error_response(update, ResponseCode::ServFail)
+    response.encode(update.protocol())
 }
 
 /// Encode the response to a query, and record it in the metrics
@@ -1060,8 +1032,8 @@ mod tests {
             .unwrap();
 
         let mut catalog = Catalog::new();
-        catalog.upsert(origin.into(), vec![Arc::new(authoritative)]);
-        catalog.upsert(Name::root().into(), vec![Arc::new(forwarder)]);
+        catalog.upsert(origin.into(), Arc::new(authoritative));
+        catalog.upsert(Name::root().into(), Arc::new(forwarder));
         catalog.blocklists.push(blocklist);
 
         let blocked = Name::from_str("blocked.test.").unwrap();

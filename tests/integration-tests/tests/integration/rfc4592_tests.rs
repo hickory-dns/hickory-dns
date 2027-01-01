@@ -497,7 +497,7 @@ async fn setup() -> (Client<TokioRuntimeProvider>, Server<Catalog>) {
     );
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.into(), vec![Arc::new(handler)]);
+    catalog.upsert(origin.into(), Arc::new(handler));
 
     // Server setup
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
@@ -576,7 +576,7 @@ async fn setup_wildcard_ns() -> (Client<TokioRuntimeProvider>, Server<Catalog>) 
     );
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.into(), vec![Arc::new(handler)]);
+    catalog.upsert(origin.into(), Arc::new(handler));
 
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let local_addr = udp_socket.local_addr().unwrap();
@@ -653,7 +653,7 @@ async fn setup_empty_non_terminal_wildcard() -> (Client<TokioRuntimeProvider>, S
     );
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.into(), vec![Arc::new(handler)]);
+    catalog.upsert(origin.into(), Arc::new(handler));
 
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let local_addr = udp_socket.local_addr().unwrap();

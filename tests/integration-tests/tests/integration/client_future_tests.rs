@@ -42,7 +42,7 @@ async fn test_query_nonet() {
 
     let handler = create_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(handler.origin().clone(), Arc::new(handler));
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (mut client, bg) = Client::new(stream, sender);
@@ -218,7 +218,7 @@ async fn test_notify() {
     subscribe();
     let handler = create_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(handler.origin().clone(), Arc::new(handler));
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (mut client, bg) = Client::<TokioRuntimeProvider>::new(stream, sender);
@@ -270,7 +270,7 @@ async fn create_tsig_ready_client() -> (
 
     // setup the catalog
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(handler.origin().clone(), Arc::new(handler));
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer));

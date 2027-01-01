@@ -104,7 +104,7 @@ async fn tcp_dnssec_client(addr: SocketAddr, provider: &TokioRuntimeProvider) ->
 async fn test_client() -> (Client<TokioRuntimeProvider>, Server<Catalog>) {
     let handler = create_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(handler.origin().clone(), Arc::new(handler));
 
     let nsid = NSIDPayload::new(vec![0xC0, 0xFF, 0xEE]).unwrap();
     let mut server = Server::builder(catalog).nsid(Some(nsid)).build();
@@ -433,7 +433,7 @@ async fn create_tsig_ready_client(mut catalog: Catalog) -> (Client<TokioRuntimeP
 
     handler.set_tsig_signers(vec![signer.clone()]);
 
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(handler.origin().clone(), Arc::new(handler));
     let multiplexer = TestClientConnection::new(catalog)
         .to_multiplexer(signer)
         .await;

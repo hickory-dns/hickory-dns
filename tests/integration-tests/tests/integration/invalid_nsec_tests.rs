@@ -337,7 +337,7 @@ fn example_zone_catalog(key: Box<dyn SigningKey>) -> Catalog {
     let handler = example_zone_handler(origin.clone(), key);
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.into(), vec![Arc::new(handler)]);
+    catalog.upsert(origin.into(), Arc::new(handler));
     catalog
 }
 

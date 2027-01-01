@@ -120,8 +120,8 @@ async fn test_catalog_lookup() {
     let test_origin = test.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(example)]);
-    catalog.upsert(test_origin.clone(), vec![Arc::new(test)]);
+    catalog.upsert(origin.clone(), Arc::new(example));
+    catalog.upsert(test_origin.clone(), Arc::new(test));
 
     let mut question = Message::query();
 
@@ -189,8 +189,8 @@ async fn test_catalog_lookup_soa() {
     let test_origin = test.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(example)]);
-    catalog.upsert(test_origin, vec![Arc::new(test)]);
+    catalog.upsert(origin.clone(), Arc::new(example));
+    catalog.upsert(test_origin, Arc::new(test));
 
     let mut question = Message::query();
 
@@ -252,7 +252,7 @@ async fn test_catalog_nx_soa() {
     let origin = example.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin, vec![Arc::new(example)]);
+    catalog.upsert(origin, Arc::new(example));
 
     let mut question = Message::query();
 
@@ -298,7 +298,7 @@ async fn test_catalog_soa_query_for_nx_name() {
     let origin = example.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin, vec![Arc::new(example)]);
+    catalog.upsert(origin, Arc::new(example));
 
     let mut question = Message::query();
 
@@ -347,7 +347,7 @@ async fn test_non_authoritive_nx_refused() {
     let origin = example.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin, vec![Arc::new(example)]);
+    catalog.upsert(origin, Arc::new(example));
 
     let mut question = Message::query();
 
@@ -395,7 +395,7 @@ async fn test_axfr_allow_all() {
     );
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(test)]);
+    catalog.upsert(origin.clone(), Arc::new(test));
 
     let query = Query::new(origin.clone().into(), RecordType::AXFR);
 
@@ -491,7 +491,7 @@ async fn test_axfr_deny_all() {
     let origin = test.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(test)]);
+    catalog.upsert(origin.clone(), Arc::new(test));
 
     let query = Query::new(origin.into(), RecordType::AXFR);
 
@@ -521,7 +521,7 @@ async fn test_axfr_refused_over_udp() {
     let origin = test.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(test)]);
+    catalog.upsert(origin.clone(), Arc::new(test));
 
     let query = Query::new(origin.into(), RecordType::AXFR);
 
@@ -551,7 +551,7 @@ async fn test_axfr_deny_all_sqlite() {
     let origin = handler.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(handler)]);
+    catalog.upsert(origin.clone(), Arc::new(handler));
 
     let query = Query::new(origin.into(), RecordType::AXFR);
     let mut message = Message::query();
@@ -580,7 +580,7 @@ async fn test_axfr_deny_unsigned() {
     let origin = test.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(test)]);
+    catalog.upsert(origin.clone(), Arc::new(test));
 
     let query = Query::new(origin.into(), RecordType::AXFR);
 
@@ -609,7 +609,7 @@ async fn test_do_bit_not_reflected_when_not_requested() {
     let mem_handler = create_test();
     let origin = mem_handler.origin().clone();
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(mem_handler)]);
+    catalog.upsert(origin.clone(), Arc::new(mem_handler));
 
     let mut question_edns = Edns::new();
     question_edns.set_dnssec_ok(false);
@@ -635,7 +635,7 @@ async fn test_do_bit_reflected_when_requested() {
     let mem_handler = create_test();
     let origin = mem_handler.origin().clone();
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.clone(), vec![Arc::new(mem_handler)]);
+    catalog.upsert(origin.clone(), Arc::new(mem_handler));
 
     let mut question_edns = Edns::new();
     question_edns.set_dnssec_ok(true);
@@ -677,7 +677,7 @@ async fn test_cname_alias() {
     let origin = example.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin, vec![Arc::new(example)]);
+    catalog.upsert(origin, Arc::new(example));
 
     let mut question = Message::query();
 
@@ -716,7 +716,7 @@ async fn test_cname_chain() {
     let origin = example.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin, vec![Arc::new(example)]);
+    catalog.upsert(origin, Arc::new(example));
 
     let mut question = Message::query();
 
@@ -765,7 +765,7 @@ async fn test_update_forwarder() {
         .unwrap();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(Name::root().into(), vec![Arc::new(handler)]);
+    catalog.upsert(Name::root().into(), Arc::new(handler));
 
     let query = Query::new(Name::root(), RecordType::SOA);
     let mut message = Message::new(0, MessageType::Query, OpCode::Update);
@@ -784,80 +784,6 @@ async fn test_update_forwarder() {
     let response = into_message(catalog.handle_request::<TokioTime>(&request).await);
 
     assert_eq!(response.metadata.response_code, ResponseCode::NotAuth);
-    assert!(response.answers.is_empty());
-    assert!(response.authorities.is_empty());
-    assert!(response.additionals.is_empty());
-}
-
-#[tokio::test]
-async fn test_empty_chain_query() {
-    subscribe();
-
-    let mut catalog = Catalog::new();
-    catalog.upsert(Name::root().into(), vec![]);
-
-    let query = Query::new(Name::root(), RecordType::SOA);
-    let mut message = Message::new(0, MessageType::Query, OpCode::Query);
-    message.add_query(query);
-
-    let message_bytes = message.to_bytes().unwrap();
-    let request =
-        Request::from_bytes(message_bytes, ([127, 0, 0, 1], 53).into(), Protocol::Tcp).unwrap();
-
-    let response = into_message(catalog.handle_request::<TokioTime>(&request).await);
-
-    assert_eq!(response.metadata.response_code, ResponseCode::ServFail);
-    assert!(response.answers.is_empty());
-    assert!(response.authorities.is_empty());
-    assert!(response.additionals.is_empty());
-}
-
-#[tokio::test]
-async fn test_empty_chain_update() {
-    subscribe();
-
-    let mut catalog = Catalog::new();
-    catalog.upsert(Name::root().into(), vec![]);
-
-    let query = Query::new(Name::root(), RecordType::SOA);
-    let mut message = Message::new(0, MessageType::Query, OpCode::Update);
-    message.add_query(query);
-    message.add_answer(Record::from_rdata(
-        Name::root(),
-        86400,
-        RData::A(A(Ipv4Addr::LOCALHOST)),
-    ));
-
-    let message_bytes = message.to_bytes().unwrap();
-    let request =
-        Request::from_bytes(message_bytes, ([127, 0, 0, 1], 53).into(), Protocol::Tcp).unwrap();
-
-    let response = into_message(catalog.handle_request::<TokioTime>(&request).await);
-
-    assert_eq!(response.metadata.response_code, ResponseCode::ServFail);
-    assert!(response.answers.is_empty());
-    assert!(response.authorities.is_empty());
-    assert!(response.additionals.is_empty());
-}
-
-#[tokio::test]
-async fn test_empty_chain_axfr() {
-    subscribe();
-
-    let mut catalog = Catalog::new();
-    catalog.upsert(Name::root().into(), vec![]);
-
-    let query = Query::new(Name::root(), RecordType::AXFR);
-    let mut message = Message::new(0, MessageType::Query, OpCode::Query);
-    message.add_query(query);
-
-    let message_bytes = message.to_bytes().unwrap();
-    let request =
-        Request::from_bytes(message_bytes, ([127, 0, 0, 1], 53).into(), Protocol::Tcp).unwrap();
-
-    let response = into_message(catalog.handle_request::<TokioTime>(&request).await);
-
-    assert_eq!(response.metadata.response_code, ResponseCode::ServFail);
     assert!(response.answers.is_empty());
     assert!(response.authorities.is_empty());
     assert!(response.additionals.is_empty());
@@ -903,7 +829,7 @@ mod dnssec {
         records.secure_zone_mut().unwrap();
 
         let mut catalog = Catalog::new();
-        catalog.upsert(origin.into(), vec![Arc::new(records)]);
+        catalog.upsert(origin.into(), Arc::new(records));
         catalog
     }
 

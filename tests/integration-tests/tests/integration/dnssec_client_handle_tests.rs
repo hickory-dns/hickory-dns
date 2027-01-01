@@ -232,7 +232,7 @@ where
     };
 
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(handler.origin().clone(), Arc::new(handler));
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (client, bg) = Client::new(stream, sender);
