@@ -1229,15 +1229,14 @@ impl<'r> BinDecodable<'r> for Name {
     ///
     /// The maximum length of a name is 255 octets, and the maximum length of each label is 63.
     fn read(decoder: &mut BinDecoder<'r>) -> Result<Self, DecodeError> {
-        let mut name = Self::default();
-        read_inner(decoder, &mut name)?;
-        Ok(name)
+        read_inner(decoder)
     }
 }
 
-fn read_inner(decoder: &mut BinDecoder<'_>, name: &mut Name) -> Result<(), DecodeError> {
+fn read_inner(decoder: &mut BinDecoder<'_>) -> Result<Name, DecodeError> {
+    let mut name = Name::new();
     let mut state: LabelParseState = LabelParseState::LabelLengthOrPointer;
-    let mut ptr_max_idx = None;
+    let mut ptr_max_idx = usize::MAX;
     let mut decoder_tmp;
     let mut decoder = &mut *decoder;
     let mut name_start = decoder.index();
@@ -1248,14 +1247,12 @@ fn read_inner(decoder: &mut BinDecoder<'_>, name: &mut Name) -> Result<(), Decod
     // label: 03FF & slice = length; slice.next(length) = label
     // root: 0000
     loop {
-        // this protects against overlapping labels when chasing pointers
-        if let Some(max_idx) = ptr_max_idx {
-            if decoder.index() >= max_idx {
-                return Err(DecodeError::LabelOverlapsWithOther {
-                    label: name_start,
-                    other: max_idx,
-                });
-            }
+        // Protect against overlapping labels when chasing pointers.
+        if decoder.index() >= ptr_max_idx {
+            return Err(DecodeError::LabelOverlapsWithOther {
+                label: name_start,
+                other: ptr_max_idx,
+            });
         }
 
         state = match state {
@@ -1342,7 +1339,7 @@ fn read_inner(decoder: &mut BinDecoder<'_>, name: &mut Name) -> Result<(), Decod
                     })?;
 
                 // chase the pointer
-                ptr_max_idx = Some(name_start);
+                ptr_max_idx = name_start;
                 decoder_tmp = decoder.clone(location);
                 decoder = &mut decoder_tmp;
                 name_start = decoder.index();
@@ -1362,7 +1359,7 @@ fn read_inner(decoder: &mut BinDecoder<'_>, name: &mut Name) -> Result<(), Decod
         return Err(DecodeError::DomainNameTooLong(len));
     }
 
-    Ok(())
+    Ok(name)
 }
 
 impl fmt::Display for Name {
