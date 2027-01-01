@@ -200,7 +200,7 @@ impl BlocklistZoneHandler {
         host.iter()
             .enumerate()
             .filter_map(|(i, _x)| {
-                if i > ((self.min_wildcard_depth - 1) as usize) {
+                if i >= usize::from(self.min_wildcard_depth) {
                     Some(host.trim_to(i + 1).into_wildcard().into())
                 } else {
                     None
@@ -672,6 +672,20 @@ mod test {
             msg.clone(),
         )
         .await;
+    }
+
+    #[test]
+    fn test_blocklist_zero_wildcard_depth() {
+        subscribe();
+        let config = BlocklistConfig {
+            min_wildcard_depth: 0,
+            ..Default::default()
+        };
+
+        let mut zh = BlocklistZoneHandler::try_from_config(Name::root(), config, None)
+            .expect("unable to create config");
+        zh.add("*".as_bytes()).unwrap();
+        assert!(zh.is_blocked(&LowerName::from_str("www.foo.com.").unwrap()));
     }
 
     #[test]
