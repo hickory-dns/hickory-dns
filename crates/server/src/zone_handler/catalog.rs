@@ -252,15 +252,12 @@ async fn lookup(
             ZoneType::Authoritative => {
                 build_authoritative_response(result, request, &**handler).await
             }
-            ZoneType::External => {
-                build_forwarded_response(
-                    result,
-                    request,
-                    #[cfg(feature = "__dnssec")]
-                    handler.can_validate_dnssec(),
-                )
-                .await
-            }
+            ZoneType::External => build_forwarded_response(
+                result,
+                request,
+                #[cfg(feature = "__dnssec")]
+                handler.can_validate_dnssec(),
+            ),
         };
 
         #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
@@ -745,7 +742,7 @@ async fn build_authoritative_response(
 }
 
 /// Prepare a response for a forwarded zone.
-async fn build_forwarded_response(
+fn build_forwarded_response(
     response: Result<AuthLookup, LookupError>,
     request: &Request,
     #[cfg(feature = "__dnssec")] can_validate_dnssec: bool,
@@ -1068,8 +1065,7 @@ mod tests {
             &request,
             #[cfg(feature = "__dnssec")]
             false,
-        )
-        .await;
+        );
 
         // Verify that all sections were preserved
         assert!(
