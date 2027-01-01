@@ -10,7 +10,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::{char, iter::Peekable};
 
-use crate::serialize::txt::errors::{LexerError, LexerResult};
+use crate::{
+    rr::RecordType,
+    serialize::txt::errors::{LexerError, LexerResult},
+};
 
 /// A Lexer for Zone files
 pub(crate) struct Lexer<'a> {
@@ -33,6 +36,19 @@ impl<'a> Lexer<'a> {
 
     /// Return the next Token in the string
     pub(crate) fn next_token(&mut self) -> LexerResult<Option<Token>> {
+        self.next_token_inner(false)
+    }
+
+    pub(crate) fn next_rdata_token(
+        &mut self,
+        record_type: RecordType,
+        field: usize,
+    ) -> LexerResult<Option<Token>> {
+        // The CAA value is binary. Leave its escapes intact until it is decoded into octets.
+        self.next_token_inner(record_type == RecordType::CAA && field == 2)
+    }
+
+    fn next_token_inner(&mut self, preserve_escapes: bool) -> LexerResult<Option<Token>> {
         let mut char_data_vec: Option<Vec<String>> = None;
         let mut char_data: Option<String> = None;
 
@@ -124,6 +140,15 @@ impl<'a> Lexer<'a> {
                             return Ok(Some(Token::CharData(
                                 char_data.take().unwrap_or_else(|| "".into()),
                             )));
+                        }
+                        Some('\\') if preserve_escapes => {
+                            self.txt.next();
+                            let escaped = self.txt.next().ok_or(LexerError::EOF)?;
+                            if escaped.is_control() {
+                                return Err(LexerError::IllegalCharacter(escaped));
+                            }
+                            Self::push_to_str(&mut char_data, '\\')?;
+                            Self::push_to_str(&mut char_data, escaped)?;
                         }
                         Some('\\') => {
                             Self::push_to_str(&mut char_data, self.escape_seq()?)?;

@@ -163,7 +163,7 @@ impl CAA {
         }
 
         let tag = tag_str.to_owned();
-        let value = value_str.as_bytes().to_vec();
+        let value = Self::parse_value(value_str)?;
 
         // return the new CAA record
         Ok(CAA {
@@ -172,6 +172,38 @@ impl CAA {
             tag,
             value,
         })
+    }
+
+    /// Decode RFC 1035 section 5.1 escapes without converting octets to Unicode.
+    fn parse_value(input: &str) -> Result<Vec<u8>, ParseError> {
+        let mut value = Vec::with_capacity(input.len());
+        let mut bytes = input.bytes();
+        while let Some(byte) = bytes.next() {
+            if byte != b'\\' {
+                value.push(byte);
+                continue;
+            }
+
+            let escaped = bytes.next().ok_or("incomplete CAA escape")?;
+            if !escaped.is_ascii_digit() {
+                value.push(escaped);
+                continue;
+            }
+
+            let mut octet = escaped - b'0';
+            for _ in 0..2 {
+                let digit = bytes
+                    .next()
+                    .filter(u8::is_ascii_digit)
+                    .ok_or("invalid CAA decimal escape")?;
+                octet = octet
+                    .checked_mul(10)
+                    .and_then(|n| n.checked_add(digit - b'0'))
+                    .ok_or("CAA escape exceeds 255")?;
+            }
+            value.push(octet);
+        }
+        Ok(value)
     }
 
     /// Returns the Flags field of the resource record
@@ -809,16 +841,17 @@ impl RecordData for CAA {
     }
 }
 
-// FIXME: this needs to be verified to be correct, add tests...
 impl fmt::Display for CAA {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
-        write!(
-            f,
-            "{flags} {tag} \"{value}\"",
-            flags = self.flags(),
-            tag = self.tag,
-            value = String::from_utf8_lossy(&self.value)
-        )
+        write!(f, "{} {} \"", self.flags(), self.tag)?;
+        for &byte in &self.value {
+            match byte {
+                b'"' | b'\\' => write!(f, "\\{}", char::from(byte))?,
+                b' '..=b'~' => write!(f, "{}", char::from(byte))?,
+                _ => write!(f, "\\{byte:03}")?,
+            }
+        }
+        f.write_str("\"")
     }
 }
 
@@ -1173,6 +1206,37 @@ mod tests {
             value: b"Unknown".to_vec(),
         };
         assert_eq!(unknown.to_string(), "128 tbs \"Unknown\"");
+    }
+
+    #[test]
+    fn binary_value_round_trip() {
+        let mut wire = b"\x80\x03tbs".to_vec();
+        wire.extend(0..=u8::MAX);
+        let record = RData::read(BinDecoder::new(&wire), RecordType::CAA).unwrap();
+        let text = record.to_string();
+        assert!(text.bytes().all(|b| (b' '..=b'~').contains(&b)));
+        let parsed = RData::try_from_str(RecordType::CAA, &text).unwrap();
+        assert_eq!(parsed, record);
+    }
+
+    #[test]
+    fn escaped_value() {
+        let empty = CAA::read_data(&mut BinDecoder::new(b"\0\x03tbs")).unwrap();
+        test_to_string_parse_is_reversible(empty, r#"0 tbs """#);
+
+        let caa = CAA::read_data(&mut BinDecoder::new(b"\0\x03tbsa\"b\\255;\n\x7f\xff")).unwrap();
+        test_to_string_parse_is_reversible(caa, r#"0 tbs "a\"b\\255;\010\127\255""#);
+    }
+
+    #[test]
+    fn invalid_value_escapes() {
+        for value in [r"\", r"\1", r"\12", r"\12x", r"\256", r"\999", "\\\n"] {
+            let input = format!(r#"0 tbs "{value}""#);
+            assert!(
+                RData::try_from_str(RecordType::CAA, &input).is_err(),
+                "{input:?}"
+            );
+        }
     }
 
     #[test]
