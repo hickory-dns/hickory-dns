@@ -31,6 +31,7 @@ use tracing::warn;
 use tracing::{error, info};
 
 use hickory_server::proto::ProtoError;
+use hickory_server::proto::rr::LowerName;
 use hickory_server::proto::rr::rdata::opt::NSIDPayload;
 #[cfg(feature = "__https")]
 use hickory_server::server::H2;
@@ -391,6 +392,7 @@ impl DnsServer {
             let zone_name = zone
                 .zone()
                 .with_context(|| format!("failed to read zone name from {config_path:?}"))?;
+            let zone_name = LowerName::from(zone_name);
 
             #[cfg(feature = "metrics")]
             config_metrics.increment_zone_metrics(&zone);
@@ -399,7 +401,11 @@ impl DnsServer {
                 .load(&zone_dir)
                 .await
                 .with_context(|| format!("could not load zone {zone_name}"))?;
-            catalog.upsert(zone_name.into(), handlers);
+            if !catalog.upsert(zone_name.clone(), handlers) {
+                return Err(anyhow::Error::msg(format!(
+                    "duplicate zone {zone_name} in {config_path:?}"
+                )));
+            }
         }
 
         if udp_max_payload_size < 512 {

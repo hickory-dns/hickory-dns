@@ -1,0 +1,7 @@
+[[zones]]
+zone = "localhost"
+file = "default/localhost.zone"
+
+[[zones]]
+zone = "LOCALHOST."
+file = "default/localhost.zone"
