@@ -10,7 +10,7 @@ use hickory_server::Server;
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::server::Udp;
 use hickory_server::store::{AxfrPolicy, in_memory::InMemoryZoneHandler};
-use hickory_server::zone_handler::Catalog;
+use hickory_server::zone_handler::{Catalog, Zone};
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::str::FromStr;
@@ -103,7 +103,7 @@ fn new_large_catalog(num_records: u32) -> Catalog {
     .unwrap();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(Name::root().into(), Arc::new(handler));
+    catalog.upsert(Name::root().into(), Zone::Authoritative(Arc::new(handler)));
     catalog
 }
 

@@ -37,7 +37,7 @@ use hickory_server::Server;
 use hickory_server::server::Udp;
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
 use hickory_server::store::AxfrPolicy;
-use hickory_server::zone_handler::{Catalog, ZoneHandler};
+use hickory_server::zone_handler::{Catalog, Zone, ZoneHandler};
 use test_support::subscribe;
 
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
@@ -104,7 +104,10 @@ async fn tcp_dnssec_client(addr: SocketAddr, provider: &TokioRuntimeProvider) ->
 async fn test_client() -> (Client<TokioRuntimeProvider>, Server<Catalog>) {
     let handler = create_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), Arc::new(handler));
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let nsid = NSIDPayload::new(vec![0xC0, 0xFF, 0xEE]).unwrap();
     let mut server = Server::builder(catalog).nsid(Some(nsid)).build();
@@ -433,7 +436,10 @@ async fn create_tsig_ready_client(mut catalog: Catalog) -> (Client<TokioRuntimeP
 
     handler.set_tsig_signers(vec![signer.clone()]);
 
-    catalog.upsert(handler.origin().clone(), Arc::new(handler));
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
     let multiplexer = TestClientConnection::new(catalog)
         .to_multiplexer(signer)
         .await;

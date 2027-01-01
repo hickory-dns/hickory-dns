@@ -74,7 +74,7 @@ use hickory_server::{
         AxfrPolicy,
         file::{FileConfig, FileZoneHandler},
     },
-    zone_handler::{ZoneHandler, ZoneType},
+    zone_handler::{ExternalHandler, Zone, ZoneHandler, ZoneType},
 };
 
 #[cfg(test)]
@@ -248,28 +248,28 @@ pub(crate) struct ZoneConfig {
 }
 
 impl ZoneConfig {
-    pub(crate) async fn load(self, zone_dir: &Path) -> anyhow::Result<Arc<dyn ZoneHandler>> {
+    pub(crate) async fn load(self, zone_dir: &Path) -> anyhow::Result<Zone> {
         debug!("loading zone with config: {self:#?}");
 
         let zone_name = self.zone()?;
 
-        let handler = match self.zone_type_config {
+        let zone = match self.zone_type_config {
             ZoneTypeConfig::Authoritative(server_config) => {
                 debug!(
                     "loading zone handler for {zone_name} with store {:?}",
                     server_config.store
                 );
 
-                server_config.load(&zone_name, zone_dir).await?
+                Zone::Authoritative(server_config.load(&zone_name, zone_dir).await?)
             }
             ZoneTypeConfig::External(ExternalZoneConfig { store }) => {
                 debug!("loading zone handler for {zone_name} with store {store:?}");
-                store.load(&zone_name, zone_dir).await?
+                Zone::External(store.load(&zone_name, zone_dir).await?)
             }
         };
 
         info!("zone successfully loaded: {zone_name}");
-        Ok(handler)
+        Ok(zone)
     }
 
     // TODO this is a little ugly for the parse, b/c there is no terminal char
@@ -545,7 +545,11 @@ pub(crate) enum ExternalStoreConfig {
 impl ExternalStoreConfig {
     /// Load the zone handler for this store
     #[cfg_attr(not(feature = "recursor"), allow(unused_variables))]
-    async fn load(self, zone_name: &Name, zone_dir: &Path) -> anyhow::Result<Arc<dyn ZoneHandler>> {
+    async fn load(
+        self,
+        zone_name: &Name,
+        zone_dir: &Path,
+    ) -> anyhow::Result<Arc<dyn ExternalHandler>> {
         match self {
             #[cfg(feature = "resolver")]
             Self::Forward(config) => {

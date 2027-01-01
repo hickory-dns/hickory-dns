@@ -9,7 +9,7 @@ use hickory_proto::{
 };
 use hickory_server::{
     store::forwarder::ForwardZoneHandler,
-    zone_handler::{LookupOptions, ZoneHandler},
+    zone_handler::{ExternalHandler, LookupOptions},
 };
 use test_support::subscribe;
 

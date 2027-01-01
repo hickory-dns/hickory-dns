@@ -41,6 +41,56 @@ pub use self::auth_lookup::{
 pub use self::catalog::Catalog;
 pub use self::message_response::{MessageResponse, MessageResponseBuilder};
 
+/// A zone stored in a [`Catalog`]
+#[allow(clippy::exhaustive_enums)]
+#[derive(Clone)]
+pub enum Zone {
+    /// A zone that this server is authoritative for
+    Authoritative(Arc<dyn ZoneHandler>),
+    /// A zone that is resolved by querying other name servers
+    External(Arc<dyn ExternalHandler>),
+}
+
+impl Zone {
+    async fn lookup(
+        &self,
+        name: &LowerName,
+        rtype: RecordType,
+        request: Option<&Request>,
+        lookup_options: LookupOptions,
+    ) -> Result<AuthLookup, LookupError> {
+        match self {
+            Self::Authoritative(handler) => {
+                handler.lookup(name, rtype, request, lookup_options).await
+            }
+            Self::External(handler) => handler.lookup(name, rtype, request, lookup_options).await,
+        }
+    }
+
+    fn origin(&self) -> &LowerName {
+        match self {
+            Self::Authoritative(handler) => handler.origin(),
+            Self::External(handler) => handler.origin(),
+        }
+    }
+
+    #[cfg(feature = "metrics")]
+    pub(crate) fn metrics_label(&self) -> &'static str {
+        match self {
+            Self::Authoritative(handler) => handler.metrics_label(),
+            Self::External(handler) => handler.metrics_label(),
+        }
+    }
+
+    #[cfg(feature = "metrics")]
+    pub(crate) fn zone_type(&self) -> ZoneType {
+        match self {
+            Self::Authoritative(_) => ZoneType::Authoritative,
+            Self::External(_) => ZoneType::External,
+        }
+    }
+}
+
 /// ZoneHandler implementations can be used with a `Catalog`
 #[async_trait::async_trait]
 pub trait ZoneHandler: Send + Sync {
@@ -143,6 +193,36 @@ pub trait DnssecZoneHandler: ZoneHandler {
 
     /// Sign the zone for DNSSEC
     async fn secure_zone(&self) -> DnsSecResult<()>;
+}
+
+/// Answers queries for a zone by querying other name servers
+#[async_trait::async_trait]
+pub trait ExternalHandler: Send + Sync {
+    /// Looks up all Resource Records matching the given `Name` and `RecordType`
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name to look up.
+    /// * `rtype` - The `RecordType` to look up.
+    /// * `request` - The `Request`, if it is available.
+    /// * `lookup_options` - Query-related lookup options (e.g., DNSSEC DO bit, supported hash
+    ///                      algorithms, etc.)
+    async fn lookup(
+        &self,
+        name: &LowerName,
+        rtype: RecordType,
+        request: Option<&Request>,
+        lookup_options: LookupOptions,
+    ) -> Result<AuthLookup, LookupError>;
+
+    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
+    fn origin(&self) -> &LowerName;
+
+    /// Returns the zone handler metrics label
+    fn metrics_label(&self) -> &'static str;
+
+    /// Whether the zone handler can perform DNSSEC validation
+    fn can_validate_dnssec(&self) -> bool;
 }
 
 /// A query could not be fulfilled

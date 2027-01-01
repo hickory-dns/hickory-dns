@@ -18,7 +18,7 @@ use hickory_proto::{Header, LowerQuery, Metadata, OpCode, ResponseCode};
 use metrics::{Counter, Gauge, Unit, counter, describe_counter, describe_gauge, gauge};
 
 use crate::server::ResponseReporter;
-use crate::zone_handler::{AuthLookup, LookupError, ZoneHandler, ZoneType};
+use crate::zone_handler::{AuthLookup, LookupError, Zone, ZoneType};
 
 pub(super) struct CatalogMetrics {
     zone_store_metrics: HashMap<(&'static str, ZoneType), ZoneLookupMetrics>,
@@ -27,32 +27,28 @@ pub(super) struct CatalogMetrics {
 }
 
 impl CatalogMetrics {
-    pub(super) fn add_handler(&mut self, handler: &dyn ZoneHandler) {
+    pub(super) fn add_zone(&mut self, zone: &Zone) {
         match self
             .zone_store_metrics
-            .entry((handler.metrics_label(), handler.zone_type()))
+            .entry((zone.metrics_label(), zone.zone_type()))
         {
             Entry::Occupied(_) => {
                 /* already present, for the label and zone type combination => use existing */
             }
             Entry::Vacant(v) => {
                 v.insert(ZoneLookupMetrics::new(
-                    handler.metrics_label(),
-                    handler.zone_type(),
+                    zone.metrics_label(),
+                    zone.zone_type(),
                 ));
             }
         }
     }
 
-    pub(super) fn update_zone_lookup(
-        &self,
-        handler: &dyn ZoneHandler,
-        lookup: &Result<AuthLookup, LookupError>,
-    ) {
-        // metrics per store are added/removed with the ZoneHandler in the Catalog (requires mut)
+    pub(super) fn update_zone_lookup(&self, zone: &Zone, lookup: &Result<AuthLookup, LookupError>) {
+        // metrics per store are added/removed with the Zone in the Catalog (requires mut)
         let Some(zone_store_metrics) = self
             .zone_store_metrics
-            .get(&(handler.metrics_label(), handler.zone_type()))
+            .get(&(zone.metrics_label(), zone.zone_type()))
         else {
             return;
         };

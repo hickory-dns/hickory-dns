@@ -9,7 +9,6 @@
 
 //! Forwarding resolver related types
 
-use std::io;
 #[cfg(feature = "__dnssec")]
 use std::sync::Arc;
 
@@ -19,7 +18,7 @@ use serde::Deserialize;
 use tracing::{debug, info};
 
 #[cfg(feature = "__dnssec")]
-use crate::{dnssec::NxProofKind, proto::dnssec::TrustAnchors, zone_handler::Nsec3QueryInfo};
+use crate::proto::dnssec::TrustAnchors;
 use crate::{
     net::{ConnectionProvider, runtime::TokioRuntimeProvider},
     proto::{LowerName, Name, rr::RecordType},
@@ -28,7 +27,7 @@ use crate::{
         config::{NameServerConfig, ResolveHosts, ResolverConfig, ResolverOpts},
     },
     server::Request,
-    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneType},
+    zone_handler::{AuthLookup, ExternalHandler, LookupError, LookupOptions},
 };
 
 /// A builder to construct a [`ForwardZoneHandler`].
@@ -201,7 +200,7 @@ impl ForwardZoneHandler<TokioRuntimeProvider> {
 }
 
 #[async_trait::async_trait]
-impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
+impl<P: ConnectionProvider> ExternalHandler for ForwardZoneHandler<P> {
     /// Forwards a lookup given the resolver configuration for this Forwarded zone
     async fn lookup(
         &self,
@@ -223,28 +222,6 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         Ok(AuthLookup::from(self.resolver.lookup(name, rtype).await?))
     }
 
-    async fn nsec_records(
-        &self,
-        _name: &LowerName,
-        _has_wildcard_match: bool,
-        _lookup_options: LookupOptions,
-    ) -> Result<AuthLookup, LookupError> {
-        Err(LookupError::from(io::Error::other(
-            "Getting NSEC records is unimplemented for the forwarder",
-        )))
-    }
-
-    #[cfg(feature = "__dnssec")]
-    async fn nsec3_records(
-        &self,
-        _info: Nsec3QueryInfo<'_>,
-        _lookup_options: LookupOptions,
-    ) -> Result<AuthLookup, LookupError> {
-        Err(LookupError::from(io::Error::other(
-            "getting NSEC3 records is unimplemented for the forwarder",
-        )))
-    }
-
     /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
     ///
     /// In the context of a forwarder, this is either a zone which this forwarder is associated,
@@ -254,18 +231,8 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         &self.origin
     }
 
-    #[cfg(feature = "__dnssec")]
-    fn nx_proof_kind(&self) -> Option<&NxProofKind> {
-        None
-    }
-
     fn metrics_label(&self) -> &'static str {
         "forwarder"
-    }
-
-    /// Always External
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::External
     }
 
     /// Whether the zone handler can perform DNSSEC validation

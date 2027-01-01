@@ -8,7 +8,7 @@
 // TODO, I've implemented this as a separate entity from the cache, but I wonder if the cache
 //  should be the only "front-end" for lookups, where if that misses, then we go to the catalog
 //  then, if requested, do a recursive lookup... i.e. the catalog would only point to files.
-use std::{collections::HashMap, iter, sync::Arc};
+use std::{collections::HashMap, iter};
 
 #[cfg(feature = "__dnssec")]
 use tracing::error;
@@ -40,15 +40,15 @@ use crate::{
     },
     server::{Request, RequestHandler, ResponseInfo},
     zone_handler::{
-        AuthLookup, LookupError, LookupOptions, LookupRecords, MessageResponseBuilder, ZoneHandler,
-        ZoneType,
+        AuthLookup, LookupError, LookupOptions, LookupRecords, MessageResponseBuilder, Zone,
+        ZoneHandler,
     },
 };
 
 /// Set of zones and zone handlers available to this server.
 #[derive(Default)]
 pub struct Catalog {
-    handlers: HashMap<LowerName, Arc<dyn ZoneHandler>>,
+    zones: HashMap<LowerName, Zone>,
     /// Blocklists that are checked before external zone handlers
     ///
     /// These are checked in order until one of them blocks the query, so a blocklist that only logs
@@ -64,7 +64,7 @@ impl Catalog {
     /// Constructs a new Catalog
     pub fn new() -> Self {
         Self {
-            handlers: HashMap::new(),
+            zones: HashMap::new(),
             #[cfg(feature = "blocklist")]
             blocklists: Vec::new(),
             #[cfg(feature = "metrics")]
@@ -96,24 +96,24 @@ impl Catalog {
         ))
     }
 
-    /// Insert or update the zone handler for a zone
+    /// Insert or update a zone
     ///
     /// # Arguments
     ///
     /// * `name` - zone name, e.g. example.com.
-    /// * `handler` - the handler for this zone
-    pub fn upsert(&mut self, name: LowerName, handler: Arc<dyn ZoneHandler>) {
+    /// * `zone` - the zone, with its handler
+    pub fn upsert(&mut self, name: LowerName, zone: Zone) {
         #[cfg(feature = "metrics")]
-        self.metrics.add_handler(handler.as_ref());
+        self.metrics.add_zone(&zone);
 
-        self.handlers.insert(name, handler);
+        self.zones.insert(name, zone);
     }
 
     /// Remove a zone from the catalog
-    pub fn remove(&mut self, name: &LowerName) -> Option<Arc<dyn ZoneHandler>> {
+    pub fn remove(&mut self, name: &LowerName) -> Option<Zone> {
         // NOTE: metrics are not removed to avoid dropping counters that are potentially still
         // being used by other zone handlers having the same labels
-        self.handlers.remove(name)
+        self.zones.remove(name)
     }
 
     /// Checks whether the `Catalog` contains DNS records for `name`
@@ -126,7 +126,7 @@ impl Catalog {
     /// If you do not know the exact domain name to use or you actually
     /// want to use the zone handler it contains, use `find` instead.
     pub fn contains(&self, name: &LowerName) -> bool {
-        self.handlers.contains_key(name)
+        self.zones.contains_key(name)
     }
 }
 
@@ -159,21 +159,21 @@ impl RequestHandler for Catalog {
             }
         }
 
-        // Find a registered zone handler that can handle the request.
+        // Find a registered zone that can handle the request.
         let query = request.query();
         let mut name = query.name().clone();
-        debug!(%name, "searching zone handlers");
-        let mut handler;
+        debug!(%name, "searching zones");
+        let mut zone;
         loop {
-            handler = self.handlers.get(&name);
-            if handler.is_some() || name.is_root() {
+            zone = self.zones.get(&name);
+            if zone.is_some() || name.is_root() {
                 break;
             }
 
             name = name.base_name();
         }
 
-        let Some(handler) = handler else {
+        let Some(zone) = zone else {
             return error_response(request, ResponseCode::Refused);
         };
 
@@ -181,18 +181,18 @@ impl RequestHandler for Catalog {
             OpCode::Query => {
                 debug!("query received: {}", request.metadata.id);
                 if query.query_type() == RecordType::AXFR {
-                    return zone_transfer(handler.as_ref(), request, T::current_time()).await;
+                    return zone_transfer(zone, request, T::current_time()).await;
                 }
 
                 #[cfg(feature = "blocklist")]
-                if handler.zone_type() == ZoneType::External {
+                if let Zone::External(_) = zone {
                     if let Some(response) = self.blocked(request) {
                         return response;
                     }
                 }
 
                 lookup(
-                    handler.as_ref(),
+                    zone,
                     request,
                     #[cfg(feature = "metrics")]
                     &self.metrics,
@@ -214,7 +214,7 @@ impl RequestHandler for Catalog {
                     return error_response(request, ResponseCode::FormErr);
                 }
 
-                update(handler.as_ref(), request, T::current_time()).await
+                update(zone, request, T::current_time()).await
             }
             _ => unreachable!("unhandled op_code"),
         }
@@ -222,7 +222,7 @@ impl RequestHandler for Catalog {
 }
 
 async fn lookup(
-    handler: &dyn ZoneHandler,
+    zone: &Zone,
     request: &Request,
     #[cfg(feature = "metrics")] metrics: &CatalogMetrics,
 ) -> ResponseInfo {
@@ -236,11 +236,11 @@ async fn lookup(
 
     let query = request.query();
     debug!(
-        "performing {query} on zone handler {origin} with request id {request_id}",
-        origin = handler.origin(),
+        "performing {query} on zone {origin} with request id {request_id}",
+        origin = zone.origin(),
     );
 
-    let result = handler
+    let result = zone
         .lookup(
             query.name(),
             query.query_type(),
@@ -249,11 +249,14 @@ async fn lookup(
         )
         .await;
     #[cfg(feature = "metrics")]
-    metrics.update_zone_lookup(handler, &result);
+    metrics.update_zone_lookup(zone, &result);
 
-    let response = match handler.zone_type() {
-        ZoneType::Authoritative => build_authoritative_response(result, request, handler).await,
-        ZoneType::External => build_forwarded_response(
+    let response = match zone {
+        Zone::Authoritative(handler) => {
+            build_authoritative_response(result, request, handler.as_ref()).await
+        }
+        #[cfg_attr(not(feature = "__dnssec"), expect(unused_variables))]
+        Zone::External(handler) => build_forwarded_response(
             result,
             request,
             #[cfg(feature = "__dnssec")]
@@ -269,7 +272,7 @@ async fn lookup(
     )
 }
 
-async fn zone_transfer(handler: &dyn ZoneHandler, request: &Request, now: u64) -> ResponseInfo {
+async fn zone_transfer(zone: &Zone, request: &Request, now: u64) -> ResponseInfo {
     // AXFR is restricted to stream transports: RFC 1035 section 4.2.1 states that "UDP is not
     // acceptable for zone transfers" and RFC 5936 section 4.2 leaves AXFR over UDP undefined.
     let query = request.query();
@@ -281,6 +284,11 @@ async fn zone_transfer(handler: &dyn ZoneHandler, request: &Request, now: u64) -
         );
         return error_response(request, ResponseCode::Refused);
     }
+
+    // RFC 5936 section 2.2.1: use NotAuth if the server is not authoritative for the zone.
+    let Zone::Authoritative(handler) = zone else {
+        return error_response(request, ResponseCode::NotAuth);
+    };
 
     let request_edns = request.edns.as_ref();
     let lookup_options = LookupOptions::from_edns(request_edns);
@@ -361,10 +369,10 @@ async fn zone_transfer(handler: &dyn ZoneHandler, request: &Request, now: u64) -
     message_response.encode(request.protocol())
 }
 
-async fn update(handler: &dyn ZoneHandler, update: &Request, now: u64) -> ResponseInfo {
+async fn update(zone: &Zone, update: &Request, now: u64) -> ResponseInfo {
     #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-    let (response_code, signer) = match handler.zone_type() {
-        ZoneType::Authoritative => {
+    let (response_code, signer) = match zone {
+        Zone::Authoritative(handler) => {
             let (update_result, signer) = handler.update(update, now).await;
             match update_result {
                 // successful update
@@ -372,7 +380,7 @@ async fn update(handler: &dyn ZoneHandler, update: &Request, now: u64) -> Respon
                 Err(response_code) => (response_code, signer),
             }
         }
-        _ => (ResponseCode::NotAuth, None),
+        Zone::External(_) => (ResponseCode::NotAuth, None),
     };
 
     let response = MessageResponseBuilder::new(
@@ -944,6 +952,7 @@ mod tests {
     use std::{
         net::{Ipv4Addr, SocketAddr},
         str::FromStr,
+        sync::Arc,
     };
 
     use super::*;
@@ -996,8 +1005,8 @@ mod tests {
             .unwrap();
 
         let mut catalog = Catalog::new();
-        catalog.upsert(origin.into(), Arc::new(authoritative));
-        catalog.upsert(Name::root().into(), Arc::new(forwarder));
+        catalog.upsert(origin.into(), Zone::Authoritative(Arc::new(authoritative)));
+        catalog.upsert(Name::root().into(), Zone::External(Arc::new(forwarder)));
         catalog.blocklists.push(blocklist);
 
         let blocked = Name::from_str("blocked.test.").unwrap();

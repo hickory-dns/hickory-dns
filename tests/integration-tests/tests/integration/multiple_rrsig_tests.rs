@@ -25,7 +25,7 @@ use hickory_proto::{
 use hickory_server::{
     dnssec::NxProofKind,
     store::{AxfrPolicy, in_memory::InMemoryZoneHandler},
-    zone_handler::Catalog,
+    zone_handler::{Catalog, Zone},
 };
 use test_support::subscribe;
 
@@ -287,6 +287,6 @@ fn example_zone_catalog(key: Box<dyn SigningKey>) -> Catalog {
     handler.secure_zone_mut().unwrap();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin.into(), Arc::new(handler));
+    catalog.upsert(origin.into(), Zone::Authoritative(Arc::new(handler)));
     catalog
 }
