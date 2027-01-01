@@ -157,18 +157,20 @@ impl BinEncodable for Query {
 impl<'r> BinDecodable<'r> for Query {
     fn read(decoder: &mut BinDecoder<'r>) -> Result<Self, DecodeError> {
         let name = Name::read(decoder)?;
-        let query_type = RecordType::read(decoder)?;
+        let fixed = decoder
+            .read_array::<4>()?
+            .unverified(/*RecordType::from and DNSClass::from accept any u16*/);
+        let query_type = RecordType::from(u16::from_be_bytes([fixed[0], fixed[1]]));
+        let query_class_value = u16::from_be_bytes([fixed[2], fixed[3]]);
 
         #[cfg(feature = "mdns")]
         let mut mdns_unicast_response = false;
 
         #[cfg(not(feature = "mdns"))]
-        let query_class = DNSClass::read(decoder)?;
+        let query_class = DNSClass::from(query_class_value);
 
         #[cfg(feature = "mdns")]
         let query_class = {
-            let query_class_value =
-                decoder.read_u16()?.unverified(/*DNSClass::from_u16 will verify the value*/);
             if query_class_value & MDNS_UNICAST_RESPONSE > 0 {
                 mdns_unicast_response = true;
                 DNSClass::from(query_class_value & !MDNS_UNICAST_RESPONSE)
