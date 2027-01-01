@@ -21,8 +21,8 @@ use hickory_proto::{
 use hickory_server::{
     Server,
     server::Udp,
-    store::in_memory::InMemoryZoneHandler,
-    zone_handler::{AxfrPolicy, Catalog},
+    store::{AxfrPolicy, in_memory::InMemoryZoneHandler},
+    zone_handler::Catalog,
 };
 use test_support::subscribe;
 use tokio::net::UdpSocket;

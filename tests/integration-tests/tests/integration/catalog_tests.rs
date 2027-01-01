@@ -16,10 +16,11 @@ use hickory_server::store::sqlite::SqliteZoneHandler;
 use hickory_server::{
     server::{Request, RequestHandler},
     store::{
+        AxfrPolicy,
         forwarder::{ForwardConfig, ForwardZoneHandler},
         in_memory::InMemoryZoneHandler,
     },
-    zone_handler::{AxfrPolicy, Catalog, ZoneHandler},
+    zone_handler::{Catalog, ZoneHandler},
 };
 
 use hickory_integration::{example_zone::create_example, *};

@@ -34,9 +34,10 @@ use crate::{
         serialize::txt::Parser,
     },
     server::Request,
+    store::AxfrPolicy,
     zone_handler::{
-        AuthLookup, AxfrPolicy, AxfrRecords, LookupControlFlow, LookupError, LookupOptions,
-        LookupRecords, ZoneHandler, ZoneTransfer, ZoneType,
+        AuthLookup, AxfrRecords, LookupControlFlow, LookupError, LookupOptions, LookupRecords,
+        ZoneHandler, ZoneTransfer, ZoneType,
     },
 };
 use anyhow::Context;

@@ -72,8 +72,11 @@ use hickory_server::store::recursor::RecursiveZoneHandler;
 #[cfg(feature = "sqlite")]
 use hickory_server::store::sqlite::{SqliteConfig, SqliteZoneHandler};
 use hickory_server::{
-    store::file::{FileConfig, FileZoneHandler},
-    zone_handler::{AxfrPolicy, ZoneHandler, ZoneType},
+    store::{
+        AxfrPolicy,
+        file::{FileConfig, FileZoneHandler},
+    },
+    zone_handler::{ZoneHandler, ZoneType},
 };
 
 #[cfg(test)]

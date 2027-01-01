@@ -45,11 +45,14 @@ use crate::{
         rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey, TSigResponseContext},
     },
     server::Request,
-    store::in_memory::{InMemoryZoneHandler, zone_from_path},
-    store::rooted,
+    store::{
+        AxfrPolicy,
+        in_memory::{InMemoryZoneHandler, zone_from_path},
+        rooted,
+    },
     zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneTransfer, ZoneType,
+        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneTransfer,
+        ZoneType,
     },
 };
 
@@ -1268,9 +1271,11 @@ mod tests {
         Name,
         rr::{RData, Record},
     };
-    use crate::store::in_memory::{InMemoryZoneHandler, zone_from_path};
-    use crate::store::sqlite::{Journal, SqliteZoneHandler};
-    use crate::zone_handler::AxfrPolicy;
+    use crate::store::{
+        AxfrPolicy,
+        in_memory::{InMemoryZoneHandler, zone_from_path},
+        sqlite::{Journal, SqliteZoneHandler},
+    };
 
     #[test]
     fn test_is_send_sync() {

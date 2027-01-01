@@ -34,10 +34,11 @@ use hickory_server::{
     Server,
     server::Udp,
     store::{
+        AxfrPolicy,
         forwarder::{ForwardConfig, ForwardZoneHandler},
         in_memory::InMemoryZoneHandler,
     },
-    zone_handler::{AxfrPolicy, Catalog},
+    zone_handler::Catalog,
 };
 use test_support::subscribe;
 use tokio::net::UdpSocket;

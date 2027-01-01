@@ -5,8 +5,7 @@ use hickory_proto::rr::rdata::{A, AAAA, CNAME, NS, SOA, TXT};
 use hickory_proto::rr::{RData, Record};
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
-use hickory_server::store::in_memory::InMemoryZoneHandler;
-use hickory_server::zone_handler::AxfrPolicy;
+use hickory_server::store::{AxfrPolicy, in_memory::InMemoryZoneHandler};
 
 pub fn create_example() -> InMemoryZoneHandler {
     let origin = Name::parse("example.com.", None).unwrap();

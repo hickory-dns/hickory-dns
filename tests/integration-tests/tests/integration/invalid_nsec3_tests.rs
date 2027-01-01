@@ -30,8 +30,8 @@ use hickory_proto::{
 };
 use hickory_server::{
     dnssec::NxProofKind,
-    store::in_memory::InMemoryZoneHandler,
-    zone_handler::{AxfrPolicy, Catalog},
+    store::{AxfrPolicy, in_memory::InMemoryZoneHandler},
+    zone_handler::Catalog,
 };
 use test_support::{LogWriter, subscribe};
 use tracing::Dispatch;

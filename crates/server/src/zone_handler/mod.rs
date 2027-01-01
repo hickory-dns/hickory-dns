@@ -575,22 +575,6 @@ impl LookupOptions {
     }
 }
 
-/// AxfrPolicy describes how to handle AXFR requests
-///
-/// By default, all AXFR requests are denied.
-#[non_exhaustive]
-#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Deserialize)]
-pub enum AxfrPolicy {
-    /// Deny all AXFR requests.
-    #[default]
-    Deny,
-    /// Allow all AXFR requests, regardless of whether they are signed.
-    AllowAll,
-    /// Allow all AXFR requests that have a valid TSIG signature.
-    #[cfg(feature = "__dnssec")]
-    AllowSigned,
-}
-
 /// The type of zone stored in a Catalog
 #[allow(clippy::exhaustive_enums)]
 #[derive(Serialize, Deserialize, Hash, PartialEq, Eq, Debug, Clone, Copy)]

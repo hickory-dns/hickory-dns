@@ -23,11 +23,14 @@ use crate::{
 use crate::{
     proto::{LowerName, Name, rr::RecordType},
     server::Request,
-    store::in_memory::{InMemoryZoneHandler, zone_from_path},
-    store::rooted,
+    store::{
+        AxfrPolicy,
+        in_memory::{InMemoryZoneHandler, zone_from_path},
+        rooted,
+    },
     zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneTransfer, ZoneType,
+        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneTransfer,
+        ZoneType,
     },
 };
 use hickory_proto::rr::TSigResponseContext;

@@ -30,11 +30,14 @@ use hickory_proto::{
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::server::Request;
-use hickory_server::store::in_memory::InMemoryZoneHandler;
-use hickory_server::store::sqlite::{Journal, SqliteZoneHandler};
+use hickory_server::store::{
+    AxfrPolicy,
+    in_memory::InMemoryZoneHandler,
+    sqlite::{Journal, SqliteZoneHandler},
+};
 #[cfg(feature = "__dnssec")]
 use hickory_server::zone_handler::MessageResponseBuilder;
-use hickory_server::zone_handler::{AxfrPolicy, LookupError, LookupOptions, ZoneHandler};
+use hickory_server::zone_handler::{LookupError, LookupOptions, ZoneHandler};
 use test_support::subscribe;
 
 const TEST_METADATA: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Query);

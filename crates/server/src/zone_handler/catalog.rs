@@ -1022,8 +1022,7 @@ mod tests {
         },
     };
     use crate::resolver::lookup::Lookup;
-    use crate::store::in_memory::InMemoryZoneHandler;
-    use crate::zone_handler::AxfrPolicy;
+    use crate::store::{AxfrPolicy, in_memory::InMemoryZoneHandler};
 
     #[tokio::test]
     async fn test_build_forwarded_response_preserves_sections() {

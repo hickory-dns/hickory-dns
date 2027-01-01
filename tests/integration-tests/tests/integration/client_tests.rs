@@ -36,7 +36,7 @@ use hickory_proto::{Edns, Message, Name, Query};
 use hickory_server::Server;
 use hickory_server::server::Udp;
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
-use hickory_server::zone_handler::AxfrPolicy;
+use hickory_server::store::AxfrPolicy;
 use hickory_server::zone_handler::{Catalog, ZoneHandler};
 use test_support::subscribe;
 

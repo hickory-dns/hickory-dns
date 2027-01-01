@@ -32,9 +32,9 @@ use hickory_proto::{
         rdata::opt::{EdnsCode, EdnsOption},
     },
 };
-use hickory_server::zone_handler::{Catalog, ZoneHandler};
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
-use hickory_server::{store::sqlite::SqliteZoneHandler, zone_handler::AxfrPolicy};
+use hickory_server::store::{AxfrPolicy, sqlite::SqliteZoneHandler};
+use hickory_server::zone_handler::{Catalog, ZoneHandler};
 
 #[tokio::test]
 async fn test_query_nonet() {

@@ -10,9 +10,9 @@ use hickory_net::runtime::TokioRuntimeProvider;
 use hickory_proto::Name;
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
-use hickory_server::{
-    store::sqlite::{SqliteConfig, SqliteZoneHandler},
-    zone_handler::AxfrPolicy,
+use hickory_server::store::{
+    AxfrPolicy,
+    sqlite::{SqliteConfig, SqliteZoneHandler},
 };
 
 fn sqlite(zone_path: &Path, module: &str, test_name: &str) -> SqliteZoneHandler {
