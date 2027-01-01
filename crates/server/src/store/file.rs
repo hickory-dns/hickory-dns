@@ -224,11 +224,6 @@ impl ZoneHandler for FileZoneHandler {
     fn zone_type(&self) -> ZoneType {
         self.in_memory.zone_type()
     }
-
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.in_memory.axfr_policy()
-    }
 }
 
 #[cfg(feature = "__dnssec")]

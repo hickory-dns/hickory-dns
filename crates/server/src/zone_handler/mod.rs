@@ -202,9 +202,6 @@ pub trait ZoneHandler: Send + Sync {
     /// What type is this zone
     fn zone_type(&self) -> ZoneType;
 
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy;
-
     /// Whether the zone handler can perform DNSSEC validation
     fn can_validate_dnssec(&self) -> bool {
         false

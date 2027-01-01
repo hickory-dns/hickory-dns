@@ -12,8 +12,8 @@ use hickory_server::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use hickory_server::{
     server::{Request, RequestHandler, ResponseInfo},
     zone_handler::{
-        AuthLookup, AxfrPolicy, Catalog, LookupControlFlow, LookupError, LookupOptions,
-        LookupRecords, ZoneHandler, ZoneType,
+        AuthLookup, Catalog, LookupControlFlow, LookupError, LookupOptions, LookupRecords,
+        ZoneHandler, ZoneType,
     },
 };
 use test_support::subscribe;
@@ -178,10 +178,6 @@ impl ZoneHandler for TestZoneHandler {
     /// What type is this zone
     fn zone_type(&self) -> ZoneType {
         self.zone_type
-    }
-
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
     }
 
     async fn nsec_records(

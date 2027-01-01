@@ -659,11 +659,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
     fn zone_type(&self) -> ZoneType {
         ZoneType::Authoritative
     }
-
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.axfr_policy
-    }
 }
 
 #[cfg(feature = "__dnssec")]

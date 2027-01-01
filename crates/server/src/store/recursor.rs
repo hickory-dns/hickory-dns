@@ -24,8 +24,7 @@ use crate::{
     resolver::recursor::{RecursiveConfig, Recursor},
     server::Request,
     zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneType,
+        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneType,
     },
 };
 
@@ -149,11 +148,6 @@ impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
     /// Always External
     fn zone_type(&self) -> ZoneType {
         ZoneType::External
-    }
-
-    /// Always deny for Forward zones
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
     }
 
     fn can_validate_dnssec(&self) -> bool {

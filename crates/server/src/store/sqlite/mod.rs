@@ -1167,11 +1167,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
     fn zone_type(&self) -> ZoneType {
         self.in_memory.zone_type()
     }
-
-    /// Return a policy that can be used to determine how AXFR requests should be handled.
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.axfr_policy
-    }
 }
 
 #[cfg(feature = "__dnssec")]

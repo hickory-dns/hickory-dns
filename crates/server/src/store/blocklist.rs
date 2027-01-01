@@ -39,8 +39,8 @@ use crate::{
     server::Request,
     store::rooted,
     zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneTransfer, ZoneType,
+        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneTransfer,
+        ZoneType,
     },
 };
 
@@ -403,10 +403,6 @@ impl ZoneHandler for BlocklistZoneHandler {
 
     fn zone_type(&self) -> ZoneType {
         ZoneType::External
-    }
-
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
     }
 }
 

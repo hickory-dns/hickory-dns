@@ -29,8 +29,7 @@ use crate::{
     },
     server::Request,
     zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneType,
+        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneType,
     },
 };
 
@@ -273,11 +272,6 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
     /// Always External
     fn zone_type(&self) -> ZoneType {
         ZoneType::External
-    }
-
-    /// AXFR requests are always denied for Forward zones
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
     }
 
     /// Whether the zone handler can perform DNSSEC validation
