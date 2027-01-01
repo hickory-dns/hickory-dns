@@ -18,7 +18,7 @@ use hickory_proto::{Header, LowerQuery, Metadata, OpCode, ResponseCode};
 use metrics::{Counter, Gauge, Unit, counter, describe_counter, describe_gauge, gauge};
 
 use crate::server::ResponseReporter;
-use crate::zone_handler::{AuthLookup, LookupControlFlow, ZoneHandler, ZoneType};
+use crate::zone_handler::{AuthLookup, LookupError, ZoneHandler, ZoneType};
 
 pub(super) struct CatalogMetrics {
     zone_store_metrics: HashMap<(&'static str, ZoneType), ZoneLookupMetrics>,
@@ -47,7 +47,7 @@ impl CatalogMetrics {
     pub(super) fn update_zone_lookup(
         &self,
         handler: &dyn ZoneHandler,
-        lookup: &LookupControlFlow<AuthLookup>,
+        lookup: &Result<AuthLookup, LookupError>,
     ) {
         // metrics per store are added/removed with the ZoneHandler in the Catalog (requires mut)
         let Some(zone_store_metrics) = self
@@ -57,15 +57,9 @@ impl CatalogMetrics {
             return;
         };
 
-        let is_success = match lookup {
-            LookupControlFlow::Continue(res) => res.is_ok(),
-            LookupControlFlow::Break(res) => res.is_ok(),
-            LookupControlFlow::Skip => false,
-        };
-
-        match is_success {
-            true => zone_store_metrics.success.increment(1),
-            false => zone_store_metrics.failed.increment(1),
+        match lookup {
+            Ok(_) => zone_store_metrics.success.increment(1),
+            Err(_) => zone_store_metrics.failed.increment(1),
         }
     }
 

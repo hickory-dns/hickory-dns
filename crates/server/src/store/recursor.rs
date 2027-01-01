@@ -23,9 +23,7 @@ use crate::{
     proto::{LowerName, Name, Query, rr::RecordType},
     resolver::recursor::{RecursiveConfig, Recursor},
     server::Request,
-    zone_handler::{
-        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneType,
-    },
+    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneType},
 };
 
 /// A zone handler that performs recursive resolutions.
@@ -87,22 +85,18 @@ impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
         rtype: RecordType,
         _request: Option<&Request>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         debug!("recursive lookup: {} {}", name, rtype);
 
         let query = Query::new(name.into(), rtype);
         let now = Instant::now();
 
-        let result = self
+        let response = self
             .recursor
             .resolve(query.clone(), now, lookup_options.dnssec_ok)
-            .await;
+            .await?;
 
-        let response = match result {
-            Ok(response) => response,
-            Err(error) => return LookupControlFlow::Continue(Err(LookupError::from(error))),
-        };
-        LookupControlFlow::Continue(Ok(AuthLookup::Response(response)))
+        Ok(AuthLookup::Response(response))
     }
 
     async fn nsec_records(
@@ -110,10 +104,10 @@ impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
         _name: &LowerName,
         _has_wildcard_match: bool,
         _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
+    ) -> Result<AuthLookup, LookupError> {
+        Err(LookupError::from(io::Error::other(
             "Getting NSEC records is unimplemented for the recursor",
-        ))))
+        )))
     }
 
     #[cfg(feature = "__dnssec")]
@@ -121,10 +115,10 @@ impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
         &self,
         _info: Nsec3QueryInfo<'_>,
         _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
+    ) -> Result<AuthLookup, LookupError> {
+        Err(LookupError::from(io::Error::other(
             "getting NSEC3 records is unimplemented for the recursor",
-        ))))
+        )))
     }
 
     /// Get the origin of this zone, i.e. example.com is the origin for www.example.com

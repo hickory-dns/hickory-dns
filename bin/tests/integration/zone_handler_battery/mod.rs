@@ -1,7 +1,7 @@
 use futures_executor::block_on;
 use hickory_server::{
     server::Request,
-    zone_handler::{AuthLookup, LookupControlFlow, LookupOptions, ZoneHandler},
+    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler},
 };
 
 #[macro_use]
@@ -16,7 +16,7 @@ fn search(
     handler: &impl ZoneHandler,
     request: &Request,
     options: LookupOptions,
-) -> LookupControlFlow<AuthLookup> {
+) -> Result<AuthLookup, LookupError> {
     let query = request.query();
     block_on(handler.lookup(query.name(), query.query_type(), Some(request), options))
 }

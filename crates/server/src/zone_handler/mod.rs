@@ -7,7 +7,7 @@
 
 //! Module for `Catalog` of `ZoneHandler` zones which are responsible for storing `RRSet` records.
 
-use std::{fmt, io, sync::Arc};
+use std::{io, sync::Arc};
 
 use cfg_if::cfg_if;
 use serde::{Deserialize, Serialize};
@@ -59,14 +59,14 @@ pub trait ZoneHandler: Send + Sync {
     ///
     /// # Return value
     ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
+    /// A `Result` containing the lookup that should be returned to the client.
     async fn lookup(
         &self,
         name: &LowerName,
         rtype: RecordType,
         request: Option<&Request>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup>;
+    ) -> Result<AuthLookup, LookupError>;
 
     /// Returns all records in the zone
     async fn zone_transfer(
@@ -105,7 +105,7 @@ pub trait ZoneHandler: Send + Sync {
         name: &LowerName,
         has_wildcard_match: bool,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup>;
+    ) -> Result<AuthLookup, LookupError>;
 
     /// Return the NSEC3 records based on the information available for a query.
     #[cfg(feature = "__dnssec")]
@@ -113,7 +113,7 @@ pub trait ZoneHandler: Send + Sync {
         &self,
         info: Nsec3QueryInfo<'_>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup>;
+    ) -> Result<AuthLookup, LookupError>;
 
     /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
     fn origin(&self) -> &LowerName;
@@ -143,151 +143,6 @@ pub trait DnssecZoneHandler: ZoneHandler {
 
     /// Sign the zone for DNSSEC
     async fn secure_zone(&self) -> DnsSecResult<()>;
-}
-
-/// Result of a Lookup in the Catalog and ZoneHandler
-///
-/// * Zone handlers should use `LookupControlFlow::Continue` or `LookupControlFlow::Break` to wrap
-///   their responses. In both cases, the response is returned to the client and no other zone
-///   handlers are tried.
-/// * Zone handlers may use `LookupControlFlow::Skip` to indicate the zone handler did not attempt to
-///   process a particular query, so that the next zone handler in the chain is tried. Skip must not
-///   be used to represent an empty lookup (use `Continue(EmptyLookup)` or `Break(EmptyLookup)` for
-///   that).
-#[allow(clippy::exhaustive_enums)]
-pub enum LookupControlFlow<T, E = LookupError> {
-    /// A lookup response that is returned to the client.
-    Continue(Result<T, E>),
-    /// A lookup response that is returned to the client.
-    Break(Result<T, E>),
-    /// The zone handler did not answer the query and the next zone handler in the chain should
-    /// be tried.
-    Skip,
-}
-
-impl<T, E> fmt::Display for LookupControlFlow<T, E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Continue(cont) => match cont {
-                Ok(_) => write!(f, "LookupControlFlow::Continue(Ok)"),
-                Err(_) => write!(f, "LookupControlFlow::Continue(Err)"),
-            },
-            Self::Break(b) => match b {
-                Ok(_) => write!(f, "LookupControlFlow::Break(Ok)"),
-                Err(_) => write!(f, "LookupControlFlow::Break(Err)"),
-            },
-            Self::Skip => write!(f, "LookupControlFlow::Skip"),
-        }
-    }
-}
-
-/// The following are a minimal set of methods typically used with Result or Option, and that
-/// were used in the server code or test suite prior to when the LookupControlFlow type was created
-/// (zone handler lookup functions previously returned a Result over a Lookup or LookupError type.)
-impl<T, E> LookupControlFlow<T, E> {
-    /// Return true if self is LookupControlFlow::Continue
-    pub fn is_continue(&self) -> bool {
-        matches!(self, Self::Continue(_))
-    }
-
-    /// Return true if self is LookupControlFlow::Break
-    pub fn is_break(&self) -> bool {
-        matches!(self, Self::Break(_))
-    }
-
-    /// Maps inner Ok(T) and Err(E) to Some(Result<T,E>) and Skip to None
-    pub fn map_result(self) -> Option<Result<T, E>> {
-        match self {
-            Self::Continue(Ok(lookup)) | Self::Break(Ok(lookup)) => Some(Ok(lookup)),
-            Self::Continue(Err(e)) | Self::Break(Err(e)) => Some(Err(e)),
-            Self::Skip => None,
-        }
-    }
-}
-
-impl<E: fmt::Display> LookupControlFlow<AuthLookup, E> {
-    /// Return inner Ok variant or panic with a custom error message.
-    pub fn expect(self, msg: &str) -> AuthLookup {
-        match self {
-            Self::Continue(Ok(ok)) | Self::Break(Ok(ok)) => ok,
-            _ => {
-                panic!("lookupcontrolflow::expect() called on unexpected variant {self}: {msg}");
-            }
-        }
-    }
-
-    /// Return inner Err variant or panic with a custom error message.
-    pub fn expect_err(self, msg: &str) -> E {
-        match self {
-            Self::Continue(Err(e)) | Self::Break(Err(e)) => e,
-            _ => {
-                panic!(
-                    "lookupcontrolflow::expect_err() called on unexpected variant {self}: {msg}"
-                );
-            }
-        }
-    }
-
-    /// Return inner Ok variant or panic
-    pub fn unwrap(self) -> AuthLookup {
-        match self {
-            Self::Continue(Ok(ok)) | Self::Break(Ok(ok)) => ok,
-            Self::Continue(Err(e)) | Self::Break(Err(e)) => {
-                panic!("lookupcontrolflow::unwrap() called on unexpected variant _(Err(_)): {e}");
-            }
-            _ => {
-                panic!("lookupcontrolflow::unwrap() called on unexpected variant: {self}");
-            }
-        }
-    }
-
-    /// Return inner Err variant or panic
-    pub fn unwrap_err(self) -> E {
-        match self {
-            Self::Continue(Err(e)) | Self::Break(Err(e)) => e,
-            _ => {
-                panic!("lookupcontrolflow::unwrap_err() called on unexpected variant: {self}");
-            }
-        }
-    }
-
-    /// Return inner Ok Variant or default value
-    pub fn unwrap_or_default(self) -> AuthLookup {
-        match self {
-            Self::Continue(Ok(ok)) | Self::Break(Ok(ok)) => ok,
-            _ => AuthLookup::default(),
-        }
-    }
-
-    /// Maps inner Ok(T) to Ok(U), passing inner Err and Skip values unchanged.
-    pub fn map<U, F: FnOnce(AuthLookup) -> U>(self, op: F) -> LookupControlFlow<U, E> {
-        match self {
-            Self::Continue(cont) => match cont {
-                Ok(t) => LookupControlFlow::Continue(Ok(op(t))),
-                Err(e) => LookupControlFlow::Continue(Err(e)),
-            },
-            Self::Break(b) => match b {
-                Ok(t) => LookupControlFlow::Break(Ok(op(t))),
-                Err(e) => LookupControlFlow::Break(Err(e)),
-            },
-            Self::Skip => LookupControlFlow::<U, E>::Skip,
-        }
-    }
-
-    /// Maps inner Err(T) to Err(U), passing Ok and Skip values unchanged.
-    pub fn map_err<U, F: FnOnce(E) -> U>(self, op: F) -> LookupControlFlow<AuthLookup, U> {
-        match self {
-            Self::Continue(cont) => match cont {
-                Ok(lookup) => LookupControlFlow::Continue(Ok(lookup)),
-                Err(e) => LookupControlFlow::Continue(Err(op(e))),
-            },
-            Self::Break(b) => match b {
-                Ok(lookup) => LookupControlFlow::Break(Ok(lookup)),
-                Err(e) => LookupControlFlow::Break(Err(op(e))),
-            },
-            Self::Skip => LookupControlFlow::Skip,
-        }
-    }
 }
 
 /// A query could not be fulfilled

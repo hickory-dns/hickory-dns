@@ -10,7 +10,9 @@
 //  then, if requested, do a recursive lookup... i.e. the catalog would only point to files.
 use std::{collections::HashMap, iter, sync::Arc};
 
-use tracing::{debug, error, info, trace, warn};
+#[cfg(feature = "__dnssec")]
+use tracing::error;
+use tracing::{debug, info, trace, warn};
 
 #[cfg(feature = "metrics")]
 use crate::metrics::CatalogMetrics;
@@ -38,8 +40,8 @@ use crate::{
     },
     server::{Request, RequestHandler, ResponseInfo},
     zone_handler::{
-        AuthLookup, LookupControlFlow, LookupError, LookupOptions, LookupRecords,
-        MessageResponseBuilder, ZoneHandler, ZoneType,
+        AuthLookup, LookupError, LookupOptions, LookupRecords, MessageResponseBuilder, ZoneHandler,
+        ZoneType,
     },
 };
 
@@ -248,14 +250,6 @@ async fn lookup(
         .await;
     #[cfg(feature = "metrics")]
     metrics.update_zone_lookup(handler, &result);
-
-    let result = match result {
-        LookupControlFlow::Continue(result) | LookupControlFlow::Break(result) => result,
-        LookupControlFlow::Skip => {
-            error!("zone handler did not handle request");
-            return error_response(request, ResponseCode::ServFail);
-        }
-    };
 
     let response = match handler.zone_type() {
         ZoneType::Authoritative => build_authoritative_response(result, request, handler).await,
@@ -523,14 +517,10 @@ async fn build_authoritative_response(
             //   get the NS records as well.
 
             let future = handler.lookup(handler.origin(), RecordType::NS, None, lookup_options);
-            match future.await.map_result() {
-                Some(Ok(ns)) => (Some(ns), None),
-                Some(Err(error)) => {
+            match future.await {
+                Ok(ns) => (Some(ns), None),
+                Err(error) => {
                     warn!(%error, "ns_lookup errored");
-                    (None, None)
-                }
-                None => {
-                    warn!("ns_lookup unexpected skip");
                     (None, None)
                 }
             }
@@ -552,38 +542,33 @@ async fn build_authoritative_response(
                                 salt,
                                 iterations,
                                 opt_out: _,
-                            } => handler
-                                .nsec3_records(
-                                    Nsec3QueryInfo {
-                                        qname: query.name(),
-                                        qtype: query.query_type(),
-                                        has_wildcard_match,
-                                        algorithm: *algorithm,
-                                        salt,
-                                        iterations: *iterations,
-                                    },
-                                    lookup_options,
-                                )
-                                .await
-                                .map_result(),
-                            NxProofKind::Nsec if has_wildcard_match => handler
-                                .nsec_records(query.name(), has_wildcard_match, lookup_options)
-                                .await
-                                .map_result(),
-                            NxProofKind::Nsec => Some(Ok(AuthLookup::Empty)),
+                            } => {
+                                handler
+                                    .nsec3_records(
+                                        Nsec3QueryInfo {
+                                            qname: query.name(),
+                                            qtype: query.query_type(),
+                                            has_wildcard_match,
+                                            algorithm: *algorithm,
+                                            salt,
+                                            iterations: *iterations,
+                                        },
+                                        lookup_options,
+                                    )
+                                    .await
+                            }
+                            NxProofKind::Nsec if has_wildcard_match => {
+                                handler
+                                    .nsec_records(query.name(), has_wildcard_match, lookup_options)
+                                    .await
+                            }
+                            NxProofKind::Nsec => Ok(AuthLookup::Empty),
                         };
 
                         match res {
-                            Some(Ok(nsecs)) => (Some(nsecs), None),
-                            Some(Err(error)) => {
+                            Ok(nsecs) => (Some(nsecs), None),
+                            Err(error) => {
                                 warn!(%error, request_id = request.metadata.id, "failed to lookup nsecs for request");
-                                (None, None)
-                            }
-                            None => {
-                                warn!(
-                                    request_id = request.metadata.id,
-                                    "unexpected lookup skip for request"
-                                );
                                 (None, None)
                             }
                         }
@@ -629,17 +614,10 @@ async fn build_authoritative_response(
                             ),
                         };
 
-                        match future.await.map_result() {
-                            Some(Ok(nsecs)) => Some(nsecs),
-                            Some(Err(error)) => {
+                        match future.await {
+                            Ok(nsecs) => Some(nsecs),
+                            Err(error) => {
                                 warn!(%error, request_id = request.metadata.id, "failed to lookup nsecs for request");
-                                None
-                            }
-                            None => {
-                                warn!(
-                                    request_id = request.metadata.id,
-                                    "unexpected lookup skip for request"
-                                );
                                 None
                             }
                         }
@@ -654,15 +632,11 @@ async fn build_authoritative_response(
         };
 
         let future = handler.lookup(handler.origin(), RecordType::SOA, None, lookup_options);
-        match future.await.map_result() {
-            Some(Ok(soa)) => (nsecs, Some(soa)),
-            Some(Err(error)) => {
+        match future.await {
+            Ok(soa) => (nsecs, Some(soa)),
+            Err(error) => {
                 warn!(%error, "failed to lookup soa");
                 (nsecs, None)
-            }
-            None => {
-                warn!("unexpected lookup skip");
-                (None, None)
             }
         }
     };
@@ -1202,9 +1176,7 @@ mod tests {
                 None,
                 LookupOptions::default(),
             )
-            .await
-            .map_result()
-            .expect("lookup should not be skipped");
+            .await;
 
         let message = build_authoritative_response(response, &request, &handler).await;
 

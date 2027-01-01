@@ -28,9 +28,7 @@ use crate::{
         config::{NameServerConfig, ResolveHosts, ResolverConfig, ResolverOpts},
     },
     server::Request,
-    zone_handler::{
-        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneType,
-    },
+    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneType},
 };
 
 /// A builder to construct a [`ForwardZoneHandler`].
@@ -211,7 +209,7 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         rtype: RecordType,
         _request: Option<&Request>,
         _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         // TODO: make this an error?
         debug_assert!(self.origin.zone_of(name));
 
@@ -222,11 +220,7 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         let mut name: Name = name.clone().into();
         name.set_fqdn(false);
 
-        use LookupControlFlow::*;
-        match self.resolver.lookup(name, rtype).await {
-            Ok(lookup) => Continue(Ok(AuthLookup::from(lookup))),
-            Err(e) => Continue(Err(LookupError::from(e))),
-        }
+        Ok(AuthLookup::from(self.resolver.lookup(name, rtype).await?))
     }
 
     async fn nsec_records(
@@ -234,10 +228,10 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         _name: &LowerName,
         _has_wildcard_match: bool,
         _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
+    ) -> Result<AuthLookup, LookupError> {
+        Err(LookupError::from(io::Error::other(
             "Getting NSEC records is unimplemented for the forwarder",
-        ))))
+        )))
     }
 
     #[cfg(feature = "__dnssec")]
@@ -245,10 +239,10 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         &self,
         _info: Nsec3QueryInfo<'_>,
         _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
+    ) -> Result<AuthLookup, LookupError> {
+        Err(LookupError::from(io::Error::other(
             "getting NSEC3 records is unimplemented for the forwarder",
-        ))))
+        )))
     }
 
     /// Get the origin of this zone, i.e. example.com is the origin for www.example.com

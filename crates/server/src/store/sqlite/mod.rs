@@ -50,10 +50,7 @@ use crate::{
         in_memory::{InMemoryZoneHandler, zone_from_path},
         rooted,
     },
-    zone_handler::{
-        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneTransfer,
-        ZoneType,
-    },
+    zone_handler::{AuthLookup, LookupError, LookupOptions, ZoneHandler, ZoneTransfer, ZoneType},
 };
 
 pub mod persistence;
@@ -1023,14 +1020,14 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
     ///
     /// # Return value
     ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
+    /// A `Result` containing the lookup that should be returned to the client.
     async fn lookup(
         &self,
         name: &LowerName,
         rtype: RecordType,
         request: Option<&Request>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory
             .lookup(name, rtype, request, lookup_options)
             .await
@@ -1118,7 +1115,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
         name: &LowerName,
         has_wildcard_match: bool,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory
             .nsec_records(name, has_wildcard_match, lookup_options)
             .await
@@ -1129,7 +1126,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
         &self,
         info: Nsec3QueryInfo<'_>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory.nsec3_records(info, lookup_options).await
     }
 
