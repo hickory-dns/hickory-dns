@@ -144,7 +144,7 @@ fn test_parse_zone_keys() {
         "
 [[zones]]
 zone = \"example.com\"
-[zones.stores]
+[zones.store]
 type = \"file\"
 zone_path = \"example.com.zone\"
 
@@ -256,9 +256,9 @@ macro_rules! define_test_config {
 #[cfg(feature = "__dnssec")]
 define_test_config!(all_supported_dnssec);
 #[cfg(feature = "blocklist")]
-define_test_config!(chained_blocklist);
+define_test_config!(blocklist);
 #[cfg(feature = "blocklist")]
-define_test_config!(consulting_blocklist);
+define_test_config!(blocklist_log);
 #[cfg(feature = "__https")]
 define_test_config!(dns_over_https);
 #[cfg(feature = "__tls")]
@@ -446,6 +446,12 @@ fn test_reject_unknown_fields() {
             skip = true;
         }
 
+        #[cfg(not(feature = "blocklist"))]
+        if config_table.contains_key("blocklists") {
+            println!("skipping due to blocklists setting");
+            skip = true;
+        }
+
         let zones = config_table.get("zones").unwrap().as_array().unwrap();
         for zone in zones {
             #[cfg(not(feature = "__dnssec"))]
@@ -454,56 +460,39 @@ fn test_reject_unknown_fields() {
                 skip = true;
             }
 
-            let Some(stores) = zone.get("stores") else {
+            let Some(store) = zone.get("store") else {
                 continue;
             };
 
-            let vec_stores: Vec<Value>;
-            let stores = if !stores.is_array() {
-                vec_stores = vec![stores.clone()];
-                &vec_stores
-            } else {
-                stores.as_array().unwrap()
-            };
+            let store = store.as_table().unwrap();
+            let _store_type = store.get("type").unwrap().as_str().unwrap();
 
-            for store in stores {
-                let store = store.as_table().unwrap();
-                let _store_type = store.get("type").unwrap().as_str().unwrap();
+            #[cfg(not(feature = "sqlite"))]
+            if _store_type == "sqlite" {
+                println!("skipping due to sqlite store");
+                skip = true;
+                break;
+            }
 
-                #[cfg(not(feature = "blocklist"))]
-                if _store_type == "blocklist" {
-                    println!("skipping due to blocklist store");
-                    skip = true;
-                    break;
-                }
+            #[cfg(not(feature = "resolver"))]
+            if _store_type == "forward" {
+                println!("skipping due to forward store");
+                skip = true;
+                break;
+            }
 
-                #[cfg(not(feature = "sqlite"))]
-                if _store_type == "sqlite" {
-                    println!("skipping due to sqlite store");
-                    skip = true;
-                    break;
-                }
+            #[cfg(not(feature = "recursor"))]
+            if _store_type == "recursor" {
+                println!("skipping due to recursor store");
+                skip = true;
+                break;
+            }
 
-                #[cfg(not(feature = "resolver"))]
-                if _store_type == "forward" {
-                    println!("skipping due to forward store");
-                    skip = true;
-                    break;
-                }
-
-                #[cfg(not(feature = "recursor"))]
-                if _store_type == "recursor" {
-                    println!("skipping due to recursor store");
-                    skip = true;
-                    break;
-                }
-
-                #[cfg(not(feature = "__dnssec"))]
-                if store.contains_key("dnssec_policy") {
-                    println!("skipping due to dnssec_policy setting");
-                    skip = true;
-                    break;
-                }
+            #[cfg(not(feature = "__dnssec"))]
+            if store.contains_key("dnssec_policy") {
+                println!("skipping due to dnssec_policy setting");
+                skip = true;
+                break;
             }
         }
 
@@ -560,6 +549,19 @@ fn example_recursor_opportunistic_enc_config() {
     .unwrap();
 }
 
+#[test]
+fn blocklist_store_error_message() {
+    let error = Config::from_toml(
+        r#"[[zones]]
+               zone = "."
+
+               [zones.store]
+               type = "blocklist""#,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("top-level `[[blocklists]]`"));
+}
+
 #[cfg(feature = "resolver")]
 #[test]
 fn single_store_config_error_message() {
@@ -567,7 +569,7 @@ fn single_store_config_error_message() {
         r#"[[zones]]
                zone = "."
 
-               [zones.stores]
+               [zones.store]
                ype = "forward""#,
     ) {
         Ok(val) => panic!("expected error value; got ok: {val:?}"),
@@ -577,25 +579,15 @@ fn single_store_config_error_message() {
 
 #[cfg(feature = "resolver")]
 #[test]
-fn chained_store_config_error_message() {
+fn nested_store_config_error_message() {
     match toml::from_str::<Config>(
         r#"[[zones]]
                zone = "."
 
-               [[zones.stores]]
+               [zones.store]
                type = "forward"
 
-               [[zones.stores.name_servers]]
-               ip = "8.8.8.8"
-               trust_negative_responses = false
-               connections = [
-                   { protocol = { type = "udp" } },
-               ]
-
-               [[zones.stores]]
-               type = "forward"
-
-               [[zones.stores.name_servers]]
+               [[zones.store.name_servers]]
                ip = "1.1.1.1"
                trust_negative_responses = false
                connections = [
@@ -604,6 +596,58 @@ fn chained_store_config_error_message() {
     ) {
         Ok(val) => panic!("expected error value; got ok: {val:?}"),
         Err(e) => assert!(e.to_string().contains("unknown field `rotocol`")),
+    }
+}
+
+#[test]
+fn reject_old_stores_key() {
+    for header in ["[zones.stores]", "[[zones.stores]]"] {
+        let error = Config::from_toml(&format!(
+            r#"[[zones]]
+               zone = "localhost"
+
+               {header}
+               type = "file"
+               zone_path = "default/localhost.zone""#,
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("`stores` has been renamed"));
+    }
+}
+
+#[test]
+fn reject_store_array() {
+    let error = Config::from_toml(
+        r#"[[zones]]
+               zone = "localhost"
+
+               [[zones.store]]
+               type = "file"
+               zone_path = "default/localhost.zone""#,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("single store"));
+}
+
+#[test]
+fn reject_file_with_store() {
+    for store_type in ["file", "sqlite"] {
+        let error = Config::from_toml(&format!(
+            r#"[[zones]]
+               zone = "localhost"
+               file = "default/localhost.zone"
+
+               [zones.store]
+               type = "{store_type}"
+               zone_path = "default/localhost.zone"
+               {journal}"#,
+            journal = match store_type {
+                "sqlite" => r#"journal_path = "localhost.jrnl""#,
+                _ => "",
+            },
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("both `file` and"));
     }
 }
 
@@ -621,7 +665,7 @@ fn file_store_zone_path() {
         r#"[[zones]]
                zone = "localhost"
 
-               [zones.stores]
+               [zones.store]
                type = "file"
                zone_path = "default/localhost.zone""#,
     ) {
@@ -630,9 +674,8 @@ fn file_store_zone_path() {
                 panic!("expected primary zone type");
             };
 
-            assert_eq!(config.stores.len(), 1);
             assert!(matches!(
-                    &config.stores[0],
+                    &config.store,
                 ServerStoreConfig::File(FileConfig { zone_path, .. }) if zone_path == Path::new("default/localhost.zone"),
             ));
         }

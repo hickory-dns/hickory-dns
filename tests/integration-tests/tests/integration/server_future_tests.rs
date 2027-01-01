@@ -33,7 +33,7 @@ use hickory_server::Server;
 use hickory_server::server::{Tcp, Udp};
 #[cfg(feature = "__tls")]
 use hickory_server::server::{Tls, default_tls_server_config};
-use hickory_server::zone_handler::{Catalog, ZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, Catalog, Zone};
 use test_support::subscribe;
 
 #[tokio::test]
@@ -349,7 +349,7 @@ fn new_catalog() -> Catalog {
     let origin = example.origin().clone();
 
     let mut catalog = Catalog::new();
-    catalog.upsert(origin, vec![Arc::new(example)]);
+    catalog.upsert(origin, Zone::Authoritative(Arc::new(example)));
     catalog
 }
 

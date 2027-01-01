@@ -20,7 +20,7 @@ use hickory_resolver::{
 };
 use hickory_server::{
     store::in_memory::InMemoryZoneHandler,
-    zone_handler::{Catalog, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, Catalog, Zone},
 };
 use test_support::subscribe;
 
@@ -31,7 +31,10 @@ async fn test_lookup() {
     subscribe();
     let handler = create_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let provider = TokioRuntimeProvider::default();
@@ -53,7 +56,10 @@ async fn test_lookup_hosts() {
     subscribe();
     let handler = create_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let provider = TokioRuntimeProvider::default();
@@ -109,7 +115,10 @@ async fn test_lookup_ipv4_like() {
     subscribe();
     let handler = create_ip_like_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let provider = TokioRuntimeProvider::default();
@@ -136,7 +145,10 @@ async fn test_lookup_ipv4_like_fall_through() {
     subscribe();
     let handler = create_ip_like_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let provider = TokioRuntimeProvider::default();

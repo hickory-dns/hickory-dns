@@ -34,9 +34,10 @@ use crate::{
         serialize::txt::Parser,
     },
     server::Request,
+    store::AxfrPolicy,
     zone_handler::{
-        AuthLookup, AxfrPolicy, AxfrRecords, LookupControlFlow, LookupError, LookupOptions,
-        LookupRecords, ZoneHandler, ZoneTransfer, ZoneType,
+        AuthLookup, AuthoritativeHandler, AxfrRecords, LookupError, LookupOptions, LookupRecords,
+        ZoneTransfer,
     },
 };
 use anyhow::Context;
@@ -53,8 +54,7 @@ use inner::InnerInMemory;
 
 /// InMemoryZoneHandler is responsible for storing the resource records for a particular zone.
 ///
-/// Zone handlers default to DNSClass IN. The ZoneType specifies if this should be treated as the
-/// start of authority for the zone, is a Secondary, or a cached zone.
+/// Zone handlers default to DNSClass IN.
 pub struct InMemoryZoneHandler<P = TokioRuntimeProvider> {
     origin: LowerName,
     class: DNSClass,
@@ -66,20 +66,19 @@ pub struct InMemoryZoneHandler<P = TokioRuntimeProvider> {
 }
 
 impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
-    /// Creates a new ZoneHandler.
+    /// Creates a new zone handler.
     ///
     /// # Arguments
     ///
     /// * `origin` - The zone `Name` being created, this should match that of the `RecordType::SOA`
     ///   record.
     /// * `records` - The map of the initial set of records in the zone.
-    /// * `zone_type` - The type of zone, i.e. is this authoritative?
     /// * `axfr_policy` - A policy for determining if AXFR is allowed.
     /// * `nx_proof_kind` - The kind of non-existence proof to be used by the server.
     ///
     /// # Return value
     ///
-    /// The new `ZoneHandler`.
+    /// The new zone handler.
     pub fn new(
         origin: Name,
         records: BTreeMap<RrKey, RecordSet>,
@@ -123,7 +122,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
         Ok(this)
     }
 
-    /// Creates an empty ZoneHandler
+    /// Creates an empty zone handler
     ///
     /// # Warning
     ///
@@ -297,7 +296,7 @@ impl<P: RuntimeProvider + Send + Sync> InMemoryZoneHandler<P> {
 }
 
 #[async_trait::async_trait]
-impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
+impl<P: RuntimeProvider + Send + Sync> AuthoritativeHandler for InMemoryZoneHandler<P> {
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -312,20 +311,20 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
     ///
     /// # Return value
     ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
+    /// A `Result` containing the lookup that should be returned to the client.
     async fn lookup(
         &self,
         name: &LowerName,
         mut query_type: RecordType,
         _request: Option<&Request>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         let inner = self.inner.read().await;
 
         if query_type == RecordType::AXFR {
-            return Break(Err(LookupError::NetError(
-                "AXFR must be handled with ZoneHandler::zone_transfer()".into(),
-            )));
+            return Err(LookupError::NetError(
+                "AXFR must be handled with AuthoritativeHandler::zone_transfer()".into(),
+            ));
         }
 
         if query_type == RecordType::ANY {
@@ -442,7 +441,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
         //   always return empty sets. This is only important in the negative case, where other DNS authorities
         //   generally return NoError and no results when other types exist at the same name. bah.
         // TODO: can we get rid of this?
-        use LookupControlFlow::*;
         let answers = match (cname_chain, answer) {
             // The chain ends at a name with no data in this zone: NXDOMAIN
             // (RFC 6604 §3), still returning the CNAMEs followed.
@@ -453,58 +451,30 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
                         .keys()
                         .any(|key| key.name() == &unresolved || unresolved.zone_of(key.name())) =>
             {
-                return Continue(Err(LookupError::NxDomainWithAnswers(LookupRecords::many(
+                return Err(LookupError::NxDomainWithAnswers(LookupRecords::many(
                     lookup_options,
                     chain,
-                ))));
+                )));
             }
             // CNAME chase produced a chain — use it as the answer.
             (Some((chain, _)), _) => LookupRecords::many(lookup_options, chain),
             (None, Some(rr_set)) => LookupRecords::new(lookup_options, rr_set),
             (None, None) => {
-                return Continue(Err(if inner.name_or_wildcard_exists(name) {
+                return Err(if inner.name_or_wildcard_exists(name) {
                     LookupError::NameExists
                 } else {
                     LookupError::from(match self.origin().zone_of(name) {
                         true => ResponseCode::NXDomain,
                         false => ResponseCode::Refused,
                     })
-                }));
+                });
             }
         };
 
-        Continue(Ok(AuthLookup::answers(
+        Ok(AuthLookup::answers(
             answers,
             additionals.map(|a| LookupRecords::many(lookup_options, a)),
-        )))
-    }
-
-    async fn search(
-        &self,
-        request: &Request,
-        lookup_options: LookupOptions,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        let query = request.query();
-        debug!(?query, "searching InMemoryZoneHandler");
-
-        let lookup_name = query.name();
-        let record_type: RecordType = query.query_type();
-
-        // perform the actual lookup
-        match record_type {
-            RecordType::AXFR => (
-                LookupControlFlow::Break(Err(LookupError::NetError(
-                    "AXFR must be handled with ZoneHandler::zone_transfer()".into(),
-                ))),
-                None,
-            ),
-            // A standard Lookup path
-            _ => (
-                self.lookup(lookup_name, record_type, Some(request), lookup_options)
-                    .await,
-                None,
-            ),
-        }
+        ))
     }
 
     async fn zone_transfer(
@@ -512,20 +482,20 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
         request: &Request,
         lookup_options: LookupOptions,
         _now: u64,
-    ) -> Option<(
+    ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    )> {
+    ) {
         let query = request.query();
         if query.query_type() == RecordType::AXFR {
             // TODO: support more advanced AXFR options
             if !matches!(self.axfr_policy, AxfrPolicy::AllowAll) {
-                return Some((Err(LookupError::from(ResponseCode::Refused)), None));
+                return (Err(LookupError::from(ResponseCode::Refused)), None);
             }
         }
 
         let future = self.lookup(self.origin(), RecordType::SOA, None, lookup_options);
-        let start_soa = if let LookupControlFlow::Continue(Ok(res)) = future.await {
+        let start_soa = if let Ok(res) = future.await {
             res.unwrap_records()
         } else {
             LookupRecords::Empty
@@ -537,7 +507,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
             None,
             LookupOptions::default(),
         );
-        let end_soa = if let LookupControlFlow::Continue(Ok(res)) = future.await {
+        let end_soa = if let Ok(res) = future.await {
             res.unwrap_records()
         } else {
             LookupRecords::Empty
@@ -548,14 +518,14 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
             self.inner.read().await.records.values().cloned().collect(),
         );
 
-        Some((
+        (
             Ok(ZoneTransfer {
                 start_soa,
                 records,
                 end_soa,
             }),
             None,
-        ))
+        )
     }
 
     /// Return the NSEC records based on the given name
@@ -574,7 +544,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
         name: &LowerName,
         has_wildcard_match: bool,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         let inner = self.inner.read().await;
 
         // TODO: need a BorrowdRrKey
@@ -585,7 +555,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
             .map(|rr_set| LookupRecords::new(lookup_options, rr_set.clone()));
 
         if let Some(no_data) = no_data {
-            return LookupControlFlow::Continue(Ok(no_data.into()));
+            return Ok(no_data.into());
         }
 
         let closest_proof = inner.closest_nsec(name);
@@ -614,7 +584,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
             (None, None) => vec![],
         };
 
-        LookupControlFlow::Continue(Ok(LookupRecords::many(lookup_options, proofs).into()))
+        Ok(LookupRecords::many(lookup_options, proofs).into())
     }
 
     #[cfg(not(feature = "__dnssec"))]
@@ -623,8 +593,8 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
         _name: &LowerName,
         _has_wildcard_match: bool,
         _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Ok(AuthLookup::default()))
+    ) -> Result<AuthLookup, LookupError> {
+        Ok(AuthLookup::default())
     }
 
     #[cfg(feature = "__dnssec")]
@@ -632,13 +602,11 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
         &self,
         info: Nsec3QueryInfo<'_>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         let inner = self.inner.read().await;
-        LookupControlFlow::Continue(
-            inner
-                .proof(info, self.origin())
-                .map(|proof| LookupRecords::many(lookup_options, proof).into()),
-        )
+        inner
+            .proof(info, self.origin())
+            .map(|proof| LookupRecords::many(lookup_options, proof).into())
     }
 
     /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
@@ -653,16 +621,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for InMemoryZoneHandler<P> {
 
     fn metrics_label(&self) -> &'static str {
         "in-memory"
-    }
-
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::Authoritative
-    }
-
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.axfr_policy
     }
 }
 
@@ -821,7 +779,7 @@ mod tests {
         );
 
         let query = LowerName::from(Name::from_str("www.sub.example.com.").unwrap());
-        let LookupControlFlow::Continue(Ok(mut lookup)) = handler
+        let Ok(mut lookup) = handler
             .lookup(&query, RecordType::A, None, LookupOptions::default())
             .await
         else {

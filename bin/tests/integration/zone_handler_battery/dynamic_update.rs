@@ -24,15 +24,17 @@ use hickory_proto::{
 use hickory_server::{
     server::Request,
     store::sqlite::SqliteZoneHandler,
-    zone_handler::{LookupError, LookupOptions, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, LookupError, LookupOptions},
 };
+
+use super::search;
 
 const TEST_HEADER: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Query);
 
 fn update_zone_handler(
     mut message: Message,
     key: &TSigner,
-    handler: &mut impl ZoneHandler,
+    handler: &mut impl AuthoritativeHandler,
 ) -> Result<bool, ResponseCode> {
     let now = TokioTime::current_time();
     message.finalize(key, now).expect("failed to sign message");
@@ -47,7 +49,7 @@ fn update_zone_handler(
     block_on(handler.update(&request, now)).0
 }
 
-pub fn test_create(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_create(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("create.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -67,9 +69,7 @@ pub fn test_create(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         match lookup
             .into_iter()
@@ -91,7 +91,7 @@ pub fn test_create(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_create_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_create_multi(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("create-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -117,9 +117,7 @@ pub fn test_create_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert!(lookup.iter().any(|rr| *rr == record));
         assert!(lookup.iter().any(|rr| *rr == record2));
@@ -133,7 +131,7 @@ pub fn test_create_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_append(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_append(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("append.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -170,9 +168,7 @@ pub fn test_append(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 1);
         assert!(lookup.iter().any(|rr| *rr == record));
@@ -189,9 +185,7 @@ pub fn test_append(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         );
         assert!(update_zone_handler(message, key, &mut handler).expect("append failed"));
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 2);
 
@@ -207,9 +201,7 @@ pub fn test_append(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         );
         assert!(!update_zone_handler(message, key, &mut handler).expect("append failed"));
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 2);
 
@@ -218,7 +210,7 @@ pub fn test_append(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_append_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_append_multi(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("append-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -260,9 +252,7 @@ pub fn test_append_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 3);
 
@@ -280,9 +270,7 @@ pub fn test_append_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         );
         assert!(!update_zone_handler(message, key, &mut handler).expect("append failed"));
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 3);
 
@@ -292,7 +280,7 @@ pub fn test_append_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_compare_and_swap(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_compare_and_swap(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("compare-and-swap.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -327,9 +315,7 @@ pub fn test_compare_and_swap(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 1);
         assert!(lookup.iter().any(|rr| *rr == new));
@@ -351,9 +337,7 @@ pub fn test_compare_and_swap(mut handler: impl ZoneHandler, keys: &[TSigner]) {
             ResponseCode::NXRRSet
         );
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 1);
         assert!(lookup.iter().any(|rr| *rr == new));
@@ -361,7 +345,7 @@ pub fn test_compare_and_swap(mut handler: impl ZoneHandler, keys: &[TSigner]) {
     }
 }
 
-pub fn test_compare_and_swap_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_compare_and_swap_multi(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("compare-and-swap-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -405,9 +389,7 @@ pub fn test_compare_and_swap_multi(mut handler: impl ZoneHandler, keys: &[TSigne
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 2);
         assert!(lookup.iter().any(|rr| *rr == new1));
@@ -431,9 +413,7 @@ pub fn test_compare_and_swap_multi(mut handler: impl ZoneHandler, keys: &[TSigne
             ResponseCode::NXRRSet
         );
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 2);
         assert!(lookup.iter().any(|rr| *rr == new1));
@@ -441,7 +421,7 @@ pub fn test_compare_and_swap_multi(mut handler: impl ZoneHandler, keys: &[TSigne
     }
 }
 
-pub fn test_delete_by_rdata(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_delete_by_rdata(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("test-delete-by-rdata.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -490,16 +470,14 @@ pub fn test_delete_by_rdata(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 1);
         assert!(lookup.iter().any(|rr| *rr == record1));
     }
 }
 
-pub fn test_delete_by_rdata_multi(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_delete_by_rdata_multi(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("test-delete-by-rdata-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -564,9 +542,7 @@ pub fn test_delete_by_rdata_multi(mut handler: impl ZoneHandler, keys: &[TSigner
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()))
-            .0
-            .unwrap();
+        let lookup = search(&handler, &request, LookupOptions::default()).unwrap();
 
         assert_eq!(lookup.iter().count(), 2);
         assert!(!lookup.iter().any(|rr| *rr == record1));
@@ -576,7 +552,7 @@ pub fn test_delete_by_rdata_multi(mut handler: impl ZoneHandler, keys: &[TSigner
     }
 }
 
-pub fn test_delete_rrset(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_delete_rrset(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("compare-and-swap-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -625,16 +601,16 @@ pub fn test_delete_rrset(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()));
+        let lookup = search(&handler, &request, LookupOptions::default());
 
         assert!(matches!(
-            lookup.0.unwrap_err(),
+            lookup.unwrap_err(),
             LookupError::ResponseCode(ResponseCode::NXDomain)
         ));
     }
 }
 
-pub fn test_delete_all(mut handler: impl ZoneHandler, keys: &[TSigner]) {
+pub fn test_delete_all(mut handler: impl AuthoritativeHandler, keys: &[TSigner]) {
     let name = Name::from_str("compare-and-swap-multi.example.com.").unwrap();
     for key in keys {
         let name = key.algorithm().to_name().append_name(&name).unwrap();
@@ -684,15 +660,15 @@ pub fn test_delete_all(mut handler: impl ZoneHandler, keys: &[TSigner]) {
         )
         .unwrap();
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()));
+        let lookup = search(&handler, &request, LookupOptions::default());
         assert!(matches!(
-            lookup.0.unwrap_err(),
+            lookup.unwrap_err(),
             LookupError::ResponseCode(ResponseCode::NXDomain)
         ));
 
-        let lookup = block_on(handler.search(&request, LookupOptions::default()));
+        let lookup = search(&handler, &request, LookupOptions::default());
         assert!(matches!(
-            lookup.0.unwrap_err(),
+            lookup.unwrap_err(),
             LookupError::ResponseCode(ResponseCode::NXDomain)
         ));
     }

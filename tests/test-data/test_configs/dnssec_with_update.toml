@@ -33,8 +33,8 @@ zone = "example.com"
 ## keys. the zone will be signed with all specified keys, it may be desirable
 ## to limit this set for performance reasons.
 
-## An ordered list of stores
-[zones.stores]
+## The store for this zone
+[zones.store]
 type = "sqlite"
 zone_path = "example.com.zone"
 journal_path = "example.com_dnssec_update.jrnl"

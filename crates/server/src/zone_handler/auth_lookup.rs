@@ -17,7 +17,7 @@ use crate::proto::{
 use crate::resolver::lookup::Lookup;
 use crate::zone_handler::LookupOptions;
 
-/// The result of a lookup on a ZoneHandler
+/// The result of a lookup on a zone handler
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Default)]
 #[non_exhaustive]
@@ -132,7 +132,7 @@ impl<'a> IntoIterator for &'a AuthLookup {
     }
 }
 
-/// An iterator over a ZoneHandler lookup
+/// An iterator over a zone handler lookup
 #[non_exhaustive]
 pub enum AuthLookupIter<'r> {
     /// The empty set

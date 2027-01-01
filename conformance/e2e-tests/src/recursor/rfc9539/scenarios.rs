@@ -221,12 +221,12 @@ group = "nogroup"
 [[zones]]
 zone = "."
 
-[zones.stores]
+[zones.store]
 type = "recursor"
 roots = "/etc/root.hints"
 dnssec_policy = "ValidationDisabled"
 allow_server = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
-[zones.stores.opportunistic_encryption]
+[zones.store.opportunistic_encryption]
 enabled = {}
 "#;
 

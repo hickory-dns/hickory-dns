@@ -14,7 +14,7 @@ use hickory_net::udp::UdpClientStream;
 use hickory_proto::dnssec::TrustAnchors;
 use hickory_proto::rr::{DNSClass, RecordType};
 use hickory_proto::{Name, ResponseCode};
-use hickory_server::zone_handler::{Catalog, ZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, Catalog, Zone};
 
 use hickory_integration::example_zone::create_secure_example;
 use hickory_integration::{GOOGLE_V4, TestClientStream};
@@ -232,7 +232,10 @@ where
     };
 
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (client, bg) = Client::new(stream, sender);

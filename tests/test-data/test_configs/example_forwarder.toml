@@ -31,10 +31,10 @@ zone = "."
 
 ## remember the port, defaults: 53 for Udp & Tcp, 853 for Tls and 443 for Https.
 ##   Tls and/or Https require features tls-aws-lc-rs and/or https-aws-lc-rs.
-[zones.stores]
+[zones.store]
 type = "forward"
 
-[[zones.stores.name_servers]]
+[[zones.store.name_servers]]
 ip = "8.8.8.8"
 trust_negative_responses = false
 ## protocol is either a plain string ("udp" or "tcp") or a table, e.g. { type = "tls", server_name = "..." }
@@ -43,7 +43,7 @@ connections = [
     { protocol = { type = "tcp" } },
 ]
 
-[zones.stores.options]
+[zones.store.options]
 positive_max_ttl = 3600
 negative_max_ttl = 3600
 edns_payload_len = 1232
@@ -55,5 +55,5 @@ edns_payload_len = 1232
 #deny_answers = ["10.0.0.0/8", "172.16.0.0/12", "192.168.1.0/24"]
 
 ## Network settings for connections to the upstream name servers.
-[zones.stores.network]
+[zones.store.network]
 timeout = 20

@@ -23,7 +23,7 @@ file = "default/0.zone"
 [[zones]]
 zone = "example.com"
 
-[zones.stores]
+[zones.store]
 type = "sqlite"
 zone_path = "example.com.zone"
 journal_path = ":memory:"

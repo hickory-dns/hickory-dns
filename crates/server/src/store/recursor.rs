@@ -9,24 +9,19 @@
 
 //! Recursive resolver related types
 
-use std::{io, path::Path, time::Instant};
+use std::{path::Path, time::Instant};
 
 use anyhow::Context;
 use tracing::{debug, info};
 
 #[cfg(all(feature = "toml", any(feature = "__tls", feature = "__quic")))]
 use crate::resolver::{OpportunisticEncryptionStatePersistTask, config::OpportunisticEncryption};
-#[cfg(feature = "__dnssec")]
-use crate::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use crate::{
     net::runtime::RuntimeProvider,
     proto::{LowerName, Name, Query, rr::RecordType},
     resolver::recursor::{RecursiveConfig, Recursor},
     server::Request,
-    zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneType,
-    },
+    zone_handler::{AuthLookup, ExternalHandler, LookupError, LookupOptions},
 };
 
 /// A zone handler that performs recursive resolutions.
@@ -38,7 +33,7 @@ pub struct RecursiveZoneHandler<P: RuntimeProvider> {
 }
 
 impl<P: RuntimeProvider> RecursiveZoneHandler<P> {
-    /// Read the ZoneHandler for the origin from the specified configuration
+    /// Read the zone handler for the origin from the specified configuration
     pub async fn try_from_config(
         origin: Name,
         config: RecursiveConfig,
@@ -80,7 +75,7 @@ impl<P: RuntimeProvider> RecursiveZoneHandler<P> {
 }
 
 #[async_trait::async_trait]
-impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
+impl<P: RuntimeProvider> ExternalHandler for RecursiveZoneHandler<P> {
     /// Forwards a lookup given the resolver configuration for this Forwarded zone
     async fn lookup(
         &self,
@@ -88,44 +83,18 @@ impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
         rtype: RecordType,
         _request: Option<&Request>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         debug!("recursive lookup: {} {}", name, rtype);
 
         let query = Query::new(name.into(), rtype);
         let now = Instant::now();
 
-        let result = self
+        let response = self
             .recursor
             .resolve(query.clone(), now, lookup_options.dnssec_ok)
-            .await;
+            .await?;
 
-        let response = match result {
-            Ok(response) => response,
-            Err(error) => return LookupControlFlow::Continue(Err(LookupError::from(error))),
-        };
-        LookupControlFlow::Continue(Ok(AuthLookup::Response(response)))
-    }
-
-    async fn nsec_records(
-        &self,
-        _name: &LowerName,
-        _has_wildcard_match: bool,
-        _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
-            "Getting NSEC records is unimplemented for the recursor",
-        ))))
-    }
-
-    #[cfg(feature = "__dnssec")]
-    async fn nsec3_records(
-        &self,
-        _info: Nsec3QueryInfo<'_>,
-        _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
-            "getting NSEC3 records is unimplemented for the recursor",
-        ))))
+        Ok(AuthLookup::Response(response))
     }
 
     /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
@@ -137,23 +106,8 @@ impl<P: RuntimeProvider> ZoneHandler for RecursiveZoneHandler<P> {
         &self.origin
     }
 
-    #[cfg(feature = "__dnssec")]
-    fn nx_proof_kind(&self) -> Option<&NxProofKind> {
-        None
-    }
-
     fn metrics_label(&self) -> &'static str {
         "recursive"
-    }
-
-    /// Always External
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::External
-    }
-
-    /// Always deny for Forward zones
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
     }
 
     fn can_validate_dnssec(&self) -> bool {

@@ -34,10 +34,11 @@ use hickory_server::{
     Server,
     server::Udp,
     store::{
+        AxfrPolicy,
         forwarder::{ForwardConfig, ForwardZoneHandler},
         in_memory::InMemoryZoneHandler,
     },
-    zone_handler::{AxfrPolicy, Catalog},
+    zone_handler::{Catalog, Zone},
 };
 use test_support::subscribe;
 use tokio::net::UdpSocket;
@@ -212,7 +213,7 @@ async fn setup_authoritative_server(
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let local_addr = udp_socket.local_addr().unwrap();
     let mut catalog = Catalog::new();
-    catalog.upsert(Name::root().into(), vec![Arc::new(handler)]);
+    catalog.upsert(Name::root().into(), Zone::Authoritative(Arc::new(handler)));
     let mut server = Server::builder(catalog).build();
     server.register(Udp::new(udp_socket));
 
@@ -240,7 +241,7 @@ async fn setup_client_forwarder(
     let udp_socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let local_addr = udp_socket.local_addr().unwrap();
     let mut catalog = Catalog::new();
-    catalog.upsert(Name::root().into(), vec![Arc::new(handler)]);
+    catalog.upsert(Name::root().into(), Zone::External(Arc::new(handler)));
     let mut server = Server::builder(catalog).build();
     server.register(Udp::new(udp_socket));
 

@@ -7,8 +7,8 @@ use hickory_proto::serialize::txt::Parser;
 use hickory_proto::{LowerName, Name};
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
-use hickory_server::store::in_memory::InMemoryZoneHandler;
-use hickory_server::zone_handler::{AxfrPolicy, LookupOptions, ZoneHandler};
+use hickory_server::store::{AxfrPolicy, in_memory::InMemoryZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, LookupOptions};
 use test_support::subscribe;
 
 // TODO: split this test up to test each thing separately

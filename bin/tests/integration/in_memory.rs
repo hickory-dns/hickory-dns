@@ -10,8 +10,8 @@ use hickory_proto::{
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::{
-    store::in_memory::InMemoryZoneHandler,
-    zone_handler::{AxfrPolicy, LookupOptions, ZoneHandler},
+    store::{AxfrPolicy, in_memory::InMemoryZoneHandler},
+    zone_handler::{AuthoritativeHandler, LookupOptions},
 };
 
 #[tokio::test]

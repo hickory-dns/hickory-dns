@@ -23,20 +23,19 @@ use crate::{
 use crate::{
     proto::{LowerName, Name, rr::RecordType},
     server::Request,
-    store::in_memory::{InMemoryZoneHandler, zone_from_path},
-    store::rooted,
-    zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneTransfer, ZoneType,
+    store::{
+        AxfrPolicy,
+        in_memory::{InMemoryZoneHandler, zone_from_path},
+        rooted,
     },
+    zone_handler::{AuthLookup, AuthoritativeHandler, LookupError, LookupOptions, ZoneTransfer},
 };
 use hickory_proto::rr::TSigResponseContext;
 use serde::Deserialize;
 
 /// FileZoneHandler is responsible for storing the resource records for a particular zone.
 ///
-/// Zone handlers default to DNSClass IN. The ZoneType specifies if this should be treated as the
-/// start of authority for the zone, is a Secondary, or a cached zone.
+/// Zone handlers default to DNSClass IN.
 pub struct FileZoneHandler {
     in_memory: InMemoryZoneHandler,
     #[cfg(feature = "metrics")]
@@ -45,20 +44,19 @@ pub struct FileZoneHandler {
 }
 
 impl FileZoneHandler {
-    /// Creates a new ZoneHandler.
+    /// Creates a new zone handler.
     ///
     /// # Arguments
     ///
     /// * `origin` - The zone `Name` being created, this should match that of the `RecordType::SOA`
     ///   record.
     /// * `records` - The map of the initial set of records in the zone.
-    /// * `zone_type` - The type of zone, i.e. is this authoritative?
     /// * `axfr_policy` - A policy for determining if AXFR is allowed.
     /// * `nx_proof_kind` - The kind of non-existence proof to be used by the server.
     ///
     /// # Return value
     ///
-    /// The new `ZoneHandler`.
+    /// The new zone handler.
     pub async fn new(in_memory: InMemoryZoneHandler) -> Self {
         Self {
             #[cfg(feature = "metrics")]
@@ -72,7 +70,7 @@ impl FileZoneHandler {
         }
     }
 
-    /// Read the ZoneHandler for the origin from the specified configuration
+    /// Read the zone handler for the origin from the specified configuration
     pub fn try_from_config(
         origin: Name,
         axfr_policy: AxfrPolicy,
@@ -117,7 +115,7 @@ impl DerefMut for FileZoneHandler {
 }
 
 #[async_trait::async_trait]
-impl ZoneHandler for FileZoneHandler {
+impl AuthoritativeHandler for FileZoneHandler {
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -132,36 +130,17 @@ impl ZoneHandler for FileZoneHandler {
     ///
     /// # Return value
     ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
+    /// A `Result` containing the lookup that should be returned to the client.
     async fn lookup(
         &self,
         name: &LowerName,
         rtype: RecordType,
         request: Option<&Request>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory
             .lookup(name, rtype, request, lookup_options)
             .await
-    }
-
-    /// Using the specified query, perform a lookup against this zone.
-    ///
-    /// # Arguments
-    ///
-    /// * `request` - the query to perform the lookup with.
-    /// * `lookup_options` - Query-related lookup options (e.g., DNSSEC DO bit, supported hash
-    ///   algorithms, etc.)
-    ///
-    /// # Return value
-    ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
-    async fn search(
-        &self,
-        request: &Request,
-        lookup_options: LookupOptions,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        self.in_memory.search(request, lookup_options).await
     }
 
     async fn zone_transfer(
@@ -169,10 +148,10 @@ impl ZoneHandler for FileZoneHandler {
         request: &Request,
         lookup_options: LookupOptions,
         now: u64,
-    ) -> Option<(
+    ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    )> {
+    ) {
         self.in_memory
             .zone_transfer(request, lookup_options, now)
             .await
@@ -191,7 +170,7 @@ impl ZoneHandler for FileZoneHandler {
         name: &LowerName,
         has_wildcard_match: bool,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory
             .nsec_records(name, has_wildcard_match, lookup_options)
             .await
@@ -202,7 +181,7 @@ impl ZoneHandler for FileZoneHandler {
         &self,
         info: Nsec3QueryInfo<'_>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory.nsec3_records(info, lookup_options).await
     }
 
@@ -218,16 +197,6 @@ impl ZoneHandler for FileZoneHandler {
 
     fn metrics_label(&self) -> &'static str {
         "file"
-    }
-
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        self.in_memory.zone_type()
-    }
-
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.in_memory.axfr_policy()
     }
 }
 
@@ -294,7 +263,7 @@ mod tests {
         )
         .expect("failed to load file");
 
-        let lookup = block_on(ZoneHandler::lookup(
+        let lookup = block_on(AuthoritativeHandler::lookup(
             &handler,
             &LowerName::from_str("www.example.com.").unwrap(),
             RecordType::A,
@@ -313,7 +282,7 @@ mod tests {
             _ => panic!("wrong rdata type returned"),
         }
 
-        let include_lookup = block_on(ZoneHandler::lookup(
+        let include_lookup = block_on(AuthoritativeHandler::lookup(
             &handler,
             &LowerName::from_str("include.alias.example.com.").unwrap(),
             RecordType::A,

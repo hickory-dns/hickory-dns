@@ -32,9 +32,9 @@ use hickory_proto::{
         rdata::opt::{EdnsCode, EdnsOption},
     },
 };
-use hickory_server::zone_handler::{Catalog, ZoneHandler};
 #[cfg(all(feature = "__dnssec", feature = "sqlite"))]
-use hickory_server::{store::sqlite::SqliteZoneHandler, zone_handler::AxfrPolicy};
+use hickory_server::store::{AxfrPolicy, sqlite::SqliteZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, Catalog, Zone};
 
 #[tokio::test]
 async fn test_query_nonet() {
@@ -42,7 +42,10 @@ async fn test_query_nonet() {
 
     let handler = create_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (mut client, bg) = Client::new(stream, sender);
@@ -218,7 +221,10 @@ async fn test_notify() {
     subscribe();
     let handler = create_example();
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (mut client, bg) = Client::<TokioRuntimeProvider>::new(stream, sender);
@@ -270,7 +276,10 @@ async fn create_tsig_ready_client() -> (
 
     // setup the catalog
     let mut catalog = Catalog::new();
-    catalog.upsert(handler.origin().clone(), vec![Arc::new(handler)]);
+    catalog.upsert(
+        handler.origin().clone(),
+        Zone::Authoritative(Arc::new(handler)),
+    );
 
     let (stream, sender) = TestClientStream::new(Arc::new(StdMutex::new(catalog)));
     let (client, bg) = Client::from_stream(DnsMultiplexer::new(stream, sender).with_signer(signer));

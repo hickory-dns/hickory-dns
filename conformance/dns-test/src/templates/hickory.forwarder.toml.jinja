@@ -4,16 +4,16 @@ group = "nogroup"
 [[zones]]
 zone = "."
 
-[zones.stores]
+[zones.store]
 type = "forward"
 
 {% if use_dnssec %}
-[zones.stores.options]
+[zones.store.options]
 validate = true
 trust_anchor = "/etc/trusted-key.key"
 {% endif %}
 
-[[zones.stores.name_servers]]
+[[zones.store.name_servers]]
 ip = "{{ resolver_ip }}"
 trust_negative_responses = true
 connections = [{ protocol = { type = "tcp" } }]

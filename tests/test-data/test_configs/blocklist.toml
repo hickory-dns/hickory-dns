@@ -27,17 +27,7 @@ file = "default/0.zone"
 ##  queries for "www.example.com" or "example.com" would be recursively queried.
 zone = "."
 
-[[zones.stores]]
-type = "blocklist"
-wildcard_match = true
-min_wildcard_depth = 2
-sinkhole_ipv4 = "192.0.2.1"
-sinkhole_ipv6 = "::ffff:c0:0:2:1"
-block_message = "This query has been blocked by the DNS server"
-lists = ["default/blocklist.txt", "default/blocklist2.txt"]
-log_clients = false
-
-[[zones.stores]]
+[zones.store]
 type = "recursor"
 roots = "default/root.zone"
 ns_cache_size = 1024
@@ -45,3 +35,17 @@ response_cache_size = 1048576
 
 ## deny_server: these networks will not be sent queries during recursive resolution
 deny_server = ["0.0.0.0/8", "127.0.0.0/8", "::/128", "::1/128"]
+
+## Blocklists are checked before a query is passed to a recursor or forwarder. Queries for the
+## authoritative zones above are never blocked.
+## With multiple blocklists, they are checked in order until one of them blocks the query.
+[[blocklists]]
+## "block" (the default) or "log", which only logs matching queries
+action = "block"
+wildcard_match = true
+min_wildcard_depth = 2
+sinkhole_ipv4 = "192.0.2.1"
+sinkhole_ipv6 = "::ffff:c0:0:2:1"
+block_message = "This query has been blocked by the DNS server"
+lists = ["default/blocklist.txt", "default/blocklist2.txt"]
+log_clients = false

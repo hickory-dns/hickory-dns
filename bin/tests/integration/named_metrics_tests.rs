@@ -390,7 +390,7 @@ async fn test_request_response() {
 async fn test_blocklist_metrics() {
     subscribe();
 
-    let server = TestServer::start("chained_blocklist.toml");
+    let server = TestServer::start("blocklist.toml");
     let metrics = {
         let provider = TokioRuntimeProvider::default();
         let mut client = create_local_client(&server.ports, None, &provider).await;
@@ -435,10 +435,10 @@ async fn test_blocklist_metrics() {
 
 #[tokio::test]
 #[cfg(all(feature = "blocklist", feature = "metrics"))]
-async fn test_consulting_blocklist_metrics() {
+async fn test_blocklist_log_metrics() {
     subscribe();
 
-    let server = TestServer::start("consulting_blocklist.toml");
+    let server = TestServer::start("blocklist_log.toml");
     let metrics = {
         let provider = TokioRuntimeProvider::default();
         let mut client = create_local_client(&server.ports, None, &provider).await;

@@ -5,9 +5,9 @@
 // https://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
-//! Module for `Catalog` of `ZoneHandler` zones which are responsible for storing `RRSet` records.
+//! Module for `Catalog` and the handlers for the zones it contains
 
-use std::{fmt, io, sync::Arc};
+use std::{io, sync::Arc};
 
 use cfg_if::cfg_if;
 use serde::{Deserialize, Serialize};
@@ -41,9 +41,59 @@ pub use self::auth_lookup::{
 pub use self::catalog::Catalog;
 pub use self::message_response::{MessageResponse, MessageResponseBuilder};
 
-/// ZoneHandler implementations can be used with a `Catalog`
+/// A zone stored in a [`Catalog`]
+#[allow(clippy::exhaustive_enums)]
+#[derive(Clone)]
+pub enum Zone {
+    /// A zone that this server is authoritative for
+    Authoritative(Arc<dyn AuthoritativeHandler>),
+    /// A zone that is resolved by querying other name servers
+    External(Arc<dyn ExternalHandler>),
+}
+
+impl Zone {
+    async fn lookup(
+        &self,
+        name: &LowerName,
+        rtype: RecordType,
+        request: Option<&Request>,
+        lookup_options: LookupOptions,
+    ) -> Result<AuthLookup, LookupError> {
+        match self {
+            Self::Authoritative(handler) => {
+                handler.lookup(name, rtype, request, lookup_options).await
+            }
+            Self::External(handler) => handler.lookup(name, rtype, request, lookup_options).await,
+        }
+    }
+
+    fn origin(&self) -> &LowerName {
+        match self {
+            Self::Authoritative(handler) => handler.origin(),
+            Self::External(handler) => handler.origin(),
+        }
+    }
+
+    #[cfg(feature = "metrics")]
+    pub(crate) fn metrics_label(&self) -> &'static str {
+        match self {
+            Self::Authoritative(handler) => handler.metrics_label(),
+            Self::External(handler) => handler.metrics_label(),
+        }
+    }
+
+    #[cfg(feature = "metrics")]
+    pub(crate) fn zone_type(&self) -> ZoneType {
+        match self {
+            Self::Authoritative(_) => ZoneType::Authoritative,
+            Self::External(_) => ZoneType::External,
+        }
+    }
+}
+
+/// Answers requests for a zone that this server is authoritative for
 #[async_trait::async_trait]
-pub trait ZoneHandler: Send + Sync {
+pub trait AuthoritativeHandler: Send + Sync {
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -59,103 +109,29 @@ pub trait ZoneHandler: Send + Sync {
     ///
     /// # Return value
     ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
+    /// A `Result` containing the lookup that should be returned to the client.
     async fn lookup(
         &self,
         name: &LowerName,
         rtype: RecordType,
         request: Option<&Request>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup>;
+    ) -> Result<AuthLookup, LookupError>;
 
-    /// Consulting lookup for all Resource Records matching the given `Name` and `RecordType`. This
-    /// will be called in a chained zone handler configuration after a zone handler in the chain has
-    /// returned a lookup with a LookupControlFlow::Continue action. Every other zone handler in the
-    /// chain will be called via this consult method, until one either returns a
-    /// LookupControlFlow::Break action, or all zone handlers have been consulted.  The zone handler
-    /// that generated the primary lookup (the one returned via 'lookup') will not be consulted.
-    ///
-    /// # Arguments
-    ///
-    /// * `name` - The name to look up.
-    /// * `rtype` - The `RecordType` to look up. `RecordType::ANY` will return all records matching
-    ///             `name`. `RecordType::AXFR` will return all record types except `RecordType::SOA`
-    ///             due to the requirements that on zone transfers the `RecordType::SOA` must both
-    ///             precede and follow all other records.
-    /// * `request_info` - The `RequestInfo` structure for the request, if it is available.
-    /// * `lookup_options` - Query-related lookup options (e.g., DNSSEC DO bit, supported hash
-    ///                      algorithms, etc.)
-    /// * `last_result` - The lookup returned by a previous zone handler in a chained configuration.
-    ///                   If a subsequent zone handler does not modify this lookup, it will be
-    ///                   returned to the client after consulting all zone handlers in the chain.
-    ///
-    /// # Return value
-    ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.  This can
-    /// be the same last_result that was passed in, or a new lookup, depending on the logic of the
-    /// zone handler in question.
-    ///
-    /// An optional `ResponseSigner` to use to sign the response returned to the client. If it is
-    /// `None` and an earlier zone handler provided `Some`, it will be ignored. If it is `Some` it
-    /// will be used to replace any previous `ResponseSigner`.
-    async fn consult(
-        &self,
-        _name: &LowerName,
-        _rtype: RecordType,
-        _request: Option<&Request>,
-        _lookup_options: LookupOptions,
-        last_result: LookupControlFlow<AuthLookup>,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        (last_result, None)
-    }
-
-    /// Using the specified query, perform a lookup against this zone.
-    ///
-    /// # Arguments
-    ///
-    /// * `request` - the query to perform the lookup with.
-    /// * `lookup_options` - Query-related lookup options (e.g., DNSSEC DO bit, supported hash
-    ///                      algorithms, etc.)
-    ///
-    /// # Return value
-    ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
-    ///
-    /// An optional `ResponseSigner` to use to sign the response returned to the client.
-    async fn search(
+    /// Returns all records in the zone
+    async fn zone_transfer(
         &self,
         request: &Request,
         lookup_options: LookupOptions,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        let query = request.query();
-        (
-            self.lookup(
-                query.name(),
-                query.query_type(),
-                Some(request),
-                lookup_options,
-            )
-            .await,
-            None,
-        )
-    }
-
-    /// Returns all records in the zone.
-    ///
-    /// This will return `None` if the next zone handler in the zone handler chain should be used instead.
-    async fn zone_transfer(
-        &self,
-        _request: &Request,
-        _lookup_options: LookupOptions,
-        _now: u64,
-    ) -> Option<(
+        now: u64,
+    ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    )> {
-        Some((Err(LookupError::from(ResponseCode::NotImp)), None))
-    }
+    );
 
     /// Perform a dynamic update of a zone
+    ///
+    /// The default implementation returns `NotImp`, for handlers that do not support updates.
     async fn update(
         &self,
         _update: &Request,
@@ -179,7 +155,7 @@ pub trait ZoneHandler: Send + Sync {
         name: &LowerName,
         has_wildcard_match: bool,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup>;
+    ) -> Result<AuthLookup, LookupError>;
 
     /// Return the NSEC3 records based on the information available for a query.
     #[cfg(feature = "__dnssec")]
@@ -187,7 +163,7 @@ pub trait ZoneHandler: Send + Sync {
         &self,
         info: Nsec3QueryInfo<'_>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup>;
+    ) -> Result<AuthLookup, LookupError>;
 
     /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
     fn origin(&self) -> &LowerName;
@@ -198,23 +174,12 @@ pub trait ZoneHandler: Send + Sync {
 
     /// Returns the zone handler metrics label.
     fn metrics_label(&self) -> &'static str;
-
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType;
-
-    /// Return the policy for determining if AXFR requests are allowed
-    fn axfr_policy(&self) -> AxfrPolicy;
-
-    /// Whether the zone handler can perform DNSSEC validation
-    fn can_validate_dnssec(&self) -> bool {
-        false
-    }
 }
 
-/// Extension to ZoneHandler to allow for DNSSEC features
+/// Extension to `AuthoritativeHandler` to allow for DNSSEC features
 #[cfg(feature = "__dnssec")]
 #[async_trait::async_trait]
-pub trait DnssecZoneHandler: ZoneHandler {
+pub trait DnssecZoneHandler: AuthoritativeHandler {
     /// Add Signer
     async fn add_zone_signing_key(&self, signer: DnssecSigner) -> DnsSecResult<()>;
 
@@ -222,158 +187,34 @@ pub trait DnssecZoneHandler: ZoneHandler {
     async fn secure_zone(&self) -> DnsSecResult<()>;
 }
 
-/// Result of a Lookup in the Catalog and ZoneHandler
-///
-/// * **All zone handlers should default to using LookupControlFlow::Continue to wrap their
-///   responses.** These responses may be passed to other zone handlers for analysis or requery
-///   purposes.
-/// * Zone handlers may use LookupControlFlow::Break to indicate the response must be returned
-///   immediately to the client, without consulting any other zone handlers.  For example, if the
-///   user configures a blocklist zone handler, it would not be appropriate to pass the query to any
-///   additional zone handlers to try to resolve, as that might be used to leak information to a
-///   hostile party, and so a blocklist (or similar) zone handler should wrap responses for any
-///   blocklist hits in LookupControlFlow::Break.
-/// * Zone handlers may use LookupControlFlow::Skip to indicate the zone handler did not attempt to
-///   process a particular query.  This might be used, for example, in a block list zone handler for
-///   any queries that **did not** match the blocklist, to allow the recursor or forwarder to
-///   resolve the query. Skip must not be used to represent an empty lookup; (use
-///   Continue(EmptyLookup) or Break(EmptyLookup) for that.)
-#[allow(clippy::exhaustive_enums)]
-pub enum LookupControlFlow<T, E = LookupError> {
-    /// A lookup response that may be passed to one or more additional zone handlers before
-    /// being returned to the client.
-    Continue(Result<T, E>),
-    /// A lookup response that must be immediately returned to the client without consulting
-    /// any other zone handlers.
-    Break(Result<T, E>),
-    /// The zone handler did not answer the query and the next zone handler in the chain should
-    /// be consulted.
-    Skip,
-}
+/// Answers queries for a zone by querying other name servers
+#[async_trait::async_trait]
+pub trait ExternalHandler: Send + Sync {
+    /// Looks up all Resource Records matching the given `Name` and `RecordType`
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name to look up.
+    /// * `rtype` - The `RecordType` to look up.
+    /// * `request` - The `Request`, if it is available.
+    /// * `lookup_options` - Query-related lookup options (e.g., DNSSEC DO bit, supported hash
+    ///                      algorithms, etc.)
+    async fn lookup(
+        &self,
+        name: &LowerName,
+        rtype: RecordType,
+        request: Option<&Request>,
+        lookup_options: LookupOptions,
+    ) -> Result<AuthLookup, LookupError>;
 
-impl<T, E> fmt::Display for LookupControlFlow<T, E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Continue(cont) => match cont {
-                Ok(_) => write!(f, "LookupControlFlow::Continue(Ok)"),
-                Err(_) => write!(f, "LookupControlFlow::Continue(Err)"),
-            },
-            Self::Break(b) => match b {
-                Ok(_) => write!(f, "LookupControlFlow::Break(Ok)"),
-                Err(_) => write!(f, "LookupControlFlow::Break(Err)"),
-            },
-            Self::Skip => write!(f, "LookupControlFlow::Skip"),
-        }
-    }
-}
+    /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
+    fn origin(&self) -> &LowerName;
 
-/// The following are a minimal set of methods typically used with Result or Option, and that
-/// were used in the server code or test suite prior to when the LookupControlFlow type was created
-/// (zone handler lookup functions previously returned a Result over a Lookup or LookupError type.)
-impl<T, E> LookupControlFlow<T, E> {
-    /// Return true if self is LookupControlFlow::Continue
-    pub fn is_continue(&self) -> bool {
-        matches!(self, Self::Continue(_))
-    }
+    /// Returns the zone handler metrics label
+    fn metrics_label(&self) -> &'static str;
 
-    /// Return true if self is LookupControlFlow::Break
-    pub fn is_break(&self) -> bool {
-        matches!(self, Self::Break(_))
-    }
-
-    /// Maps inner Ok(T) and Err(E) to Some(Result<T,E>) and Skip to None
-    pub fn map_result(self) -> Option<Result<T, E>> {
-        match self {
-            Self::Continue(Ok(lookup)) | Self::Break(Ok(lookup)) => Some(Ok(lookup)),
-            Self::Continue(Err(e)) | Self::Break(Err(e)) => Some(Err(e)),
-            Self::Skip => None,
-        }
-    }
-}
-
-impl<E: fmt::Display> LookupControlFlow<AuthLookup, E> {
-    /// Return inner Ok variant or panic with a custom error message.
-    pub fn expect(self, msg: &str) -> AuthLookup {
-        match self {
-            Self::Continue(Ok(ok)) | Self::Break(Ok(ok)) => ok,
-            _ => {
-                panic!("lookupcontrolflow::expect() called on unexpected variant {self}: {msg}");
-            }
-        }
-    }
-
-    /// Return inner Err variant or panic with a custom error message.
-    pub fn expect_err(self, msg: &str) -> E {
-        match self {
-            Self::Continue(Err(e)) | Self::Break(Err(e)) => e,
-            _ => {
-                panic!(
-                    "lookupcontrolflow::expect_err() called on unexpected variant {self}: {msg}"
-                );
-            }
-        }
-    }
-
-    /// Return inner Ok variant or panic
-    pub fn unwrap(self) -> AuthLookup {
-        match self {
-            Self::Continue(Ok(ok)) | Self::Break(Ok(ok)) => ok,
-            Self::Continue(Err(e)) | Self::Break(Err(e)) => {
-                panic!("lookupcontrolflow::unwrap() called on unexpected variant _(Err(_)): {e}");
-            }
-            _ => {
-                panic!("lookupcontrolflow::unwrap() called on unexpected variant: {self}");
-            }
-        }
-    }
-
-    /// Return inner Err variant or panic
-    pub fn unwrap_err(self) -> E {
-        match self {
-            Self::Continue(Err(e)) | Self::Break(Err(e)) => e,
-            _ => {
-                panic!("lookupcontrolflow::unwrap_err() called on unexpected variant: {self}");
-            }
-        }
-    }
-
-    /// Return inner Ok Variant or default value
-    pub fn unwrap_or_default(self) -> AuthLookup {
-        match self {
-            Self::Continue(Ok(ok)) | Self::Break(Ok(ok)) => ok,
-            _ => AuthLookup::default(),
-        }
-    }
-
-    /// Maps inner Ok(T) to Ok(U), passing inner Err and Skip values unchanged.
-    pub fn map<U, F: FnOnce(AuthLookup) -> U>(self, op: F) -> LookupControlFlow<U, E> {
-        match self {
-            Self::Continue(cont) => match cont {
-                Ok(t) => LookupControlFlow::Continue(Ok(op(t))),
-                Err(e) => LookupControlFlow::Continue(Err(e)),
-            },
-            Self::Break(b) => match b {
-                Ok(t) => LookupControlFlow::Break(Ok(op(t))),
-                Err(e) => LookupControlFlow::Break(Err(e)),
-            },
-            Self::Skip => LookupControlFlow::<U, E>::Skip,
-        }
-    }
-
-    /// Maps inner Err(T) to Err(U), passing Ok and Skip values unchanged.
-    pub fn map_err<U, F: FnOnce(E) -> U>(self, op: F) -> LookupControlFlow<AuthLookup, U> {
-        match self {
-            Self::Continue(cont) => match cont {
-                Ok(lookup) => LookupControlFlow::Continue(Ok(lookup)),
-                Err(e) => LookupControlFlow::Continue(Err(op(e))),
-            },
-            Self::Break(b) => match b {
-                Ok(lookup) => LookupControlFlow::Break(Ok(lookup)),
-                Err(e) => LookupControlFlow::Break(Err(op(e))),
-            },
-            Self::Skip => LookupControlFlow::Skip,
-        }
-    }
+    /// Whether the zone handler can perform DNSSEC validation
+    fn can_validate_dnssec(&self) -> bool;
 }
 
 /// A query could not be fulfilled
@@ -576,22 +417,6 @@ impl LookupOptions {
             }
         }
     }
-}
-
-/// AxfrPolicy describes how to handle AXFR requests
-///
-/// By default, all AXFR requests are denied.
-#[non_exhaustive]
-#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Deserialize)]
-pub enum AxfrPolicy {
-    /// Deny all AXFR requests.
-    #[default]
-    Deny,
-    /// Allow all AXFR requests, regardless of whether they are signed.
-    AllowAll,
-    /// Allow all AXFR requests that have a valid TSIG signature.
-    #[cfg(feature = "__dnssec")]
-    AllowSigned,
 }
 
 /// The type of zone stored in a Catalog

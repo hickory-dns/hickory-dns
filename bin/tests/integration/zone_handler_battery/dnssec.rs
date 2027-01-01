@@ -19,12 +19,14 @@ use hickory_proto::{
 };
 use hickory_server::{
     server::Request,
-    zone_handler::{DnssecZoneHandler, LookupOptions, ZoneHandler},
+    zone_handler::{AuthoritativeHandler, DnssecZoneHandler, LookupOptions},
 };
+
+use super::search;
 
 const TEST_HEADER: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Query);
 
-pub fn test_a_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
+pub fn test_a_lookup(handler: impl AuthoritativeHandler, keys: &[DNSKEY]) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_HEADER,
@@ -35,9 +37,7 @@ pub fn test_a_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::for_dnssec()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::for_dnssec()).unwrap();
 
     let (a_records, other_records): (Vec<_>, Vec<_>) = lookup
         .into_iter()
@@ -54,7 +54,7 @@ pub fn test_a_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
 }
 
 #[allow(clippy::unreadable_literal)]
-pub fn test_soa(handler: impl ZoneHandler, keys: &[DNSKEY]) {
+pub fn test_soa(handler: impl AuthoritativeHandler, keys: &[DNSKEY]) {
     let lookup = block_on(handler.lookup(
         handler.origin(),
         RecordType::SOA,
@@ -91,7 +91,7 @@ pub fn test_soa(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     verify(&soa_records, &rrsig_records, keys);
 }
 
-pub fn test_ns(handler: impl ZoneHandler, keys: &[DNSKEY]) {
+pub fn test_ns(handler: impl AuthoritativeHandler, keys: &[DNSKEY]) {
     let lookup = block_on(handler.lookup(
         handler.origin(),
         RecordType::NS,
@@ -125,7 +125,7 @@ pub fn test_ns(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     verify(&ns_records, &rrsig_records, keys);
 }
 
-pub fn test_aname_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
+pub fn test_aname_lookup(handler: impl AuthoritativeHandler, keys: &[DNSKEY]) {
     let request = Request::from_message(
         MessageRequest::mock(
             *TEST_HEADER,
@@ -139,9 +139,7 @@ pub fn test_aname_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::for_dnssec()))
-        .0
-        .unwrap();
+    let lookup = search(&handler, &request, LookupOptions::for_dnssec()).unwrap();
 
     let (a_records, other_records): (Vec<_>, Vec<_>) = lookup
         .into_iter()
@@ -157,7 +155,7 @@ pub fn test_aname_lookup(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     verify(&a_records, &rrsig_records, keys);
 }
 
-pub fn test_wildcard(handler: impl ZoneHandler, keys: &[DNSKEY]) {
+pub fn test_wildcard(handler: impl AuthoritativeHandler, keys: &[DNSKEY]) {
     // check wildcard lookup
     let request = Request::from_message(
         MessageRequest::mock(
@@ -172,8 +170,7 @@ pub fn test_wildcard(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::for_dnssec()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::for_dnssec())
         .expect("lookup of www.wildcard.example.com. failed");
 
     let (cname_records, other_records): (Vec<_>, Vec<_>) = lookup
@@ -196,7 +193,7 @@ pub fn test_wildcard(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     verify(&cname_records, &rrsig_records, keys);
 }
 
-pub fn test_wildcard_subdomain(handler: impl ZoneHandler, keys: &[DNSKEY]) {
+pub fn test_wildcard_subdomain(handler: impl AuthoritativeHandler, keys: &[DNSKEY]) {
     // check wildcard lookup
     let request = Request::from_message(
         MessageRequest::mock(
@@ -211,8 +208,7 @@ pub fn test_wildcard_subdomain(handler: impl ZoneHandler, keys: &[DNSKEY]) {
     )
     .unwrap();
 
-    let lookup = block_on(handler.search(&request, LookupOptions::for_dnssec()))
-        .0
+    let lookup = search(&handler, &request, LookupOptions::for_dnssec())
         .expect("lookup of subdomain.www.wildcard.example.com. failed");
 
     let (cname_records, other_records): (Vec<_>, Vec<_>) = lookup
@@ -242,7 +238,7 @@ fn into_rrsig(r: Record<RData>) -> Option<Record<RRSIG>> {
     })
 }
 
-pub fn test_nsec_nodata(handler: impl ZoneHandler, _: &[DNSKEY]) {
+pub fn test_nsec_nodata(handler: impl AuthoritativeHandler, _: &[DNSKEY]) {
     // this should have a single nsec record that covers the type
     let name = Name::from_str("www.example.com.").unwrap();
     let lookup =
@@ -267,7 +263,7 @@ pub fn test_nsec_nodata(handler: impl ZoneHandler, _: &[DNSKEY]) {
     );
 }
 
-pub fn test_nsec_nxdomain_start(handler: impl ZoneHandler, _: &[DNSKEY]) {
+pub fn test_nsec_nxdomain_start(handler: impl AuthoritativeHandler, _: &[DNSKEY]) {
     // tests between the SOA and first record in the zone, where bbb is the first zone record
     let name = Name::from_str("aaa.example.com.").unwrap();
     let lookup =
@@ -293,7 +289,7 @@ pub fn test_nsec_nxdomain_start(handler: impl ZoneHandler, _: &[DNSKEY]) {
     );
 }
 
-pub fn test_nsec_nxdomain_middle(handler: impl ZoneHandler, _: &[DNSKEY]) {
+pub fn test_nsec_nxdomain_middle(handler: impl AuthoritativeHandler, _: &[DNSKEY]) {
     // follows the first record, nsec should cover between ccc and www, where bbb is the first zone record
     let name = Name::from_str("ccc.example.com.").unwrap();
     let lookup =
@@ -322,7 +318,7 @@ pub fn test_nsec_nxdomain_middle(handler: impl ZoneHandler, _: &[DNSKEY]) {
     );
 }
 
-pub fn test_nsec_nxdomain_wraps_end(handler: impl ZoneHandler, _: &[DNSKEY]) {
+pub fn test_nsec_nxdomain_wraps_end(handler: impl AuthoritativeHandler, _: &[DNSKEY]) {
     // wraps back to the beginning of the zone, where www is the last zone record
     let name = Name::from_str("zzz.example.com.").unwrap();
     let lookup =

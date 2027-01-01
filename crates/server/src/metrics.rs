@@ -18,7 +18,7 @@ use hickory_proto::{Header, LowerQuery, Metadata, OpCode, ResponseCode};
 use metrics::{Counter, Gauge, Unit, counter, describe_counter, describe_gauge, gauge};
 
 use crate::server::ResponseReporter;
-use crate::zone_handler::{AuthLookup, LookupControlFlow, ZoneHandler, ZoneType};
+use crate::zone_handler::{AuthLookup, LookupError, Zone, ZoneType};
 
 pub(super) struct CatalogMetrics {
     zone_store_metrics: HashMap<(&'static str, ZoneType), ZoneLookupMetrics>,
@@ -27,45 +27,35 @@ pub(super) struct CatalogMetrics {
 }
 
 impl CatalogMetrics {
-    pub(super) fn add_handler(&mut self, handler: &dyn ZoneHandler) {
+    pub(super) fn add_zone(&mut self, zone: &Zone) {
         match self
             .zone_store_metrics
-            .entry((handler.metrics_label(), handler.zone_type()))
+            .entry((zone.metrics_label(), zone.zone_type()))
         {
             Entry::Occupied(_) => {
                 /* already present, for the label and zone type combination => use existing */
             }
             Entry::Vacant(v) => {
                 v.insert(ZoneLookupMetrics::new(
-                    handler.metrics_label(),
-                    handler.zone_type(),
+                    zone.metrics_label(),
+                    zone.zone_type(),
                 ));
             }
         }
     }
 
-    pub(super) fn update_zone_lookup(
-        &self,
-        handler: &dyn ZoneHandler,
-        lookup: &LookupControlFlow<AuthLookup>,
-    ) {
-        // metrics per store are added/removed with the ZoneHandler in the Catalog (requires mut)
+    pub(super) fn update_zone_lookup(&self, zone: &Zone, lookup: &Result<AuthLookup, LookupError>) {
+        // metrics per store are added/removed with the Zone in the Catalog (requires mut)
         let Some(zone_store_metrics) = self
             .zone_store_metrics
-            .get(&(handler.metrics_label(), handler.zone_type()))
+            .get(&(zone.metrics_label(), zone.zone_type()))
         else {
             return;
         };
 
-        let is_success = match lookup {
-            LookupControlFlow::Continue(res) => res.is_ok(),
-            LookupControlFlow::Break(res) => res.is_ok(),
-            LookupControlFlow::Skip => false,
-        };
-
-        match is_success {
-            true => zone_store_metrics.success.increment(1),
-            false => zone_store_metrics.failed.increment(1),
+        match lookup {
+            Ok(_) => zone_store_metrics.success.increment(1),
+            Err(_) => zone_store_metrics.failed.increment(1),
         }
     }
 
@@ -109,7 +99,7 @@ impl ZoneLookupMetrics {
         let zone_handler_key = "zone_handler";
         let success_key = "success";
 
-        // tags are statically derived from the ZoneHandler ZoneType which is a 1:1 relationship
+        // tags are statically derived from the ZoneType which is a 1:1 relationship
         let new = match zone_type {
             ZoneType::Authoritative => Self {
                 success: counter!(ZONE_LOOKUPS_TOTAL, zone_handler_key => zone_handler, type_key => "authoritative", success_key => "true"),
@@ -759,12 +749,12 @@ pub mod blocklist {
             describe_counter!(
                 BLOCKED_QUERIES_TOTAL,
                 Unit::Count,
-                "The total number of requests that were blocked by the blocklist zone handler",
+                "The total number of requests that were blocked by the blocklists",
             );
             describe_counter!(
                 LOGGED_QUERIES_TOTAL,
                 Unit::Count,
-                "The total number of requests that were logged by the blocklist zone handler",
+                "The total number of requests that were logged by the blocklists",
             );
             describe_counter!(
                 HITS_TOTAL,
@@ -774,7 +764,7 @@ pub mod blocklist {
             describe_counter!(
                 QUERIES_TOTAL,
                 Unit::Count,
-                "The total number of requests the blocklist zone handler has processed",
+                "The total number of requests the blocklists processed",
             );
 
             Self {
@@ -791,11 +781,11 @@ pub mod blocklist {
     #[cfg(feature = "blocklist")]
     pub const ENTRIES_TOTAL: &str = "hickory_blocklist_list_entries_total";
 
-    /// The total number of requests that were blocked by the blocklist zone handler
+    /// The total number of requests that were blocked by the blocklists
     #[cfg(feature = "blocklist")]
     pub const BLOCKED_QUERIES_TOTAL: &str = "hickory_blocklist_blocked_queries_total";
 
-    /// The total number of requests that were logged by the blocklist zone handler
+    /// The total number of requests that were logged by the blocklists
     #[cfg(feature = "blocklist")]
     pub const LOGGED_QUERIES_TOTAL: &str = "hickory_blocklist_logged_queries_total";
 
@@ -803,7 +793,7 @@ pub mod blocklist {
     #[cfg(feature = "blocklist")]
     pub const HITS_TOTAL: &str = "hickory_blocklist_list_hits_total";
 
-    /// The total number of requests the blocklist zone handler has processed
+    /// The total number of requests the blocklists processed
     #[cfg(feature = "blocklist")]
     pub const QUERIES_TOTAL: &str = "hickory_blocklist_queries_total";
 }

@@ -9,7 +9,6 @@
 
 //! Forwarding resolver related types
 
-use std::io;
 #[cfg(feature = "__dnssec")]
 use std::sync::Arc;
 
@@ -19,7 +18,7 @@ use serde::Deserialize;
 use tracing::{debug, info};
 
 #[cfg(feature = "__dnssec")]
-use crate::{dnssec::NxProofKind, proto::dnssec::TrustAnchors, zone_handler::Nsec3QueryInfo};
+use crate::proto::dnssec::TrustAnchors;
 use crate::{
     net::{ConnectionProvider, runtime::TokioRuntimeProvider},
     proto::{LowerName, Name, rr::RecordType},
@@ -28,10 +27,7 @@ use crate::{
         config::{NameServerConfig, ResolveHosts, ResolverConfig, ResolverOpts},
     },
     server::Request,
-    zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneType,
-    },
+    zone_handler::{AuthLookup, ExternalHandler, LookupError, LookupOptions},
 };
 
 /// A builder to construct a [`ForwardZoneHandler`].
@@ -204,7 +200,7 @@ impl ForwardZoneHandler<TokioRuntimeProvider> {
 }
 
 #[async_trait::async_trait]
-impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
+impl<P: ConnectionProvider> ExternalHandler for ForwardZoneHandler<P> {
     /// Forwards a lookup given the resolver configuration for this Forwarded zone
     async fn lookup(
         &self,
@@ -212,7 +208,7 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         rtype: RecordType,
         _request: Option<&Request>,
         _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         // TODO: make this an error?
         debug_assert!(self.origin.zone_of(name));
 
@@ -223,33 +219,7 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         let mut name: Name = name.clone().into();
         name.set_fqdn(false);
 
-        use LookupControlFlow::*;
-        match self.resolver.lookup(name, rtype).await {
-            Ok(lookup) => Continue(Ok(AuthLookup::from(lookup))),
-            Err(e) => Continue(Err(LookupError::from(e))),
-        }
-    }
-
-    async fn nsec_records(
-        &self,
-        _name: &LowerName,
-        _has_wildcard_match: bool,
-        _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
-            "Getting NSEC records is unimplemented for the forwarder",
-        ))))
-    }
-
-    #[cfg(feature = "__dnssec")]
-    async fn nsec3_records(
-        &self,
-        _info: Nsec3QueryInfo<'_>,
-        _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
-            "getting NSEC3 records is unimplemented for the forwarder",
-        ))))
+        Ok(AuthLookup::from(self.resolver.lookup(name, rtype).await?))
     }
 
     /// Get the origin of this zone, i.e. example.com is the origin for www.example.com
@@ -261,23 +231,8 @@ impl<P: ConnectionProvider> ZoneHandler for ForwardZoneHandler<P> {
         &self.origin
     }
 
-    #[cfg(feature = "__dnssec")]
-    fn nx_proof_kind(&self) -> Option<&NxProofKind> {
-        None
-    }
-
     fn metrics_label(&self) -> &'static str {
         "forwarder"
-    }
-
-    /// Always External
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::External
-    }
-
-    /// AXFR requests are always denied for Forward zones
-    fn axfr_policy(&self) -> AxfrPolicy {
-        AxfrPolicy::Deny
     }
 
     /// Whether the zone handler can perform DNSSEC validation

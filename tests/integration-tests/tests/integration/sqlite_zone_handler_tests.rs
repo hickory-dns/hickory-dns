@@ -30,11 +30,14 @@ use hickory_proto::{
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
 use hickory_server::server::Request;
-use hickory_server::store::in_memory::InMemoryZoneHandler;
-use hickory_server::store::sqlite::{Journal, SqliteZoneHandler};
+use hickory_server::store::{
+    AxfrPolicy,
+    in_memory::InMemoryZoneHandler,
+    sqlite::{Journal, SqliteZoneHandler},
+};
 #[cfg(feature = "__dnssec")]
 use hickory_server::zone_handler::MessageResponseBuilder;
-use hickory_server::zone_handler::{AxfrPolicy, LookupError, LookupOptions, ZoneHandler};
+use hickory_server::zone_handler::{AuthoritativeHandler, LookupError, LookupOptions};
 use test_support::subscribe;
 
 const TEST_METADATA: &Metadata = &Metadata::new(10, MessageType::Query, OpCode::Query);
@@ -67,9 +70,13 @@ async fn test_search() {
     .unwrap();
 
     let result = example
-        .search(&request, LookupOptions::default())
+        .lookup(
+            request.query().name(),
+            request.query().query_type(),
+            Some(&request),
+            LookupOptions::default(),
+        )
         .await
-        .0
         .unwrap();
     if !result.is_empty() {
         let record = result.iter().next().unwrap();
@@ -97,9 +104,13 @@ async fn test_search_www() {
     .unwrap();
 
     let result = example
-        .search(&request, LookupOptions::default())
+        .lookup(
+            request.query().name(),
+            request.query().query_type(),
+            Some(&request),
+            LookupOptions::default(),
+        )
         .await
-        .0
         .unwrap();
     if !result.is_empty() {
         let record = result.iter().next().unwrap();
@@ -546,7 +557,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -566,7 +576,6 @@ async fn test_update() {
                     TokioTime::current_time()
                 )
                 .await
-                .unwrap()
                 .0
                 .unwrap()
                 .iter()
@@ -595,7 +604,6 @@ async fn test_update() {
                 TokioTime::current_time()
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -626,7 +634,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -662,7 +669,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -692,7 +698,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -739,7 +744,6 @@ async fn test_update() {
                 TokioTime::current_time(),
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -772,7 +776,6 @@ async fn test_update() {
                 TokioTime::current_time()
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -858,7 +861,6 @@ async fn test_update_tsig_valid() {
                 TokioTime::current_time()
             )
             .await
-            .unwrap()
             .0
             .unwrap()
             .iter()
@@ -941,7 +943,6 @@ async fn test_update_tsig_valid() {
             TokioTime::current_time(),
         )
         .await
-        .unwrap()
         .0
         .unwrap()
         .iter()
@@ -1186,8 +1187,7 @@ async fn test_zone_signing() {
             LookupOptions::for_dnssec(),
             TokioTime::current_time(),
         )
-        .await
-        .unwrap();
+        .await;
     let records = results.unwrap();
 
     assert!(
@@ -1445,7 +1445,6 @@ async fn test_axfr_allow_all() {
             TokioTime::current_time(),
         )
         .await
-        .unwrap()
         .0
         .unwrap();
 
@@ -1476,7 +1475,6 @@ async fn test_axfr_deny_all() {
             TokioTime::current_time(),
         )
         .await
-        .unwrap()
         .0
         .map(|_| ())
         .unwrap_err();
@@ -1511,7 +1509,6 @@ async fn test_axfr_deny_unsigned() {
             TokioTime::current_time(),
         )
         .await
-        .unwrap()
         .0
         .map(|_| ())
         .unwrap_err();
@@ -1555,8 +1552,7 @@ async fn test_axfr_allow_tsig_signed() {
             LookupOptions::default(),
             TokioTime::current_time(),
         )
-        .await
-        .unwrap();
+        .await;
 
     // We should get results back.
     assert_eq!(resp.unwrap().iter().count(), 12);

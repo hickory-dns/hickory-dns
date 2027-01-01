@@ -8,9 +8,11 @@
 // TODO, I've implemented this as a separate entity from the cache, but I wonder if the cache
 //  should be the only "front-end" for lookups, where if that misses, then we go to the catalog
 //  then, if requested, do a recursive lookup... i.e. the catalog would only point to files.
-use std::{collections::HashMap, iter, sync::Arc};
+use std::{collections::HashMap, iter};
 
-use tracing::{debug, error, info, trace, warn};
+#[cfg(feature = "__dnssec")]
+use tracing::error;
+use tracing::{debug, info, trace, warn};
 
 #[cfg(feature = "metrics")]
 use crate::metrics::CatalogMetrics;
@@ -18,6 +20,8 @@ use crate::metrics::CatalogMetrics;
 use crate::net::{DnsError, NetError};
 #[cfg(all(feature = "__dnssec", feature = "recursor"))]
 use crate::resolver::recursor;
+#[cfg(feature = "blocklist")]
+use crate::store::blocklist::Blocklist;
 #[cfg(feature = "__dnssec")]
 use crate::{
     dnssec::NxProofKind,
@@ -36,15 +40,22 @@ use crate::{
     },
     server::{Request, RequestHandler, ResponseInfo},
     zone_handler::{
-        AuthLookup, LookupControlFlow, LookupError, LookupOptions, LookupRecords,
-        MessageResponseBuilder, ZoneHandler, ZoneType,
+        AuthLookup, AuthoritativeHandler, LookupError, LookupOptions, LookupRecords,
+        MessageResponseBuilder, Zone,
     },
 };
 
 /// Set of zones and zone handlers available to this server.
 #[derive(Default)]
 pub struct Catalog {
-    handlers: HashMap<LowerName, Vec<Arc<dyn ZoneHandler>>>,
+    zones: HashMap<LowerName, Zone>,
+    /// Blocklists that are checked before external zone handlers
+    ///
+    /// These are checked in order until one of them blocks the query, so a blocklist that only logs
+    /// must come before any that block in order to see every query. Queries for authoritative zones
+    /// are not checked.
+    #[cfg(feature = "blocklist")]
+    pub blocklists: Vec<Blocklist>,
     #[cfg(feature = "metrics")]
     metrics: CatalogMetrics,
 }
@@ -53,32 +64,56 @@ impl Catalog {
     /// Constructs a new Catalog
     pub fn new() -> Self {
         Self {
-            handlers: HashMap::new(),
+            zones: HashMap::new(),
+            #[cfg(feature = "blocklist")]
+            blocklists: Vec::new(),
             #[cfg(feature = "metrics")]
             metrics: CatalogMetrics::default(),
         }
     }
 
-    /// Insert or update the provided zone handlers
+    /// Yields the response to send if `request` is blocked by one of the blocklists
+    #[cfg(feature = "blocklist")]
+    fn blocked(&self, request: &Request) -> Option<ResponseInfo> {
+        let query = request.query();
+        let lookup = self
+            .blocklists
+            .iter()
+            .find_map(|list| list.check(query.name(), query.query_type(), request.src()))?;
+
+        let response = build_forwarded_response(
+            Ok(AuthLookup::from(lookup)),
+            request,
+            #[cfg(feature = "__dnssec")]
+            false,
+        );
+
+        Some(encode_response(
+            &response,
+            request,
+            #[cfg(feature = "metrics")]
+            &self.metrics,
+        ))
+    }
+
+    /// Insert or update a zone
     ///
     /// # Arguments
     ///
     /// * `name` - zone name, e.g. example.com.
-    /// * `handlers` - a vec of zone handler objects
-    pub fn upsert(&mut self, name: LowerName, handlers: Vec<Arc<dyn ZoneHandler>>) {
+    /// * `zone` - the zone, with its handler
+    pub fn upsert(&mut self, name: LowerName, zone: Zone) {
         #[cfg(feature = "metrics")]
-        for handler in handlers.iter() {
-            self.metrics.add_handler(handler.as_ref())
-        }
+        self.metrics.add_zone(&zone);
 
-        self.handlers.insert(name, handlers);
+        self.zones.insert(name, zone);
     }
 
     /// Remove a zone from the catalog
-    pub fn remove(&mut self, name: &LowerName) -> Option<Vec<Arc<dyn ZoneHandler>>> {
+    pub fn remove(&mut self, name: &LowerName) -> Option<Zone> {
         // NOTE: metrics are not removed to avoid dropping counters that are potentially still
         // being used by other zone handlers having the same labels
-        self.handlers.remove(name)
+        self.zones.remove(name)
     }
 
     /// Checks whether the `Catalog` contains DNS records for `name`
@@ -91,7 +126,7 @@ impl Catalog {
     /// If you do not know the exact domain name to use or you actually
     /// want to use the zone handler it contains, use `find` instead.
     pub fn contains(&self, name: &LowerName) -> bool {
-        self.handlers.contains_key(name)
+        self.zones.contains_key(name)
     }
 }
 
@@ -124,21 +159,21 @@ impl RequestHandler for Catalog {
             }
         }
 
-        // Find a registered zone handler that can handle the request.
+        // Find a registered zone that can handle the request.
         let query = request.query();
         let mut name = query.name().clone();
-        debug!(%name, "searching zone handlers");
-        let mut handlers;
+        debug!(%name, "searching zones");
+        let mut zone;
         loop {
-            handlers = self.handlers.get(&name);
-            if handlers.is_some() || name.is_root() {
+            zone = self.zones.get(&name);
+            if zone.is_some() || name.is_root() {
                 break;
             }
 
             name = name.base_name();
         }
 
-        let Some(handlers) = handlers else {
+        let Some(zone) = zone else {
             return error_response(request, ResponseCode::Refused);
         };
 
@@ -146,16 +181,23 @@ impl RequestHandler for Catalog {
             OpCode::Query => {
                 debug!("query received: {}", request.metadata.id);
                 if query.query_type() == RecordType::AXFR {
-                    zone_transfer(handlers, request, T::current_time()).await
-                } else {
-                    lookup(
-                        handlers,
-                        request,
-                        #[cfg(feature = "metrics")]
-                        &self.metrics,
-                    )
-                    .await
+                    return zone_transfer(zone, request, T::current_time()).await;
                 }
+
+                #[cfg(feature = "blocklist")]
+                if let Zone::External(_) = zone {
+                    if let Some(response) = self.blocked(request) {
+                        return response;
+                    }
+                }
+
+                lookup(
+                    zone,
+                    request,
+                    #[cfg(feature = "metrics")]
+                    &self.metrics,
+                )
+                .await
             }
             OpCode::Update => {
                 debug!("update received: {}", request.metadata.id);
@@ -172,7 +214,7 @@ impl RequestHandler for Catalog {
                     return error_response(request, ResponseCode::FormErr);
                 }
 
-                update(handlers, request, T::current_time()).await
+                update(zone, request, T::current_time()).await
             }
             _ => unreachable!("unhandled op_code"),
         }
@@ -180,7 +222,7 @@ impl RequestHandler for Catalog {
 }
 
 async fn lookup(
-    handlers: &[Arc<dyn ZoneHandler>],
+    zone: &Zone,
     request: &Request,
     #[cfg(feature = "metrics")] metrics: &CatalogMetrics,
 ) -> ResponseInfo {
@@ -193,134 +235,44 @@ async fn lookup(
     }
 
     let query = request.query();
-    for (index, handler) in handlers.iter().enumerate() {
-        debug!(
-            "performing {query} on zone handler {origin} with request id {request_id}",
-            origin = handler.origin(),
-        );
+    debug!(
+        "performing {query} on zone {origin} with request id {request_id}",
+        origin = zone.origin(),
+    );
 
-        // Wait so we can determine if we need to fire a request to the next zone handler in a
-        // chained configuration if the current zone handler declines to answer.
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-        let (mut result, mut signer) = handler.search(request, lookup_options).await;
-        #[cfg(feature = "metrics")]
-        metrics.update_zone_lookup(handler.as_ref(), &result);
-
-        if let LookupControlFlow::Skip = result {
-            trace!("catalog::lookup: zone handler did not handle request");
-            continue;
-        } else if result.is_continue() {
-            trace!("catalog::lookup: zone handler did handle request with continue");
-
-            // For LookupControlFlow::Continue results, we'll call consult on every
-            // zone handler, except the zone handler that returned the Continue result.
-            for (continue_index, consult_handler) in handlers.iter().enumerate() {
-                if continue_index == index {
-                    trace!("skipping current zone handler consult (index {continue_index})");
-                    continue;
-                } else {
-                    trace!("calling zone handler consult (index {continue_index})");
-                }
-
-                let (new_result, new_signer) = consult_handler
-                    .consult(
-                        query.name(),
-                        query.query_type(),
-                        Some(request),
-                        LookupOptions::from_edns(request.response_edns.as_ref()),
-                        result,
-                    )
-                    .await;
-                #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-                if let Some(new_signer) = new_signer {
-                    signer = Some(new_signer);
-                }
-                result = new_result;
-            }
-        } else {
-            trace!("catalog::lookup: zone handler did handle request with break");
-        }
-
-        // We no longer need the context from LookupControlFlow, so decompose into a standard Result
-        // to clean up the rest of the match conditions
-        let Some(result) = result.map_result() else {
-            error!("impossible skip detected after final lookup result");
-            return error_response(request, ResponseCode::ServFail);
-        };
-
-        let response_message = match handler.zone_type() {
-            ZoneType::Authoritative => {
-                build_authoritative_response(result, request, &**handler).await
-            }
-            ZoneType::External => {
-                build_forwarded_response(
-                    result,
-                    request,
-                    #[cfg(feature = "__dnssec")]
-                    handler.can_validate_dnssec(),
-                )
-                .await
-            }
-        };
-
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
-        let mut message_response = MessageResponseBuilder::new(
-            &request.queries,
-            request.response_edns.as_ref(),
-            request.max_payload_size(),
+    let result = zone
+        .lookup(
+            query.name(),
+            query.query_type(),
+            Some(request),
+            lookup_options,
         )
-        .build(
-            response_message.metadata,
-            response_message.answers.iter(),
-            response_message.authorities.iter(),
-            iter::empty(),
-            response_message.additionals.iter(),
-        );
+        .await;
+    #[cfg(feature = "metrics")]
+    metrics.update_zone_lookup(zone, &result);
 
-        #[cfg(feature = "__dnssec")]
-        if let Some(signer) = signer {
-            let mut tbs_response_buf = Vec::with_capacity(512);
-            let mut encoder = BinEncoder::new(&mut tbs_response_buf);
-            let tbs_response = MessageResponseBuilder::new(
-                &request.queries,
-                request.response_edns.as_ref(),
-                request.max_payload_size(),
-            )
-            .build(
-                response_message.metadata,
-                response_message.answers.iter(),
-                response_message.authorities.iter(),
-                iter::empty(),
-                response_message.additionals.iter(),
-            );
-            if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
-                error!(%error, "error encoding response");
-                return error_response(request, ResponseCode::ServFail);
-            }
-            match signer.sign(&tbs_response_buf) {
-                Ok(signature) => message_response.set_signature(signature),
-                Err(error) => {
-                    error!(%error, "error signing response");
-                    return error_response(request, ResponseCode::ServFail);
-                }
-            }
+    let response = match zone {
+        Zone::Authoritative(handler) => {
+            build_authoritative_response(result, request, handler.as_ref()).await
         }
+        #[cfg_attr(not(feature = "__dnssec"), expect(unused_variables))]
+        Zone::External(handler) => build_forwarded_response(
+            result,
+            request,
+            #[cfg(feature = "__dnssec")]
+            handler.can_validate_dnssec(),
+        ),
+    };
 
+    encode_response(
+        &response,
+        request,
         #[cfg(feature = "metrics")]
-        metrics.update_request_response(query, response_message.answers.iter());
-
-        return message_response.encode(request.protocol());
-    }
-
-    error!("end of chained zone handler loop reached with all zone handlers not answering");
-    error_response(request, ResponseCode::ServFail)
+        metrics,
+    )
 }
 
-async fn zone_transfer(
-    handlers: &[Arc<dyn ZoneHandler>],
-    request: &Request,
-    now: u64,
-) -> ResponseInfo {
+async fn zone_transfer(zone: &Zone, request: &Request, now: u64) -> ResponseInfo {
     // AXFR is restricted to stream transports: RFC 1035 section 4.2.1 states that "UDP is not
     // acceptable for zone transfers" and RFC 5936 section 4.2 leaves AXFR over UDP undefined.
     let query = request.query();
@@ -333,48 +285,61 @@ async fn zone_transfer(
         return error_response(request, ResponseCode::Refused);
     }
 
+    // RFC 5936 section 2.2.1: use NotAuth if the server is not authoritative for the zone.
+    let Zone::Authoritative(handler) = zone else {
+        return error_response(request, ResponseCode::NotAuth);
+    };
+
     let request_edns = request.edns.as_ref();
     let lookup_options = LookupOptions::from_edns(request_edns);
-    for handler in handlers.iter() {
-        debug!(
-            %query,
-            origin = %handler.origin(),
-            request_id = request.metadata.id,
-            "performing zone transfer"
-        );
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-        let Some((result, signer)) = handler.zone_transfer(request, lookup_options, now).await
-        else {
-            continue;
-        };
+    debug!(
+        %query,
+        origin = %handler.origin(),
+        request_id = request.metadata.id,
+        "performing zone transfer"
+    );
+    #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
+    let (result, signer) = handler.zone_transfer(request, lookup_options, now).await;
 
-        let mut response_meta = Metadata::response_from_request(&request.metadata);
-        let zone_transfer = match result {
-            Ok(zone_transfer) => {
-                response_meta.response_code = ResponseCode::NoError;
-                response_meta.authoritative = true;
-                Some(zone_transfer)
-            }
-            Err(e) => {
-                match e {
-                    LookupError::ResponseCode(
-                        rcode @ ResponseCode::Refused | rcode @ ResponseCode::NotAuth,
-                    ) => {
-                        response_meta.response_code = rcode;
-                    }
-                    _ => {
-                        if e.is_nx_domain() {
-                            response_meta.response_code = ResponseCode::NXDomain;
-                        }
-                    }
-                }
-                None
-            }
-        };
+    let mut response_meta = Metadata::response_from_request(&request.metadata);
+    let zone_transfer = match result {
+        Ok(zone_transfer) => {
+            response_meta.response_code = ResponseCode::NoError;
+            response_meta.authoritative = true;
+            Some(zone_transfer)
+        }
+        Err(error) => {
+            response_meta.response_code = match error {
+                LookupError::ResponseCode(code) => code,
+                _ if error.is_nx_domain() => ResponseCode::NXDomain,
+                _ => ResponseCode::ServFail,
+            };
+            None
+        }
+    };
 
-        // TODO(issue #351): Send more than one message in response as needed.
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
-        let mut message_response = MessageResponseBuilder::new(
+    // TODO(issue #351): Send more than one message in response as needed.
+    #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
+    let mut message_response = MessageResponseBuilder::new(
+        &request.queries,
+        request.response_edns.as_ref(),
+        request.max_payload_size(),
+    )
+    .build(
+        response_meta,
+        zone_transfer
+            .iter()
+            .flat_map(|zone_transfer| zone_transfer.iter()),
+        iter::empty(),
+        iter::empty(),
+        iter::empty(),
+    );
+
+    #[cfg(feature = "__dnssec")]
+    if let Some(signer) = signer {
+        let mut tbs_response_buf = Vec::with_capacity(512);
+        let mut encoder = BinEncoder::new(&mut tbs_response_buf);
+        let tbs_response = MessageResponseBuilder::new(
             &request.queries,
             request.response_edns.as_ref(),
             request.max_payload_size(),
@@ -388,102 +353,98 @@ async fn zone_transfer(
             iter::empty(),
             iter::empty(),
         );
-
-        #[cfg(feature = "__dnssec")]
-        if let Some(signer) = signer {
-            let mut tbs_response_buf = Vec::with_capacity(512);
-            let mut encoder = BinEncoder::new(&mut tbs_response_buf);
-            let tbs_response = MessageResponseBuilder::new(
-                &request.queries,
-                request.response_edns.as_ref(),
-                request.max_payload_size(),
-            )
-            .build(
-                response_meta,
-                zone_transfer
-                    .iter()
-                    .flat_map(|zone_transfer| zone_transfer.iter()),
-                iter::empty(),
-                iter::empty(),
-                iter::empty(),
-            );
-            if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
-                error!(%error, "error encoding response");
+        if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
+            error!(%error, "error encoding response");
+            return error_response(request, ResponseCode::ServFail);
+        }
+        match signer.sign(&tbs_response_buf) {
+            Ok(signature) => message_response.set_signature(signature),
+            Err(error) => {
+                error!(%error, "error signing response");
                 return error_response(request, ResponseCode::ServFail);
             }
-            match signer.sign(&tbs_response_buf) {
-                Ok(signature) => message_response.set_signature(signature),
-                Err(error) => {
-                    error!(%error, "error signing response");
-                    return error_response(request, ResponseCode::ServFail);
-                }
-            }
         }
-
-        return message_response.encode(request.protocol());
     }
 
-    error!("end of chained zone handler loop with all zone handlers not answering");
-    error_response(request, ResponseCode::ServFail)
+    message_response.encode(request.protocol())
 }
 
-async fn update(handlers: &[Arc<dyn ZoneHandler>], update: &Request, now: u64) -> ResponseInfo {
-    #[allow(clippy::never_loop)]
-    for handler in handlers {
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-        let (response_code, signer) = match handler.zone_type() {
-            ZoneType::Authoritative => {
-                let (update_result, signer) = handler.update(update, now).await;
-                match update_result {
-                    // successful update
-                    Ok(_) => (ResponseCode::NoError, signer),
-                    Err(response_code) => (response_code, signer),
-                }
+async fn update(zone: &Zone, update: &Request, now: u64) -> ResponseInfo {
+    #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
+    let (response_code, signer) = match zone {
+        Zone::Authoritative(handler) => {
+            let (update_result, signer) = handler.update(update, now).await;
+            match update_result {
+                // successful update
+                Ok(_) => (ResponseCode::NoError, signer),
+                Err(response_code) => (response_code, signer),
             }
-            _ => (ResponseCode::NotAuth, None),
-        };
+        }
+        Zone::External(_) => (ResponseCode::NotAuth, None),
+    };
 
-        let response = MessageResponseBuilder::new(
-            &update.queries,
-            update.response_edns.as_ref(),
-            Some(update.max_payload()),
-        );
+    let response = MessageResponseBuilder::new(
+        &update.queries,
+        update.response_edns.as_ref(),
+        Some(update.max_payload()),
+    );
+    let mut response_meta =
+        Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
+    response_meta.response_code = response_code;
+    #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
+    let mut response = response.build_no_records(response_meta);
+
+    #[cfg(feature = "__dnssec")]
+    if let Some(signer) = signer {
+        let mut tbs_response_buf = Vec::with_capacity(512);
+        let mut encoder = BinEncoder::new(&mut tbs_response_buf);
         let mut response_meta =
             Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
         response_meta.response_code = response_code;
-        #[cfg_attr(not(feature = "__dnssec"), expect(unused_mut))]
-        let mut response = response.build_no_records(response_meta);
-
-        #[cfg(feature = "__dnssec")]
-        if let Some(signer) = signer {
-            let mut tbs_response_buf = Vec::with_capacity(512);
-            let mut encoder = BinEncoder::new(&mut tbs_response_buf);
-            let mut response_meta =
-                Metadata::new(update.metadata.id, MessageType::Response, OpCode::Update);
-            response_meta.response_code = response_code;
-            let tbs_response = MessageResponseBuilder::new(
-                &update.queries,
-                update.response_edns.as_ref(),
-                Some(update.max_payload()),
-            )
-            .build_no_records(response_meta);
-            if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
-                error!(%error, "error encoding response");
+        let tbs_response = MessageResponseBuilder::new(
+            &update.queries,
+            update.response_edns.as_ref(),
+            Some(update.max_payload()),
+        )
+        .build_no_records(response_meta);
+        if let Err(error) = tbs_response.destructive_emit(&mut encoder) {
+            error!(%error, "error encoding response");
+            return error_response(update, ResponseCode::ServFail);
+        }
+        match signer.sign(&tbs_response_buf) {
+            Ok(signature) => response.set_signature(signature),
+            Err(error) => {
+                error!(%error, "error signing response");
                 return error_response(update, ResponseCode::ServFail);
             }
-            match signer.sign(&tbs_response_buf) {
-                Ok(signature) => response.set_signature(signature),
-                Err(error) => {
-                    error!(%error, "error signing response");
-                    return error_response(update, ResponseCode::ServFail);
-                }
-            }
         }
-
-        return response.encode(update.protocol());
     }
 
-    error_response(update, ResponseCode::ServFail)
+    response.encode(update.protocol())
+}
+
+/// Encode the response to a query, and record it in the metrics
+fn encode_response(
+    response: &Message,
+    request: &Request,
+    #[cfg(feature = "metrics")] metrics: &CatalogMetrics,
+) -> ResponseInfo {
+    #[cfg(feature = "metrics")]
+    metrics.update_request_response(request.query(), response.answers.iter());
+
+    MessageResponseBuilder::new(
+        &request.queries,
+        request.response_edns.as_ref(),
+        request.max_payload_size(),
+    )
+    .build(
+        response.metadata,
+        response.answers.iter(),
+        response.authorities.iter(),
+        iter::empty(),
+        response.additionals.iter(),
+    )
+    .encode(request.protocol())
 }
 
 /// Helper function to construct and encode a response message with an error response code.
@@ -506,7 +467,7 @@ fn error_response(request: &Request, response_code: ResponseCode) -> ResponseInf
 async fn build_authoritative_response(
     response: Result<AuthLookup, LookupError>,
     request: &Request,
-    handler: &dyn ZoneHandler,
+    handler: &dyn AuthoritativeHandler,
 ) -> Message {
     let mut response_meta = Metadata::response_from_request(&request.metadata);
     response_meta.authoritative = true;
@@ -564,14 +525,10 @@ async fn build_authoritative_response(
             //   get the NS records as well.
 
             let future = handler.lookup(handler.origin(), RecordType::NS, None, lookup_options);
-            match future.await.map_result() {
-                Some(Ok(ns)) => (Some(ns), None),
-                Some(Err(error)) => {
+            match future.await {
+                Ok(ns) => (Some(ns), None),
+                Err(error) => {
                     warn!(%error, "ns_lookup errored");
-                    (None, None)
-                }
-                None => {
-                    warn!("ns_lookup unexpected skip");
                     (None, None)
                 }
             }
@@ -593,38 +550,33 @@ async fn build_authoritative_response(
                                 salt,
                                 iterations,
                                 opt_out: _,
-                            } => handler
-                                .nsec3_records(
-                                    Nsec3QueryInfo {
-                                        qname: query.name(),
-                                        qtype: query.query_type(),
-                                        has_wildcard_match,
-                                        algorithm: *algorithm,
-                                        salt,
-                                        iterations: *iterations,
-                                    },
-                                    lookup_options,
-                                )
-                                .await
-                                .map_result(),
-                            NxProofKind::Nsec if has_wildcard_match => handler
-                                .nsec_records(query.name(), has_wildcard_match, lookup_options)
-                                .await
-                                .map_result(),
-                            NxProofKind::Nsec => Some(Ok(AuthLookup::Empty)),
+                            } => {
+                                handler
+                                    .nsec3_records(
+                                        Nsec3QueryInfo {
+                                            qname: query.name(),
+                                            qtype: query.query_type(),
+                                            has_wildcard_match,
+                                            algorithm: *algorithm,
+                                            salt,
+                                            iterations: *iterations,
+                                        },
+                                        lookup_options,
+                                    )
+                                    .await
+                            }
+                            NxProofKind::Nsec if has_wildcard_match => {
+                                handler
+                                    .nsec_records(query.name(), has_wildcard_match, lookup_options)
+                                    .await
+                            }
+                            NxProofKind::Nsec => Ok(AuthLookup::Empty),
                         };
 
                         match res {
-                            Some(Ok(nsecs)) => (Some(nsecs), None),
-                            Some(Err(error)) => {
+                            Ok(nsecs) => (Some(nsecs), None),
+                            Err(error) => {
                                 warn!(%error, request_id = request.metadata.id, "failed to lookup nsecs for request");
-                                (None, None)
-                            }
-                            None => {
-                                warn!(
-                                    request_id = request.metadata.id,
-                                    "unexpected lookup skip for request"
-                                );
                                 (None, None)
                             }
                         }
@@ -670,17 +622,10 @@ async fn build_authoritative_response(
                             ),
                         };
 
-                        match future.await.map_result() {
-                            Some(Ok(nsecs)) => Some(nsecs),
-                            Some(Err(error)) => {
+                        match future.await {
+                            Ok(nsecs) => Some(nsecs),
+                            Err(error) => {
                                 warn!(%error, request_id = request.metadata.id, "failed to lookup nsecs for request");
-                                None
-                            }
-                            None => {
-                                warn!(
-                                    request_id = request.metadata.id,
-                                    "unexpected lookup skip for request"
-                                );
                                 None
                             }
                         }
@@ -695,15 +640,11 @@ async fn build_authoritative_response(
         };
 
         let future = handler.lookup(handler.origin(), RecordType::SOA, None, lookup_options);
-        match future.await.map_result() {
-            Some(Ok(soa)) => (nsecs, Some(soa)),
-            Some(Err(error)) => {
+        match future.await {
+            Ok(soa) => (nsecs, Some(soa)),
+            Err(error) => {
                 warn!(%error, "failed to lookup soa");
                 (nsecs, None)
-            }
-            None => {
-                warn!("unexpected lookup skip");
-                (None, None)
             }
         }
     };
@@ -745,7 +686,7 @@ async fn build_authoritative_response(
 }
 
 /// Prepare a response for a forwarded zone.
-async fn build_forwarded_response(
+fn build_forwarded_response(
     response: Result<AuthLookup, LookupError>,
     request: &Request,
     #[cfg(feature = "__dnssec")] can_validate_dnssec: bool,
@@ -1006,12 +947,17 @@ fn summarize_proofs<'a>(
 
 #[cfg(all(test, feature = "resolver"))]
 mod tests {
+    #[cfg(feature = "blocklist")]
+    use std::path::{Path, PathBuf};
     use std::{
         net::{Ipv4Addr, SocketAddr},
         str::FromStr,
+        sync::Arc,
     };
 
     use super::*;
+    #[cfg(feature = "blocklist")]
+    use crate::net::runtime::TokioTime;
     use crate::net::{runtime::TokioRuntimeProvider, xfer::Protocol};
     use crate::proto::rr::rdata::NS;
     use crate::proto::{
@@ -1022,8 +968,59 @@ mod tests {
         },
     };
     use crate::resolver::lookup::Lookup;
-    use crate::store::in_memory::InMemoryZoneHandler;
-    use crate::zone_handler::AxfrPolicy;
+    use crate::store::{AxfrPolicy, in_memory::InMemoryZoneHandler};
+    #[cfg(feature = "blocklist")]
+    use crate::store::{
+        blocklist::BlocklistConfig,
+        forwarder::{ForwardConfig, ForwardZoneHandler},
+    };
+
+    #[cfg(feature = "blocklist")]
+    #[tokio::test]
+    async fn blocklist_only_applies_to_external_zones() {
+        let config = BlocklistConfig {
+            lists: vec![PathBuf::from("default/blocklist.txt")],
+            ..Default::default()
+        };
+        let base_dir = Path::new("../../tests/test-data/test_configs/");
+        let mut blocklist = Blocklist::try_from_config(config, Some(base_dir)).unwrap();
+        blocklist
+            .add("www.example.com\nblocked.test".as_bytes())
+            .unwrap();
+
+        let origin = Name::from_str("example.com.").unwrap();
+        let local = Name::from_str("www.example.com.").unwrap();
+        let address = RData::A(A::new(192, 0, 2, 1));
+        let mut authoritative = InMemoryZoneHandler::<TokioRuntimeProvider>::empty(
+            origin.clone(),
+            AxfrPolicy::Deny,
+            #[cfg(feature = "__dnssec")]
+            None,
+        );
+        authoritative.upsert_mut(Record::from_rdata(local.clone(), 3600, address.clone()), 1);
+
+        // Blocked queries must not reach the forwarder, so this doesn't send anything
+        let forwarder = ForwardZoneHandler::builder_tokio(ForwardConfig::default())
+            .build()
+            .unwrap();
+
+        let mut catalog = Catalog::new();
+        catalog.upsert(origin.into(), Zone::Authoritative(Arc::new(authoritative)));
+        catalog.upsert(Name::root().into(), Zone::External(Arc::new(forwarder)));
+        catalog.blocklists.push(blocklist);
+
+        let blocked = Name::from_str("blocked.test.").unwrap();
+        let sinkhole = RData::A(A::new(0, 0, 0, 0));
+        for (name, expected) in [(local, address), (blocked, sinkhole)] {
+            let mut metadata = Metadata::new(0, MessageType::Query, OpCode::Query);
+            metadata.recursion_desired = true;
+            let request = mock_request(metadata, Query::new(name, RecordType::A));
+            let response = catalog.handle_request::<TokioTime>(&request).await;
+            let message = Message::from_vec(&response.bytes).unwrap();
+            assert_eq!(message.answers.len(), 1);
+            assert_eq!(message.answers[0].data, expected);
+        }
+    }
 
     #[tokio::test]
     async fn test_build_forwarded_response_preserves_sections() {
@@ -1069,8 +1066,7 @@ mod tests {
             &request,
             #[cfg(feature = "__dnssec")]
             false,
-        )
-        .await;
+        );
 
         // Verify that all sections were preserved
         assert!(
@@ -1189,9 +1185,7 @@ mod tests {
                 None,
                 LookupOptions::default(),
             )
-            .await
-            .map_result()
-            .expect("lookup should not be skipped");
+            .await;
 
         let message = build_authoritative_response(response, &request, &handler).await;
 

@@ -45,12 +45,12 @@ use crate::{
         rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey, TSigResponseContext},
     },
     server::Request,
-    store::in_memory::{InMemoryZoneHandler, zone_from_path},
-    store::rooted,
-    zone_handler::{
-        AuthLookup, AxfrPolicy, LookupControlFlow, LookupError, LookupOptions, ZoneHandler,
-        ZoneTransfer, ZoneType,
+    store::{
+        AxfrPolicy,
+        in_memory::{InMemoryZoneHandler, zone_from_path},
+        rooted,
     },
+    zone_handler::{AuthLookup, AuthoritativeHandler, LookupError, LookupOptions, ZoneTransfer},
 };
 
 pub mod persistence;
@@ -58,8 +58,7 @@ pub use persistence::{Journal, PersistenceError};
 
 /// SqliteZoneHandler is responsible for storing the resource records for a particular zone.
 ///
-/// Zone handlers default to DNSClass IN. The ZoneType specifies if this should be treated as the
-/// start of authority for the zone, is a Secondary, or a cached zone.
+/// Zone handlers default to DNSClass IN.
 #[allow(dead_code)]
 pub struct SqliteZoneHandler<P = TokioRuntimeProvider> {
     in_memory: InMemoryZoneHandler<P>,
@@ -75,7 +74,7 @@ pub struct SqliteZoneHandler<P = TokioRuntimeProvider> {
 }
 
 impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
-    /// Creates a new ZoneHandler.
+    /// Creates a new zone handler.
     ///
     /// # Arguments
     ///
@@ -87,7 +86,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
     ///
     /// # Return value
     ///
-    /// The new `ZoneHandler`.
+    /// The new zone handler.
     pub fn new(
         in_memory: InMemoryZoneHandler<P>,
         axfr_policy: AxfrPolicy,
@@ -270,7 +269,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         Ok(())
     }
 
-    /// Associate a backing Journal with this ZoneHandler for Updatable zones
+    /// Associate a backing Journal with this zone handler for Updatable zones
     pub async fn set_journal(&mut self, journal: Journal) {
         *self.journal.lock().await = Some(journal);
     }
@@ -552,7 +551,7 @@ impl<P: RuntimeProvider + Send + Sync> SqliteZoneHandler<P> {
         // does this zone handler allow_updates?
         if !self.allow_update {
             warn!(
-                "update attempted on non-updatable ZoneHandler: {}",
+                "update attempted on non-updatable zone handler: {}",
                 self.origin()
             );
             return (Err(ResponseCode::Refused), None);
@@ -1005,7 +1004,7 @@ impl<P> DerefMut for SqliteZoneHandler<P> {
 }
 
 #[async_trait::async_trait]
-impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
+impl<P: RuntimeProvider + Send + Sync> AuthoritativeHandler for SqliteZoneHandler<P> {
     /// Looks up all Resource Records matching the given `Name` and `RecordType`.
     ///
     /// # Arguments
@@ -1020,36 +1019,17 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
     ///
     /// # Return value
     ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.
+    /// A `Result` containing the lookup that should be returned to the client.
     async fn lookup(
         &self,
         name: &LowerName,
         rtype: RecordType,
         request: Option<&Request>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory
             .lookup(name, rtype, request, lookup_options)
             .await
-    }
-
-    async fn search(
-        &self,
-        request: &Request,
-        lookup_options: LookupOptions,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        if request.query().query_type() == RecordType::AXFR {
-            return (
-                LookupControlFlow::Break(Err(LookupError::NetError(
-                    "AXFR must be handled with ZoneHandler::zone_transfer()".into(),
-                ))),
-                None,
-            );
-        }
-
-        let (search, _) = self.in_memory.search(request, lookup_options).await;
-
-        (search, None)
     }
 
     async fn zone_transfer(
@@ -1057,23 +1037,23 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
         request: &Request,
         lookup_options: LookupOptions,
         now: u64,
-    ) -> Option<(
+    ) -> (
         Result<ZoneTransfer, LookupError>,
         Option<TSigResponseContext>,
-    )> {
+    ) {
         let (resp, signer) = self.authorize_axfr(request, now).await;
         if let Err(code) = resp {
             warn!(axfr_policy = ?self.axfr_policy, "rejected AXFR");
-            return Some((Err(LookupError::ResponseCode(code)), signer));
+            return (Err(LookupError::ResponseCode(code)), signer);
         }
         debug!(axfr_policy = ?self.axfr_policy, "authorized AXFR");
 
         let (zone_transfer, _) = self
             .in_memory
             .zone_transfer(request, lookup_options, now)
-            .await?;
+            .await;
 
-        Some((zone_transfer, signer))
+        (zone_transfer, signer)
     }
 
     /// Takes the UpdateMessage, extracts the Records, and applies the changes to the record set.
@@ -1134,7 +1114,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
         name: &LowerName,
         has_wildcard_match: bool,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory
             .nsec_records(name, has_wildcard_match, lookup_options)
             .await
@@ -1145,7 +1125,7 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
         &self,
         info: Nsec3QueryInfo<'_>,
         lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
+    ) -> Result<AuthLookup, LookupError> {
         self.in_memory.nsec3_records(info, lookup_options).await
     }
 
@@ -1161,16 +1141,6 @@ impl<P: RuntimeProvider + Send + Sync> ZoneHandler for SqliteZoneHandler<P> {
 
     fn metrics_label(&self) -> &'static str {
         "sqlite"
-    }
-
-    /// What type is this zone
-    fn zone_type(&self) -> ZoneType {
-        self.in_memory.zone_type()
-    }
-
-    /// Return a policy that can be used to determine how AXFR requests should be handled.
-    fn axfr_policy(&self) -> AxfrPolicy {
-        self.axfr_policy
     }
 }
 
@@ -1273,9 +1243,11 @@ mod tests {
         Name,
         rr::{RData, Record},
     };
-    use crate::store::in_memory::{InMemoryZoneHandler, zone_from_path};
-    use crate::store::sqlite::{Journal, SqliteZoneHandler};
-    use crate::zone_handler::AxfrPolicy;
+    use crate::store::{
+        AxfrPolicy,
+        in_memory::{InMemoryZoneHandler, zone_from_path},
+        sqlite::{Journal, SqliteZoneHandler},
+    };
 
     #[test]
     fn test_is_send_sync() {

@@ -81,7 +81,7 @@ group = "nogroup"
 [[zones]]
 zone = "."
 
-[zones.stores]
+[zones.store]
 type = "recursor"
 roots = "/etc/root.hints"
 dnssec_policy = "ValidationDisabled"

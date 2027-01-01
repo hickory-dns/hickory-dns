@@ -9,8 +9,11 @@ use hickory_proto::{
 };
 #[cfg(feature = "__dnssec")]
 use hickory_server::dnssec::NxProofKind;
-use hickory_server::store::file::{FileConfig, FileZoneHandler};
-use hickory_server::zone_handler::{AxfrPolicy, LookupOptions, ZoneHandler};
+use hickory_server::store::{
+    AxfrPolicy,
+    file::{FileConfig, FileZoneHandler},
+};
+use hickory_server::zone_handler::{AuthoritativeHandler, LookupOptions};
 use test_support::subscribe;
 
 fn file(zone_path: &Path, _module: &str, _test_name: &str) -> FileZoneHandler {
