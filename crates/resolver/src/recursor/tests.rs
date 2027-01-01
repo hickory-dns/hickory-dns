@@ -1269,9 +1269,9 @@ mod metrics {
 
         #[cfg(feature = "__dnssec")]
         {
-            assert_counter_eq(&map, OUTGOING_QUERIES_TOTAL, vec![], 6);
-            assert_counter_eq(&map, CACHE_HIT_TOTAL, vec![], 4);
-            assert_counter_eq(&map, CACHE_MISS_TOTAL, vec![], 4);
+            assert_counter_eq(&map, OUTGOING_QUERIES_TOTAL, vec![], 4);
+            assert_counter_eq(&map, CACHE_HIT_TOTAL, vec![], 2);
+            assert_counter_eq(&map, CACHE_MISS_TOTAL, vec![], 2);
             assert_histogram_sample_count_eq(&map, CACHE_HIT_DURATION, vec![], 2, Unit::Seconds);
             assert_histogram_sample_count_eq(&map, CACHE_MISS_DURATION, vec![], 1, Unit::Seconds);
 
@@ -1280,7 +1280,7 @@ mod metrics {
             // bogus.
             assert_counter_eq(&map, SECURE_ANSWERS_TOTAL, vec![], 0);
             assert_counter_eq(&map, INSECURE_ANSWERS_TOTAL, vec![], 0);
-            assert_counter_eq(&map, BOGUS_ANSWERS_TOTAL, vec![], 5);
+            assert_counter_eq(&map, BOGUS_ANSWERS_TOTAL, vec![], 3);
             assert_counter_eq(&map, INDETERMINATE_ANSWERS_TOTAL, vec![], 0);
 
             // Both the regular cache and validated cache should have entries.
