@@ -256,9 +256,9 @@ macro_rules! define_test_config {
 #[cfg(feature = "__dnssec")]
 define_test_config!(all_supported_dnssec);
 #[cfg(feature = "blocklist")]
-define_test_config!(chained_blocklist);
+define_test_config!(blocklist);
 #[cfg(feature = "blocklist")]
-define_test_config!(consulting_blocklist);
+define_test_config!(blocklist_log);
 #[cfg(feature = "__https")]
 define_test_config!(dns_over_https);
 #[cfg(feature = "__tls")]
@@ -446,6 +446,12 @@ fn test_reject_unknown_fields() {
             skip = true;
         }
 
+        #[cfg(not(feature = "blocklist"))]
+        if config_table.contains_key("blocklists") {
+            println!("skipping due to blocklists setting");
+            skip = true;
+        }
+
         let zones = config_table.get("zones").unwrap().as_array().unwrap();
         for zone in zones {
             #[cfg(not(feature = "__dnssec"))]
@@ -469,13 +475,6 @@ fn test_reject_unknown_fields() {
             for store in stores {
                 let store = store.as_table().unwrap();
                 let _store_type = store.get("type").unwrap().as_str().unwrap();
-
-                #[cfg(not(feature = "blocklist"))]
-                if _store_type == "blocklist" {
-                    println!("skipping due to blocklist store");
-                    skip = true;
-                    break;
-                }
 
                 #[cfg(not(feature = "sqlite"))]
                 if _store_type == "sqlite" {
@@ -558,6 +557,19 @@ fn example_recursor_opportunistic_enc_config() {
         "../../../tests/test-data/test_configs/example_recursor_opportunistic_enc.toml"
     ))
     .unwrap();
+}
+
+#[test]
+fn blocklist_store_error_message() {
+    let error = Config::from_toml(
+        r#"[[zones]]
+               zone = "."
+
+               [[zones.stores]]
+               type = "blocklist""#,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("top-level `[[blocklists]]`"));
 }
 
 #[cfg(feature = "resolver")]

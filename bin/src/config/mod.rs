@@ -64,7 +64,7 @@ use hickory_server::server::{
     DEFAULT_IDLE_TIMEOUT, DEFAULT_REQUEST_TIMEOUT, DEFAULT_RESPONSE_TIMEOUT,
 };
 #[cfg(feature = "blocklist")]
-use hickory_server::store::blocklist::{BlocklistConfig, BlocklistZoneHandler};
+use hickory_server::store::blocklist::BlocklistConfig;
 #[cfg(feature = "resolver")]
 use hickory_server::store::forwarder::{ForwardConfig, ForwardZoneHandler};
 #[cfg(feature = "recursor")]
@@ -193,6 +193,14 @@ pub(crate) struct Config {
     /// List of configurations for zones
     #[serde(default)]
     pub(crate) zones: Vec<ZoneConfig>,
+    /// Blocklists to check before forwarding or recursively resolving a query
+    #[cfg(feature = "blocklist")]
+    #[serde(default)]
+    pub(crate) blocklists: Vec<BlocklistConfig>,
+    /// Fallback for when the `blocklist` feature is not enabled.
+    #[cfg(not(feature = "blocklist"))]
+    #[serde(default)]
+    pub(crate) blocklists: Vec<IgnoredAny>,
     /// Certificate to associate to TLS connections (currently the same is used for HTTPS and TLS)
     #[cfg(feature = "__tls")]
     pub(crate) tls_cert: Option<TlsCertConfig>,
@@ -317,19 +325,11 @@ impl ZoneConfig {
                 );
 
                 #[cfg_attr(
-                    not(any(feature = "blocklist", feature = "resolver", feature = "recursor")),
+                    not(any(feature = "resolver", feature = "recursor")),
                     allow(unreachable_code, unused_variables, clippy::never_loop)
                 )]
                 for store in stores {
                     let handler: Arc<dyn ZoneHandler> = match store {
-                        #[cfg(feature = "blocklist")]
-                        ExternalStoreConfig::Blocklist(config) => {
-                            Arc::new(BlocklistZoneHandler::try_from_config(
-                                zone_name.clone(),
-                                config,
-                                Some(zone_dir),
-                            )?)
-                        }
                         #[cfg(feature = "resolver")]
                         ExternalStoreConfig::Forward(config) => {
                             let forwarder = ForwardZoneHandler::builder_tokio(config)
@@ -348,13 +348,6 @@ impl ZoneConfig {
                             )
                             .await?,
                         ),
-                        #[cfg(not(feature = "blocklist"))]
-                        ExternalStoreConfig::Blocklist(_) => {
-                            return Err(anyhow::Error::msg(
-                                "store type `blocklist` requires the `blocklist` Cargo feature, \
-                                 which was not enabled when this binary was built",
-                            ));
-                        }
                         #[cfg(not(feature = "resolver"))]
                         ExternalStoreConfig::Forward(_) => {
                             return Err(anyhow::Error::msg(
@@ -409,7 +402,12 @@ impl<'de> Deserialize<'de> for ZoneConfig {
         for store in stores {
             match store.get("type").and_then(toml::Value::as_str) {
                 Some("file" | "sqlite") => zone_type = ZoneType::Authoritative,
-                Some("blocklist" | "forward" | "recursor") => zone_type = ZoneType::External,
+                Some("forward" | "recursor") => zone_type = ZoneType::External,
+                Some("blocklist") => {
+                    return Err(de::Error::custom(
+                        "blocklists are not stores; use a top-level `[[blocklists]]` section",
+                    ));
+                }
                 Some(_) => return Err(de::Error::custom("unknown store type")),
                 None => {}
             }
@@ -591,12 +589,6 @@ pub(crate) enum ServerStoreConfig {
 #[serde(rename_all = "lowercase", tag = "type")]
 #[non_exhaustive]
 pub(crate) enum ExternalStoreConfig {
-    /// Blocklist configuration
-    #[cfg(feature = "blocklist")]
-    Blocklist(BlocklistConfig),
-    /// Fallback variant for when the `blocklist` feature is not enabled.
-    #[cfg(not(feature = "blocklist"))]
-    Blocklist(IgnoredAny),
     /// Forwarding Resolver
     #[cfg(feature = "resolver")]
     Forward(ForwardConfig),

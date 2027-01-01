@@ -40,13 +40,15 @@ use hickory_server::server::H3;
 use hickory_server::server::Quic;
 #[cfg(feature = "__tls")]
 use hickory_server::server::{Tls, default_tls_server_config};
+#[cfg(feature = "blocklist")]
+use hickory_server::store::blocklist::Blocklist;
 use hickory_server::{
     server::{Server, Tcp, Udp},
     zone_handler::Catalog,
 };
 
 mod config;
-use config::{Config, TcpSocketConfig, UdpSocketConfig};
+use config::{Config, TcpSocketConfig, UdpSocketConfig, ZoneTypeConfig};
 
 #[cfg(feature = "__dnssec")]
 pub mod dnssec;
@@ -367,6 +369,7 @@ impl DnsServer {
             user,
             group,
             zones,
+            blocklists,
             drop_privileges,
             #[cfg(feature = "__tls")]
             tls_cert,
@@ -387,6 +390,31 @@ impl DnsServer {
 
         // configure our server based on the config_path
         let zone_dir = directory;
+
+        let has_external_zone = zones
+            .iter()
+            .any(|zone| matches!(zone.zone_type_config, ZoneTypeConfig::External(_)));
+        if !blocklists.is_empty() && !has_external_zone {
+            return Err(anyhow::Error::msg(
+                "`blocklists` only apply to `forward` and `recursor` zones, but none are configured",
+            ));
+        }
+
+        #[cfg(feature = "blocklist")]
+        for config in blocklists {
+            catalog.blocklists.push(
+                Blocklist::try_from_config(config, Some(&zone_dir))
+                    .context("could not load blocklist")?,
+            );
+        }
+        #[cfg(not(feature = "blocklist"))]
+        if !blocklists.is_empty() {
+            return Err(anyhow::Error::msg(
+                "`blocklists` requires the `blocklist` Cargo feature, \
+                 which was not enabled when this binary was built",
+            ));
+        }
+
         for zone in zones {
             let zone_name = zone
                 .zone()

@@ -759,12 +759,12 @@ pub mod blocklist {
             describe_counter!(
                 BLOCKED_QUERIES_TOTAL,
                 Unit::Count,
-                "The total number of requests that were blocked by the blocklist zone handler",
+                "The total number of requests that were blocked by the blocklists",
             );
             describe_counter!(
                 LOGGED_QUERIES_TOTAL,
                 Unit::Count,
-                "The total number of requests that were logged by the blocklist zone handler",
+                "The total number of requests that were logged by the blocklists",
             );
             describe_counter!(
                 HITS_TOTAL,
@@ -774,7 +774,7 @@ pub mod blocklist {
             describe_counter!(
                 QUERIES_TOTAL,
                 Unit::Count,
-                "The total number of requests the blocklist zone handler has processed",
+                "The total number of requests the blocklists processed",
             );
 
             Self {
@@ -791,11 +791,11 @@ pub mod blocklist {
     #[cfg(feature = "blocklist")]
     pub const ENTRIES_TOTAL: &str = "hickory_blocklist_list_entries_total";
 
-    /// The total number of requests that were blocked by the blocklist zone handler
+    /// The total number of requests that were blocked by the blocklists
     #[cfg(feature = "blocklist")]
     pub const BLOCKED_QUERIES_TOTAL: &str = "hickory_blocklist_blocked_queries_total";
 
-    /// The total number of requests that were logged by the blocklist zone handler
+    /// The total number of requests that were logged by the blocklists
     #[cfg(feature = "blocklist")]
     pub const LOGGED_QUERIES_TOTAL: &str = "hickory_blocklist_logged_queries_total";
 
@@ -803,7 +803,7 @@ pub mod blocklist {
     #[cfg(feature = "blocklist")]
     pub const HITS_TOTAL: &str = "hickory_blocklist_list_hits_total";
 
-    /// The total number of requests the blocklist zone handler has processed
+    /// The total number of requests the blocklists processed
     #[cfg(feature = "blocklist")]
     pub const QUERIES_TOTAL: &str = "hickory_blocklist_queries_total";
 }

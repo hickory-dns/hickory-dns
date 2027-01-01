@@ -36,19 +36,9 @@ response_cache_size = 1048576
 ## deny_server: these networks will not be sent queries during recursive resolution
 deny_server = ["0.0.0.0/8", "127.0.0.0/8", "::/128", "::1/128"]
 
-## Note that in this example, the recursor comes first and the blocklist is second.  Queries
-## are sent to the zone handlers in-order, so a user query will go first to the recursor, which
-## will always provide an answer (or error) of some sort.  After the first zone handler answers,
-## the "lookup" portion of the search is complete, and the "consult" action can begin.  In this
-## case, the blocklist will be consulted immediately after the recursor lookup.
-[[zones.stores]]
-type = "blocklist"
+## Log queries that match the blocklists, but resolve them as usual
+[[blocklists]]
+action = "log"
 wildcard_match = true
 min_wildcard_depth = 2
-sinkhole_ipv4 = "192.0.2.1"
-sinkhole_ipv6 = "::ffff:c0:0:2:1"
-
-## This can be "Disabled" (the default,) "Log" (to log queries,) or "Enforce" (to log AND overwrite
-## queries.)
-consult_action = "Log"
 lists = ["default/blocklist.txt", "default/blocklist2.txt"]

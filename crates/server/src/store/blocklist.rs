@@ -25,48 +25,31 @@ use tracing::{info, trace, warn};
 
 #[cfg(feature = "metrics")]
 use crate::metrics::blocklist::BlocklistMetrics;
-#[cfg(feature = "__dnssec")]
-use crate::{dnssec::NxProofKind, zone_handler::Nsec3QueryInfo};
 use crate::{
     proto::{
         LowerName, Name, Query,
         rr::{
-            RData, Record, RecordType, TSigResponseContext,
+            RData, Record, RecordType,
             rdata::{A, AAAA, TXT},
         },
     },
     resolver::lookup::Lookup,
-    server::Request,
     store::rooted,
-    zone_handler::{
-        AuthLookup, LookupControlFlow, LookupError, LookupOptions, ZoneHandler, ZoneTransfer,
-        ZoneType,
-    },
 };
 
 // TODO:
 //  * Add query-type specific results for non-address queries
-//  * Add support for per-blocklist sinkhole IPs, block messages, actions
 //  * Add support for an exclusion list: allow the user to configure a list of patterns that
 //    will never be insert into the in-memory blocklist (such as their own domain)
 //  * Add support for regex matching
 
-/// A conditional zone handler that will resolve queries against one or more block lists and return
-/// a forged response.  The typical use case will be to use this in a chained configuration before a
-/// forwarding or recursive resolver in order to pre-emptively block queries for hosts that are on a
-/// block list. Refer to tests/test-data/test_configs/chained_blocklist.toml for an example of this
-/// configuration.
+/// Blocks or logs queries for names on one or more block lists
 ///
-/// The blocklist zone handler also supports the consult interface, which allows a zone handler to
-/// review a query/response that has been processed by another zone handler, and, optionally,
-/// overwrite that response before returning it to the requestor.  There is an example of this
-/// configuration in tests/test-data/test_configs/example_consulting_blocklist.toml.  The main
-/// intended use of this feature is to allow log-only configurations, to allow administrators to see
-/// if blocklist domains are being queried.  While this can be configured to overwrite responses, it
-/// is not recommended to do so - it is both more efficient, and more secure, to allow the blocklist
-/// to drop queries pre-emptively, as in the first example.
-pub struct BlocklistZoneHandler {
-    origin: LowerName,
+/// Add it to [`Catalog::blocklists`](crate::zone_handler::Catalog::blocklists) to check every query
+/// that would otherwise be passed to an external zone handler, such as a forwarder or recursor.
+/// Queries for authoritative zones are never checked. Blocked queries get a forged response and are
+/// not sent upstream. See tests/test-data/test_configs/blocklist.toml for an example configuration.
+pub struct Blocklist {
     blocklist: HashSet<LowerName>,
     wildcard_match: bool,
     min_wildcard_depth: u8,
@@ -74,23 +57,25 @@ pub struct BlocklistZoneHandler {
     sinkhole_ipv6: Ipv6Addr,
     ttl: u32,
     block_message: Option<TXT>,
-    consult_action: BlocklistConsultAction,
+    action: BlocklistAction,
     log_clients: bool,
     #[cfg(feature = "metrics")]
     metrics: BlocklistMetrics,
 }
 
-impl BlocklistZoneHandler {
-    /// Read the ZoneHandler for the origin from the specified configuration
+impl Blocklist {
+    /// Load the block lists from the specified configuration
     pub fn try_from_config(
-        origin: Name,
         config: BlocklistConfig,
         base_dir: Option<&Path>,
     ) -> anyhow::Result<Self> {
-        info!("loading blocklist config: {origin}");
+        if config.lists.is_empty() {
+            return Err(anyhow::Error::msg(
+                "`lists` must not be empty in `blocklists`",
+            ));
+        }
 
-        let mut handler = Self {
-            origin: origin.into(),
+        let mut this = Self {
             blocklist: HashSet::new(),
             wildcard_match: config.wildcard_match,
             min_wildcard_depth: config.min_wildcard_depth,
@@ -104,29 +89,27 @@ impl BlocklistZoneHandler {
                 ),
                 None => None,
             },
-            consult_action: config.consult_action,
+            action: config.action,
             log_clients: config.log_clients,
             #[cfg(feature = "metrics")]
             metrics: BlocklistMetrics::new(),
         };
 
-        // Load block lists into the block table cache for this zone handler.
         for bl in &config.lists {
             info!("adding blocklist {}", bl.display());
             let bl = rooted(bl, base_dir);
             let file = File::open(&bl)
                 .with_context(|| format!("unable to open blocklist file {}", bl.display()))?;
 
-            handler
-                .add(file)
+            this.add(file)
                 .with_context(|| format!("unable to add data from blocklist {}", bl.display()))?;
         }
 
-        Ok(handler)
+        Ok(this)
     }
 
     /// Add the contents of a block list to the in-memory cache. This function is normally called
-    /// from try_from_config, but it can be invoked after the blocklist zone handler is created.
+    /// from try_from_config, but it can be invoked after the blocklist is created.
     ///
     /// # Arguments
     ///
@@ -196,12 +179,11 @@ impl BlocklistZoneHandler {
     }
 
     /// Check a query against the blocklist, yielding the response to send if it must be blocked
-    fn check(
+    pub(crate) fn check(
         &self,
         name: &LowerName,
         rtype: RecordType,
-        action: BlocklistAction,
-        client: Option<SocketAddr>,
+        client: SocketAddr,
     ) -> Option<Lookup> {
         trace!("blocklist lookup: {name} {rtype}");
 
@@ -215,24 +197,22 @@ impl BlocklistZoneHandler {
         #[cfg(feature = "metrics")]
         {
             self.metrics.total_hits.increment(1);
-            match action {
+            match self.action {
                 BlocklistAction::Block => self.metrics.blocked_queries.increment(1),
                 BlocklistAction::Log => self.metrics.logged_queries.increment(1),
             }
         }
 
-        let label = match action {
+        let action = match self.action {
             BlocklistAction::Block => "BLOCK",
             BlocklistAction::Log => "LOG",
         };
-        match client {
-            Some(client) if self.log_clients => {
-                info!(query = %name, %client, action = label, "blocklist matched")
-            }
-            _ => info!(query = %name, action = label, "blocklist matched"),
+        match self.log_clients {
+            true => info!(query = %name, %client, action, "blocklist matched"),
+            false => info!(query = %name, action, "blocklist matched"),
         }
 
-        match action {
+        match self.action {
             BlocklistAction::Block => Some(self.blocklist_response(Name::from(name), rtype)),
             BlocklistAction::Log => None,
         }
@@ -258,7 +238,7 @@ impl BlocklistZoneHandler {
     }
 
     /// Perform a blocklist lookup. Returns true on match, false on no match.  This is also where
-    /// wildcard expansion is done, if wildcard support is enabled for the blocklist zone handler.
+    /// wildcard expansion is done, if wildcard support is enabled for the blocklist.
     fn is_blocked(&self, name: &LowerName) -> bool {
         let mut match_list = vec![name.to_owned()];
 
@@ -273,9 +253,10 @@ impl BlocklistZoneHandler {
             .any(|entry| self.blocklist.contains(entry))
     }
 
-    /// Generate a BlocklistLookup to return on a blocklist match.  This will return a lookup with
-    /// either an A or AAAA record and, if the user has configured a block message, a TXT record
-    /// with the contents of that message.
+    /// Generate a `Lookup` to return on a blocklist match.
+    ///
+    /// This will return a lookup with either an A or AAAA record and, if the user has configured
+    /// a block message, a TXT record with the contents of that message.
     fn blocklist_response(&self, name: Name, rtype: RecordType) -> Lookup {
         let mut records = vec![];
 
@@ -308,122 +289,19 @@ impl BlocklistZoneHandler {
     }
 }
 
-#[async_trait::async_trait]
-impl ZoneHandler for BlocklistZoneHandler {
-    /// Perform a blocklist lookup.  This will return LookupControlFlow::Break(Ok) on a match, or
-    /// LookupControlFlow::Skip on no match.
-    async fn lookup(
-        &self,
-        name: &LowerName,
-        rtype: RecordType,
-        request: Option<&Request>,
-        _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        let client = request.map(|request| request.src());
-        match self.check(name, rtype, BlocklistAction::Block, client) {
-            Some(lookup) => LookupControlFlow::Break(Ok(AuthLookup::from(lookup))),
-            None => LookupControlFlow::Skip,
-        }
-    }
-
-    /// Optionally, perform a blocklist lookup after another zone handler has done a lookup for this
-    /// query.
-    async fn consult(
-        &self,
-        name: &LowerName,
-        rtype: RecordType,
-        request: Option<&Request>,
-        _lookup_options: LookupOptions,
-        last_result: LookupControlFlow<AuthLookup>,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        let action = match self.consult_action {
-            BlocklistConsultAction::Disabled => return (last_result, None),
-            BlocklistConsultAction::Enforce => BlocklistAction::Block,
-            BlocklistConsultAction::Log => BlocklistAction::Log,
-        };
-
-        let client = request.map(|request| request.src());
-        match self.check(name, rtype, action, client) {
-            Some(lookup) => (LookupControlFlow::Break(Ok(AuthLookup::from(lookup))), None),
-            None => (last_result, None),
-        }
-    }
-
-    async fn zone_transfer(
-        &self,
-        _request: &Request,
-        _lookup_options: LookupOptions,
-        _now: u64,
-    ) -> Option<(
-        Result<ZoneTransfer, LookupError>,
-        Option<TSigResponseContext>,
-    )> {
-        None
-    }
-
-    async fn nsec_records(
-        &self,
-        _name: &LowerName,
-        _has_wildcard_match: bool,
-        _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
-            "getting NSEC records is unimplemented for the blocklist",
-        ))))
-    }
-
-    #[cfg(feature = "__dnssec")]
-    async fn nsec3_records(
-        &self,
-        _info: Nsec3QueryInfo<'_>,
-        _lookup_options: LookupOptions,
-    ) -> LookupControlFlow<AuthLookup> {
-        LookupControlFlow::Continue(Err(LookupError::from(io::Error::other(
-            "getting NSEC3 records is unimplemented for the forwarder",
-        ))))
-    }
-
-    fn origin(&self) -> &LowerName {
-        &self.origin
-    }
-
-    #[cfg(feature = "__dnssec")]
-    fn nx_proof_kind(&self) -> Option<&NxProofKind> {
-        None
-    }
-
-    fn metrics_label(&self) -> &'static str {
-        "blocklist"
-    }
-
-    fn zone_type(&self) -> ZoneType {
-        ZoneType::External
-    }
-}
-
 /// What to do with queries that match the blocklist
-#[derive(Clone, Copy)]
-enum BlocklistAction {
+#[allow(clippy::exhaustive_enums)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum BlocklistAction {
     /// Log matching queries and answer them with the sinkhole addresses
+    #[default]
     Block,
     /// Log matching queries, but resolve them as usual
     Log,
 }
 
-/// Consult action enum.  Controls how consult lookups are handled.
-#[allow(clippy::exhaustive_enums)]
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
-pub enum BlocklistConsultAction {
-    /// Do not log or block any request when the blocklist is called via consult
-    #[default]
-    Disabled,
-    /// Log and block matching requests when the blocklist is called via consult
-    Enforce,
-    /// Log but do not block matching requests when the blocklist is called via consult
-    Log,
-}
-
-/// Configuration for blocklist zones
+/// Configuration for a [`Blocklist`]
 #[non_exhaustive]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -458,11 +336,10 @@ pub struct BlocklistConfig {
     /// a query.
     pub block_message: Option<String>,
 
-    /// The consult action controls how the blocklist handles queries where another zone handler has
-    /// already provided an answer.  By default, it ignores any such queries ("Disabled",) however
-    /// it can be configured to log blocklist matches for those queries ("Log",) or can be
-    /// configured to overwrite the previous responses ("Enforce".)
-    pub consult_action: BlocklistConsultAction,
+    /// What to do with queries that match.
+    ///
+    /// Defaults to blocking them.
+    pub action: BlocklistAction,
 
     /// Controls client IP logging for blocklist matches
     pub log_clients: bool,
@@ -478,7 +355,7 @@ impl Default for BlocklistConfig {
             sinkhole_ipv6: None,
             ttl: 86_400,
             block_message: None,
-            consult_action: BlocklistConsultAction::default(),
+            action: BlocklistAction::default(),
             log_clients: true,
         }
     }
@@ -486,6 +363,8 @@ impl Default for BlocklistConfig {
 
 #[cfg(test)]
 mod test {
+    use std::net::IpAddr;
+
     use test_support::subscribe;
 
     use super::*;
@@ -501,11 +380,11 @@ mod test {
             sinkhole_ipv6: None,
             block_message: None,
             ttl: 86_400,
-            consult_action: BlocklistConsultAction::Disabled,
+            action: BlocklistAction::Block,
             log_clients: true,
         };
 
-        let h = handler(config);
+        let h = blocklist(config);
         let v4 = A::new(0, 0, 0, 0);
         let v6 = AAAA::new(0, 0, 0, 0, 0, 0, 0, 0);
 
@@ -546,12 +425,12 @@ mod test {
             sinkhole_ipv6: Some(Ipv6Addr::new(0, 0, 0, 0, 0xc0, 0, 2, 1)),
             block_message: Some(String::from("blocked")),
             ttl: 86_400,
-            consult_action: BlocklistConsultAction::Disabled,
+            action: BlocklistAction::Block,
             log_clients: true,
         };
 
         let msg = config.block_message.clone();
-        let h = handler(config);
+        let h = blocklist(config);
         let v4 = A::new(192, 0, 2, 1);
         let v6 = AAAA::new(0, 0, 0, 0, 0xc0, 0, 2, 1);
 
@@ -579,11 +458,11 @@ mod test {
             sinkhole_ipv6: Some(Ipv6Addr::new(0, 0, 0, 0, 0xc0, 0, 2, 1)),
             block_message: Some(String::from("blocked")),
             ttl: 86_400,
-            consult_action: BlocklistConsultAction::Disabled,
+            action: BlocklistAction::Block,
             log_clients: true,
         };
 
-        let h = handler(config);
+        let h = blocklist(config);
         let sinkhole_v4 = A::new(192, 0, 2, 1);
 
         // Test: lookup a record that is in the blocklist, but specify an incorrect block message to
@@ -609,12 +488,12 @@ mod test {
             sinkhole_ipv6: Some(Ipv6Addr::new(0, 0, 0, 0, 0xc0, 0, 2, 1)),
             block_message: Some(String::from("blocked")),
             ttl: 86_400,
-            consult_action: BlocklistConsultAction::Disabled,
+            action: BlocklistAction::Block,
             log_clients: true,
         };
 
         let msg = config.block_message.clone();
-        let h = handler(config);
+        let h = blocklist(config);
         let v4 = A::new(192, 0, 2, 1);
 
         // Test: lookup a record from a blocklist file in plain format (only domain) which should match without a wildcard.
@@ -644,29 +523,30 @@ mod test {
     #[test]
     fn test_blocklist_log() {
         subscribe();
-        let handler = handler(BlocklistConfig {
+        let blocklist = blocklist(BlocklistConfig {
             lists: vec![PathBuf::from("default/blocklist.txt")],
+            action: BlocklistAction::Log,
             ..Default::default()
         });
 
         let name = LowerName::from_str("foo.com.").unwrap();
-        assert!(handler.is_blocked(&name));
-        let lookup = handler.check(&name, RecordType::A, BlocklistAction::Log, None);
-        assert!(lookup.is_none());
+        assert!(blocklist.is_blocked(&name));
+        assert!(blocklist.check(&name, RecordType::A, CLIENT).is_none());
     }
 
     #[test]
     fn test_blocklist_zero_wildcard_depth() {
         subscribe();
-        let config = BlocklistConfig {
+        let mut blocklist = blocklist(BlocklistConfig {
             min_wildcard_depth: 0,
+            lists: vec![PathBuf::from("default/blocklist.txt")],
             ..Default::default()
-        };
+        });
 
-        let mut zh = BlocklistZoneHandler::try_from_config(Name::root(), config, None)
-            .expect("unable to create config");
-        zh.add("*".as_bytes()).unwrap();
-        assert!(zh.is_blocked(&LowerName::from_str("www.foo.com.").unwrap()));
+        let name = LowerName::from_str("www.test.com.").unwrap();
+        assert!(!blocklist.is_blocked(&name));
+        blocklist.add("*".as_bytes()).unwrap();
+        assert!(blocklist.is_blocked(&name));
     }
 
     #[test]
@@ -680,33 +560,23 @@ mod test {
             sinkhole_ipv6: None,
             block_message: None,
             ttl: 86_400,
-            consult_action: BlocklistConsultAction::Disabled,
+            action: BlocklistAction::Block,
             log_clients: true,
         };
 
-        let zh = BlocklistZoneHandler::try_from_config(
-            Name::root(),
+        let blocklist = Blocklist::try_from_config(
             config,
             Some(Path::new("../../tests/test-data/test_configs/")),
         )
         .expect("unable to create config");
 
-        assert_eq!(zh.entry_count(), 4);
+        assert_eq!(blocklist.entry_count(), 4);
     }
 
     #[test]
-    fn test_blocklist_entry_count_default() {
+    fn test_blocklist_empty_lists() {
         subscribe();
-        let config = BlocklistConfig::default();
-
-        let zh = BlocklistZoneHandler::try_from_config(
-            Name::root(),
-            config,
-            Some(Path::new("../../tests/test-data/test_configs/")),
-        )
-        .expect("unable to create config");
-
-        assert_eq!(zh.entry_count(), 0);
+        assert!(Blocklist::try_from_config(BlocklistConfig::default(), None).is_err());
     }
 
     #[test]
@@ -722,16 +592,12 @@ mod test {
             ..Default::default()
         };
 
-        BlocklistZoneHandler::try_from_config(
-            Name::root(),
-            config,
-            Some(Path::new("/some/where/non-existent")),
-        )
-        .expect("configuration is valid");
+        Blocklist::try_from_config(config, Some(Path::new("/some/where/non-existent")))
+            .expect("configuration is valid");
     }
 
     fn basic_test(
-        handler: &BlocklistZoneHandler,
+        blocklist: &Blocklist,
         query: &'static str,
         q_type: RecordType,
         ipv4: Option<A>,
@@ -739,7 +605,7 @@ mod test {
         msg: Option<String>,
     ) {
         let name = LowerName::from_str(query).unwrap();
-        let Some(lookup) = handler.check(&name, q_type, BlocklistAction::Block, None) else {
+        let Some(lookup) = blocklist.check(&name, q_type, CLIENT) else {
             assert!(ipv4.is_none() && ipv6.is_none(), "{query} was not blocked");
             return;
         };
@@ -771,12 +637,13 @@ mod test {
         }
     }
 
-    fn handler(config: BlocklistConfig) -> BlocklistZoneHandler {
-        BlocklistZoneHandler::try_from_config(
-            Name::root(),
+    fn blocklist(config: BlocklistConfig) -> Blocklist {
+        Blocklist::try_from_config(
             config,
             Some(Path::new("../../tests/test-data/test_configs/")),
         )
-        .expect("error creating blocklist zone handler")
+        .expect("error creating blocklist")
     }
+
+    const CLIENT: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 53);
 }

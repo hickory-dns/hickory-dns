@@ -18,6 +18,8 @@ use crate::metrics::CatalogMetrics;
 use crate::net::{DnsError, NetError};
 #[cfg(all(feature = "__dnssec", feature = "recursor"))]
 use crate::resolver::recursor;
+#[cfg(feature = "blocklist")]
+use crate::store::blocklist::Blocklist;
 #[cfg(feature = "__dnssec")]
 use crate::{
     dnssec::NxProofKind,
@@ -45,6 +47,13 @@ use crate::{
 #[derive(Default)]
 pub struct Catalog {
     handlers: HashMap<LowerName, Vec<Arc<dyn ZoneHandler>>>,
+    /// Blocklists that are checked before external zone handlers
+    ///
+    /// These are checked in order until one of them blocks the query, so a blocklist that only logs
+    /// must come before any that block in order to see every query. Queries for authoritative zones
+    /// are not checked.
+    #[cfg(feature = "blocklist")]
+    pub blocklists: Vec<Blocklist>,
     #[cfg(feature = "metrics")]
     metrics: CatalogMetrics,
 }
@@ -54,9 +63,48 @@ impl Catalog {
     pub fn new() -> Self {
         Self {
             handlers: HashMap::new(),
+            #[cfg(feature = "blocklist")]
+            blocklists: Vec::new(),
             #[cfg(feature = "metrics")]
             metrics: CatalogMetrics::default(),
         }
+    }
+
+    /// Yields the response to send if `request` is blocked by one of the blocklists
+    #[cfg(feature = "blocklist")]
+    fn blocked(&self, request: &Request) -> Option<ResponseInfo> {
+        let query = request.query();
+        let lookup = self
+            .blocklists
+            .iter()
+            .find_map(|list| list.check(query.name(), query.query_type(), request.src()))?;
+
+        let response = build_forwarded_response(
+            Ok(AuthLookup::from(lookup)),
+            request,
+            #[cfg(feature = "__dnssec")]
+            false,
+        );
+
+        #[cfg(feature = "metrics")]
+        self.metrics
+            .update_request_response(query, response.answers.iter());
+
+        Some(
+            MessageResponseBuilder::new(
+                &request.queries,
+                request.response_edns.as_ref(),
+                request.max_payload_size(),
+            )
+            .build(
+                response.metadata,
+                response.answers.iter(),
+                response.authorities.iter(),
+                iter::empty(),
+                response.additionals.iter(),
+            )
+            .encode(request.protocol()),
+        )
     }
 
     /// Insert or update the provided zone handlers
@@ -146,16 +194,26 @@ impl RequestHandler for Catalog {
             OpCode::Query => {
                 debug!("query received: {}", request.metadata.id);
                 if query.query_type() == RecordType::AXFR {
-                    zone_transfer(handlers, request, T::current_time()).await
-                } else {
-                    lookup(
-                        handlers,
-                        request,
-                        #[cfg(feature = "metrics")]
-                        &self.metrics,
-                    )
-                    .await
+                    return zone_transfer(handlers, request, T::current_time()).await;
                 }
+
+                #[cfg(feature = "blocklist")]
+                if handlers
+                    .iter()
+                    .any(|handler| handler.zone_type() == ZoneType::External)
+                {
+                    if let Some(response) = self.blocked(request) {
+                        return response;
+                    }
+                }
+
+                lookup(
+                    handlers,
+                    request,
+                    #[cfg(feature = "metrics")]
+                    &self.metrics,
+                )
+                .await
             }
             OpCode::Update => {
                 debug!("update received: {}", request.metadata.id);
@@ -1003,12 +1061,16 @@ fn summarize_proofs<'a>(
 
 #[cfg(all(test, feature = "resolver"))]
 mod tests {
+    #[cfg(feature = "blocklist")]
+    use std::path::{Path, PathBuf};
     use std::{
         net::{Ipv4Addr, SocketAddr},
         str::FromStr,
     };
 
     use super::*;
+    #[cfg(feature = "blocklist")]
+    use crate::net::runtime::TokioTime;
     use crate::net::{runtime::TokioRuntimeProvider, xfer::Protocol};
     use crate::proto::rr::rdata::NS;
     use crate::proto::{
@@ -1020,6 +1082,58 @@ mod tests {
     };
     use crate::resolver::lookup::Lookup;
     use crate::store::{AxfrPolicy, in_memory::InMemoryZoneHandler};
+    #[cfg(feature = "blocklist")]
+    use crate::store::{
+        blocklist::BlocklistConfig,
+        forwarder::{ForwardConfig, ForwardZoneHandler},
+    };
+
+    #[cfg(feature = "blocklist")]
+    #[tokio::test]
+    async fn blocklist_only_applies_to_external_zones() {
+        let config = BlocklistConfig {
+            lists: vec![PathBuf::from("default/blocklist.txt")],
+            ..Default::default()
+        };
+        let base_dir = Path::new("../../tests/test-data/test_configs/");
+        let mut blocklist = Blocklist::try_from_config(config, Some(base_dir)).unwrap();
+        blocklist
+            .add("www.example.com\nblocked.test".as_bytes())
+            .unwrap();
+
+        let origin = Name::from_str("example.com.").unwrap();
+        let local = Name::from_str("www.example.com.").unwrap();
+        let address = RData::A(A::new(192, 0, 2, 1));
+        let mut authoritative = InMemoryZoneHandler::<TokioRuntimeProvider>::empty(
+            origin.clone(),
+            AxfrPolicy::Deny,
+            #[cfg(feature = "__dnssec")]
+            None,
+        );
+        authoritative.upsert_mut(Record::from_rdata(local.clone(), 3600, address.clone()), 1);
+
+        // Blocked queries must not reach the forwarder, so this doesn't send anything
+        let forwarder = ForwardZoneHandler::builder_tokio(ForwardConfig::default())
+            .build()
+            .unwrap();
+
+        let mut catalog = Catalog::new();
+        catalog.upsert(origin.into(), vec![Arc::new(authoritative)]);
+        catalog.upsert(Name::root().into(), vec![Arc::new(forwarder)]);
+        catalog.blocklists.push(blocklist);
+
+        let blocked = Name::from_str("blocked.test.").unwrap();
+        let sinkhole = RData::A(A::new(0, 0, 0, 0));
+        for (name, expected) in [(local, address), (blocked, sinkhole)] {
+            let mut metadata = Metadata::new(0, MessageType::Query, OpCode::Query);
+            metadata.recursion_desired = true;
+            let request = mock_request(metadata, Query::new(name, RecordType::A));
+            let response = catalog.handle_request::<TokioTime>(&request).await;
+            let message = Message::from_vec(&response.bytes).unwrap();
+            assert_eq!(message.answers.len(), 1);
+            assert_eq!(message.answers[0].data, expected);
+        }
+    }
 
     #[tokio::test]
     async fn test_build_forwarded_response_preserves_sections() {
