@@ -265,57 +265,8 @@ impl ZoneConfig {
                     server_config.stores
                 );
 
-                let axfr_policy = server_config.axfr_policy();
                 for store in &server_config.stores {
-                    let handler: Arc<dyn ZoneHandler> = match store {
-                        #[cfg(feature = "sqlite")]
-                        ServerStoreConfig::Sqlite(config) => {
-                            #[cfg_attr(not(feature = "__dnssec"), allow(unused_mut))]
-                            let mut handler =
-                                SqliteZoneHandler::<TokioRuntimeProvider>::try_from_config(
-                                    zone_name.clone(),
-                                    axfr_policy,
-                                    server_config.is_dnssec_enabled(),
-                                    Some(zone_dir),
-                                    config,
-                                    #[cfg(feature = "__dnssec")]
-                                    server_config.nx_proof_kind.clone(),
-                                )
-                                .await?;
-
-                            #[cfg(feature = "__dnssec")]
-                            dnssec::load_keys(&mut handler, &zone_name, &server_config.keys)
-                                .await?;
-                            Arc::new(handler)
-                        }
-
-                        ServerStoreConfig::File(config) => {
-                            #[cfg_attr(not(feature = "__dnssec"), allow(unused_mut))]
-                            let mut handler = FileZoneHandler::try_from_config(
-                                zone_name.clone(),
-                                axfr_policy,
-                                Some(zone_dir),
-                                config,
-                                #[cfg(feature = "__dnssec")]
-                                server_config.nx_proof_kind.clone(),
-                            )?;
-
-                            #[cfg(feature = "__dnssec")]
-                            dnssec::load_keys(&mut handler, &zone_name, &server_config.keys)
-                                .await?;
-                            Arc::new(handler)
-                        }
-                        #[cfg(not(feature = "sqlite"))]
-                        ServerStoreConfig::Sqlite(_) => {
-                            return Err(anyhow::Error::msg(
-                                "store type `sqlite` requires the `sqlite` Cargo feature, \
-                                 which was not enabled when this binary was built",
-                            ));
-                        }
-                        _ => return Err(anyhow::Error::msg(EMPTY_STORES)),
-                    };
-
-                    handlers.push(handler);
+                    handlers.push(server_config.load(store, &zone_name, zone_dir).await?);
                 }
             }
             ZoneTypeConfig::External(ExternalZoneConfig { stores }) => {
@@ -324,48 +275,8 @@ impl ZoneConfig {
                     stores
                 );
 
-                #[cfg_attr(
-                    not(any(feature = "resolver", feature = "recursor")),
-                    allow(unreachable_code, unused_variables, clippy::never_loop)
-                )]
                 for store in stores {
-                    let handler: Arc<dyn ZoneHandler> = match store {
-                        #[cfg(feature = "resolver")]
-                        ExternalStoreConfig::Forward(config) => {
-                            let forwarder = ForwardZoneHandler::builder_tokio(config)
-                                .with_origin(zone_name.clone())
-                                .build()?;
-
-                            Arc::new(forwarder)
-                        }
-                        #[cfg(feature = "recursor")]
-                        ExternalStoreConfig::Recursor(config) => Arc::new(
-                            RecursiveZoneHandler::try_from_config(
-                                zone_name.clone(),
-                                *config,
-                                Some(zone_dir),
-                                TokioRuntimeProvider::default(),
-                            )
-                            .await?,
-                        ),
-                        #[cfg(not(feature = "resolver"))]
-                        ExternalStoreConfig::Forward(_) => {
-                            return Err(anyhow::Error::msg(
-                                "store type `forward` requires the `resolver` Cargo feature, \
-                                 which was not enabled when this binary was built",
-                            ));
-                        }
-                        #[cfg(not(feature = "recursor"))]
-                        ExternalStoreConfig::Recursor(_) => {
-                            return Err(anyhow::Error::msg(
-                                "store type `recursor` requires the `recursor` Cargo feature, \
-                                 which was not enabled when this binary was built",
-                            ));
-                        }
-                        _ => return Err(anyhow::Error::msg(EMPTY_STORES)),
-                    };
-
-                    handlers.push(handler);
+                    handlers.push(store.load(&zone_name, zone_dir).await?);
                 }
             }
         }
@@ -463,8 +374,6 @@ fn remove_key<T: DeserializeOwned, E: de::Error>(
     }
 }
 
-const EMPTY_STORES: &str = "empty [[zones.stores]] in config";
-
 /// Enumeration over each zone type's configuration.
 #[derive(Debug)]
 pub(crate) enum ZoneTypeConfig {
@@ -508,6 +417,57 @@ pub(crate) struct ServerZoneConfig {
 }
 
 impl ServerZoneConfig {
+    /// Load the zone handler for one of this zone's stores
+    async fn load(
+        &self,
+        store: &ServerStoreConfig,
+        zone_name: &Name,
+        zone_dir: &Path,
+    ) -> anyhow::Result<Arc<dyn ZoneHandler>> {
+        match store {
+            #[cfg(feature = "sqlite")]
+            ServerStoreConfig::Sqlite(config) => {
+                #[cfg_attr(not(feature = "__dnssec"), allow(unused_mut))]
+                let mut handler = SqliteZoneHandler::<TokioRuntimeProvider>::try_from_config(
+                    zone_name.clone(),
+                    self.axfr_policy(),
+                    self.is_dnssec_enabled(),
+                    Some(zone_dir),
+                    config,
+                    #[cfg(feature = "__dnssec")]
+                    self.nx_proof_kind.clone(),
+                )
+                .await?;
+
+                #[cfg(feature = "__dnssec")]
+                dnssec::load_keys(&mut handler, zone_name, &self.keys).await?;
+                Ok(Arc::new(handler))
+            }
+
+            ServerStoreConfig::File(config) => {
+                #[cfg_attr(not(feature = "__dnssec"), allow(unused_mut))]
+                let mut handler = FileZoneHandler::try_from_config(
+                    zone_name.clone(),
+                    self.axfr_policy(),
+                    Some(zone_dir),
+                    config,
+                    #[cfg(feature = "__dnssec")]
+                    self.nx_proof_kind.clone(),
+                )?;
+
+                #[cfg(feature = "__dnssec")]
+                dnssec::load_keys(&mut handler, zone_name, &self.keys).await?;
+                Ok(Arc::new(handler))
+            }
+            #[cfg(not(feature = "sqlite"))]
+            ServerStoreConfig::Sqlite(_) => Err(anyhow::Error::msg(
+                "store type `sqlite` requires the `sqlite` Cargo feature, \
+                 which was not enabled when this binary was built",
+            )),
+            _ => Err(anyhow::Error::msg(EMPTY_STORES)),
+        }
+    }
+
     /// path to the zone file, i.e. the base set of original records in the zone
     ///
     /// this is only used on first load, if dynamic update is enabled for the zone, then the journal
@@ -600,6 +560,44 @@ pub(crate) enum ExternalStoreConfig {
     Default,
 }
 
+impl ExternalStoreConfig {
+    /// Load the zone handler for this store
+    #[cfg_attr(not(feature = "recursor"), allow(unused_variables))]
+    async fn load(self, zone_name: &Name, zone_dir: &Path) -> anyhow::Result<Arc<dyn ZoneHandler>> {
+        match self {
+            #[cfg(feature = "resolver")]
+            Self::Forward(config) => {
+                let forwarder = ForwardZoneHandler::builder_tokio(config)
+                    .with_origin(zone_name.clone())
+                    .build()?;
+
+                Ok(Arc::new(forwarder))
+            }
+            #[cfg(feature = "recursor")]
+            Self::Recursor(config) => Ok(Arc::new(
+                RecursiveZoneHandler::try_from_config(
+                    zone_name.clone(),
+                    *config,
+                    Some(zone_dir),
+                    TokioRuntimeProvider::default(),
+                )
+                .await?,
+            )),
+            #[cfg(not(feature = "resolver"))]
+            Self::Forward(_) => Err(anyhow::Error::msg(
+                "store type `forward` requires the `resolver` Cargo feature, \
+                 which was not enabled when this binary was built",
+            )),
+            #[cfg(not(feature = "recursor"))]
+            Self::Recursor(_) => Err(anyhow::Error::msg(
+                "store type `recursor` requires the `recursor` Cargo feature, \
+                 which was not enabled when this binary was built",
+            )),
+            _ => Err(anyhow::Error::msg(EMPTY_STORES)),
+        }
+    }
+}
+
 /// Create a default value for serde for store config enums.
 fn store_config_default<S: Default>() -> Vec<S> {
     vec![Default::default()]
@@ -643,6 +641,8 @@ where
 
     deserializer.deserialize_any(MapOrSequence::<T>(PhantomData))
 }
+
+const EMPTY_STORES: &str = "empty [[zones.stores]] in config";
 
 /// Configuration for a TLS certificate
 #[cfg(any(feature = "__tls", feature = "__https", feature = "__quic"))]
