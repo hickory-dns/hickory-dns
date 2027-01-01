@@ -38,6 +38,7 @@ impl<'a> BinDecoder<'a> {
     /// # Arguments
     ///
     /// * `buffer` - buffer from which all data will be read
+    #[inline]
     pub fn new(buffer: &'a [u8]) -> Self {
         BinDecoder {
             buffer,
@@ -46,6 +47,7 @@ impl<'a> BinDecoder<'a> {
     }
 
     /// Pop one byte from the buffer
+    #[inline]
     pub fn pop(&mut self) -> Result<Restrict<u8>, DecodeError> {
         if let Some((first, remaining)) = self.remaining.split_first() {
             self.remaining = remaining;
@@ -65,27 +67,32 @@ impl<'a> BinDecoder<'a> {
     /// decoder.read_slice(7).unwrap();
     /// assert_eq!(decoder.len(), 1);
     /// ```
+    #[inline]
     pub fn len(&self) -> usize {
         self.remaining.len()
     }
 
     /// Returns `true` if the buffer is empty
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Peed one byte forward, without moving the current index forward
+    #[inline]
     pub fn peek(&self) -> Option<Restrict<u8>> {
         Some(Restrict::new(*self.remaining.first()?))
     }
 
     /// Returns the current index in the buffer
+    #[inline]
     pub fn index(&self) -> usize {
         self.buffer.len() - self.remaining.len()
     }
 
     /// This is a pretty efficient clone, as the buffer is never cloned, and only the index is set
     ///  to the value passed in
+    #[inline]
     pub fn clone(&self, index_at: u16) -> Self {
         BinDecoder {
             buffer: self.buffer,
@@ -139,11 +146,11 @@ impl<'a> BinDecoder<'a> {
     /// # Returns
     ///
     /// The slice of the specified length, otherwise an error
+    #[inline]
     pub fn read_slice(&mut self, len: usize) -> Result<Restrict<&'a [u8]>, DecodeError> {
-        if len > self.remaining.len() {
+        let Some((read, remaining)) = self.remaining.split_at_checked(len) else {
             return Err(DecodeError::InsufficientBytes);
-        }
-        let (read, remaining) = self.remaining.split_at(len);
+        };
         self.remaining = remaining;
         Ok(Restrict::new(read))
     }
@@ -157,6 +164,7 @@ impl<'a> BinDecoder<'a> {
     /// # Returns
     ///
     /// The [BinDecoder] of the specified length, otherwise an error
+    #[inline]
     pub fn split_off(&mut self, length: usize) -> Result<Self, DecodeError> {
         let Some((read, remaining)) = self.remaining.split_at_checked(length) else {
             return Err(DecodeError::InsufficientBytes);
@@ -194,10 +202,9 @@ impl<'a> BinDecoder<'a> {
     /// # Return
     ///
     /// Return the u16 from the buffer
+    #[inline]
     pub fn read_u16(&mut self) -> Result<Restrict<u16>, DecodeError> {
-        Ok(self
-            .read_slice(2)?
-            .map(|s| u16::from_be_bytes([s[0], s[1]])))
+        Ok(self.read_array::<2>()?.map(u16::from_be_bytes))
     }
 
     /// Reads the next four bytes into i32.
@@ -208,11 +215,9 @@ impl<'a> BinDecoder<'a> {
     /// # Return
     ///
     /// Return the i32 from the buffer
+    #[inline]
     pub fn read_i32(&mut self) -> Result<Restrict<i32>, DecodeError> {
-        Ok(self.read_slice(4)?.map(|s| {
-            assert!(s.len() == 4);
-            i32::from_be_bytes([s[0], s[1], s[2], s[3]])
-        }))
+        Ok(self.read_array::<4>()?.map(i32::from_be_bytes))
     }
 
     /// Reads the next four bytes into u32.
@@ -223,11 +228,19 @@ impl<'a> BinDecoder<'a> {
     /// # Return
     ///
     /// Return the u32 from the buffer
+    #[inline]
     pub fn read_u32(&mut self) -> Result<Restrict<u32>, DecodeError> {
-        Ok(self.read_slice(4)?.map(|s| {
-            assert!(s.len() == 4);
-            u32::from_be_bytes([s[0], s[1], s[2], s[3]])
-        }))
+        Ok(self.read_array::<4>()?.map(u32::from_be_bytes))
+    }
+
+    /// Reads a fixed-size array out of the buffer, without allocating
+    #[inline]
+    pub(crate) fn read_array<const N: usize>(&mut self) -> Result<Restrict<[u8; N]>, DecodeError> {
+        let Some((read, remaining)) = self.remaining.split_first_chunk::<N>() else {
+            return Err(DecodeError::InsufficientBytes);
+        };
+        self.remaining = remaining;
+        Ok(Restrict::new(*read))
     }
 }
 
