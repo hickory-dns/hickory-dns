@@ -88,34 +88,14 @@ impl RecordData for AAAA {
 
 impl BinEncodable for AAAA {
     fn emit(&self, encoder: &mut BinEncoder<'_>) -> ProtoResult<()> {
-        let segments = self.segments();
-
-        // TODO: this might be more efficient as a single write of the array
-        segments[0].emit(encoder)?;
-        segments[1].emit(encoder)?;
-        segments[2].emit(encoder)?;
-        segments[3].emit(encoder)?;
-        segments[4].emit(encoder)?;
-        segments[5].emit(encoder)?;
-        segments[6].emit(encoder)?;
-        segments[7].emit(encoder)?;
-        Ok(())
+        encoder.emit_slice(&self.octets())
     }
 }
 
 impl<'r> BinDecodable<'r> for AAAA {
     fn read(decoder: &mut BinDecoder<'r>) -> Result<Self, DecodeError> {
-        // TODO: would this be more efficient as two u64 reads?
-        let a: u16 = decoder.read_u16()?.unverified(/*valid as any u16*/);
-        let b: u16 = decoder.read_u16()?.unverified(/*valid as any u16*/);
-        let c: u16 = decoder.read_u16()?.unverified(/*valid as any u16*/);
-        let d: u16 = decoder.read_u16()?.unverified(/*valid as any u16*/);
-        let e: u16 = decoder.read_u16()?.unverified(/*valid as any u16*/);
-        let f: u16 = decoder.read_u16()?.unverified(/*valid as any u16*/);
-        let g: u16 = decoder.read_u16()?.unverified(/*valid as any u16*/);
-        let h: u16 = decoder.read_u16()?.unverified(/*valid as any u16*/);
-
-        Ok(Ipv6Addr::new(a, b, c, d, e, f, g, h).into())
+        let octets = decoder.read_array::<16>()?.unverified(/*valid as any [u8; 16]*/);
+        Ok(Ipv6Addr::from(octets).into())
     }
 }
 
