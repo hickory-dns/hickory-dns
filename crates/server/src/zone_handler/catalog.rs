@@ -309,19 +309,12 @@ async fn zone_transfer(handler: &dyn ZoneHandler, request: &Request, now: u64) -
             response_meta.authoritative = true;
             Some(zone_transfer)
         }
-        Err(e) => {
-            match e {
-                LookupError::ResponseCode(
-                    rcode @ ResponseCode::Refused | rcode @ ResponseCode::NotAuth,
-                ) => {
-                    response_meta.response_code = rcode;
-                }
-                _ => {
-                    if e.is_nx_domain() {
-                        response_meta.response_code = ResponseCode::NXDomain;
-                    }
-                }
-            }
+        Err(error) => {
+            response_meta.response_code = match error {
+                LookupError::ResponseCode(code) => code,
+                _ if error.is_nx_domain() => ResponseCode::NXDomain,
+                _ => ResponseCode::ServFail,
+            };
             None
         }
     };

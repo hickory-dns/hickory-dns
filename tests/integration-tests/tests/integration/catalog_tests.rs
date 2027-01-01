@@ -757,6 +757,32 @@ async fn test_cname_chain() {
 }
 
 #[tokio::test]
+async fn test_axfr_forwarder() {
+    subscribe();
+
+    let handler = ForwardZoneHandler::builder_tokio(ForwardConfig::default())
+        .build()
+        .unwrap();
+
+    let mut catalog = Catalog::new();
+    catalog.upsert(Name::root().into(), Arc::new(handler));
+
+    let mut message = Message::query();
+    message.add_query(Query::new(Name::root(), RecordType::AXFR));
+
+    let message_bytes = message.to_bytes().unwrap();
+    let request =
+        Request::from_bytes(message_bytes, ([127, 0, 0, 1], 5553).into(), Protocol::Tcp).unwrap();
+
+    let response = into_message(catalog.handle_request::<TokioTime>(&request).await);
+
+    assert_eq!(response.metadata.response_code, ResponseCode::NotImp);
+    assert!(response.answers.is_empty());
+    assert!(response.authorities.is_empty());
+    assert!(response.additionals.is_empty());
+}
+
+#[tokio::test]
 async fn test_update_forwarder() {
     subscribe();
 
