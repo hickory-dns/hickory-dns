@@ -262,8 +262,9 @@ impl<'r> BinDecodable<'r> for LowerName {
     ///
     /// The maximum length of a name is 255 octets, and the maximum length of each label is 63.
     fn read(decoder: &mut BinDecoder<'r>) -> Result<Self, DecodeError> {
-        let name = Name::read(decoder)?;
-        Ok(Self(name.to_lowercase()))
+        let mut name = Name::read(decoder)?;
+        name.make_ascii_lowercase();
+        Ok(Self(name))
     }
 }
 

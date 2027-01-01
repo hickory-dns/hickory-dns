@@ -284,7 +284,13 @@ impl Name {
         Ok(self)
     }
 
-    /// Creates a new Name with all labels lowercased
+    /// Converts the name to ASCII lowercase in place.
+    #[inline]
+    pub(crate) fn make_ascii_lowercase(&mut self) {
+        self.label_data.make_ascii_lowercase();
+    }
+
+    /// Returns a new Name with all labels lowercased
     ///
     /// # Examples
     ///
