@@ -37,6 +37,12 @@ block_message = "This query has been blocked by the DNS server"
 lists = ["default/blocklist.txt", "default/blocklist2.txt"]
 log_clients = false
 
+## bloom_filter: store a 64-bit hash of each blocklist entry instead of the domain name, with a
+##  Bloom filter in front of the hashes.  This uses about 10 bytes per entry instead of nearly
+##  200, and is recommended for large lists with hundreds of thousands of entries.  Entries are
+##  matched the same way either way.  Defaults to false.
+bloom_filter = true
+
 [[zones.stores]]
 type = "recursor"
 roots = "default/root.zone"
