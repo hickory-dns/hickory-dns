@@ -3,7 +3,7 @@
 //! A trust anchor file largely adheres to the syntax of a zone file but may only contain
 //! DNSKEY or DS records. DS records are currently unsupported
 
-use alloc::{borrow::Cow, string::String, vec::Vec};
+use alloc::{borrow::Cow, vec::Vec};
 use core::str::FromStr;
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     rr::{DNSClass, RecordData, RecordType},
     serialize::txt::{
         ParseError, ParseResult, parse_ttl,
-        zone_lex::{Lexer, Token as LexToken},
+        zone_lex::{self, LexToken, Lexer, to_ascii_uppercase},
     },
 };
 
@@ -32,12 +32,13 @@ impl<'a> Parser<'a> {
     /// Parse a file from the Lexer
     ///
     /// Returns the records found in the file
-    pub fn parse(mut self) -> ParseResult<Vec<Entry>> {
+    pub fn parse(self) -> ParseResult<Vec<Entry>> {
+        let mut cursor = self.lexer.cursor();
         let mut state = State::StartLine;
         let mut records = vec![];
 
-        while let Some(token) = self.lexer.next_token()? {
-            let token: Token = token.try_into()?;
+        while let Some(token) = cursor.next_token()? {
+            let token: Token<'_> = token.try_into()?;
             state = match state {
                 State::StartLine => match token {
                     Token::Blank | Token::EOL => State::StartLine,
@@ -48,8 +49,8 @@ impl<'a> Parser<'a> {
                 },
 
                 State::Ttl { name } => {
-                    if let Token::CharData(mut data) = token {
-                        data.make_ascii_uppercase();
+                    if let Token::CharData(data) = token {
+                        let data = to_ascii_uppercase(data);
                         if let Ok(class) = DNSClass::from_str(&data) {
                             State::Type {
                                 name,
@@ -66,8 +67,8 @@ impl<'a> Parser<'a> {
                 }
 
                 State::Class { name, ttl } => {
-                    if let Token::CharData(mut data) = token {
-                        data.make_ascii_uppercase();
+                    if let Token::CharData(data) = token {
+                        let data = to_ascii_uppercase(data);
                         let class = DNSClass::from_str(&data)?;
                         State::Type {
                             name,
@@ -80,8 +81,8 @@ impl<'a> Parser<'a> {
                 }
 
                 State::Type { name, ttl, class } => {
-                    if let Token::CharData(mut data) = token {
-                        data.make_ascii_uppercase();
+                    if let Token::CharData(data) = token {
+                        let data = to_ascii_uppercase(data);
                         let rtype = RecordType::from_str(&data)?;
 
                         if !matches!(rtype, RecordType::DNSKEY) {
@@ -140,13 +141,13 @@ impl<'a> Parser<'a> {
     }
 
     fn flush_record(
-        rdata_parts: Vec<String>,
+        rdata_parts: Vec<Cow<'_, str>>,
         name: Name,
         ttl: Option<u32>,
         class: DNSClass,
         records: &mut Vec<Entry>,
     ) -> ParseResult<()> {
-        let dnskey = DNSKEY::from_tokens(rdata_parts.iter().map(AsRef::as_ref))?;
+        let dnskey = DNSKEY::from_tokens(rdata_parts.iter().map(|part| &**part))?;
 
         let record = Record {
             name_labels: name,
@@ -208,7 +209,7 @@ impl<R: RecordData> Record<R> {
     }
 }
 
-enum State {
+enum State<'a> {
     /// Initial state
     StartLine,
     /// Expects TTL field (but it may be omitted)
@@ -226,26 +227,26 @@ enum State {
         name: Name,
         ttl: Option<u32>,
         class: DNSClass,
-        parts: Vec<String>,
+        parts: Vec<Cow<'a, str>>,
     },
 }
 
-enum Token {
+enum Token<'a> {
     Blank,
-    CharData(String),
+    CharData(Cow<'a, str>),
     EOL,
 }
 
-impl TryFrom<LexToken> for Token {
+impl<'a> TryFrom<LexToken<'a>> for Token<'a> {
     type Error = ParseError;
 
-    fn try_from(token: LexToken) -> Result<Self, Self::Error> {
+    fn try_from(token: LexToken<'a>) -> Result<Self, Self::Error> {
         let token = match token {
             LexToken::At
             | LexToken::Include
             | LexToken::Origin
             | LexToken::Ttl
-            | LexToken::List(_) => return Err(ParseError::UnexpectedToken(token)),
+            | LexToken::List(_) => return Err(ParseError::UnexpectedToken(token.into_token())),
             LexToken::Blank => Self::Blank,
             LexToken::CharData(data) => Self::CharData(data),
             LexToken::EOL => Self::EOL,
@@ -254,11 +255,11 @@ impl TryFrom<LexToken> for Token {
     }
 }
 
-impl From<Token> for LexToken {
-    fn from(token: Token) -> Self {
+impl From<Token<'_>> for zone_lex::Token {
+    fn from(token: Token<'_>) -> Self {
         match token {
             Token::Blank => Self::Blank,
-            Token::CharData(data) => Self::CharData(data),
+            Token::CharData(data) => Self::CharData(data.into_owned()),
             Token::EOL => Self::EOL,
         }
     }

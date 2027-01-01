@@ -8,10 +8,9 @@
 use alloc::{
     borrow::Cow,
     collections::btree_map::{BTreeMap, Entry},
-    string::String,
     vec::Vec,
 };
-use core::{mem, str::FromStr};
+use core::str::FromStr;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -22,7 +21,7 @@ use crate::{
     rr::{DNSClass, RData, Record, RecordSet, RecordType, RrKey},
     serialize::txt::{
         ParseError, ParseResult, parse_ttl,
-        zone_lex::{Lexer, Token},
+        zone_lex::{LexToken, Lexer, to_ascii_uppercase},
     },
 };
 
@@ -157,11 +156,16 @@ impl<'a> Parser<'a> {
     /// A pair of the Zone origin name and a map of all Keys to RecordSets
     pub fn parse(mut self) -> ParseResult<(Name, BTreeMap<RrKey, RecordSet>)> {
         let mut cx = Context::new(self.origin);
-        let mut state = State::StartLine;
         let mut stack = self.lexers.len();
 
         'outer: while let Some((lexer, path)) = self.lexers.last_mut() {
-            while let Some(t) = lexer.next_token()? {
+            // a file is always entered, and resumed after an `$INCLUDE`, at the start of a line
+            let mut state = State::StartLine;
+            let mut cursor = lexer.cursor();
+            // the RData tokens of the current record, reused for all records of the file
+            let mut record_parts = Vec::new();
+
+            while let Some(t) = cursor.next_token()? {
                 state = match state {
                     State::StartLine => {
                         // current_name is not reset on the next line b/c it might be needed from the previous
@@ -169,48 +173,48 @@ impl<'a> Parser<'a> {
 
                         match t {
                             // if Dollar, then $INCLUDE or $ORIGIN
-                            Token::Include => State::Include(None),
-                            Token::Origin => State::Origin,
-                            Token::Ttl => State::Ttl,
+                            LexToken::Include => State::Include(None),
+                            LexToken::Origin => State::Origin,
+                            LexToken::Ttl => State::Ttl,
 
                             // if CharData, then Name then ttl_class_type
-                            Token::CharData(data) => {
+                            LexToken::CharData(data) => {
                                 cx.current_name = Some(Name::parse(&data, cx.origin.as_ref())?);
                                 State::TtlClassType { rr_started: true }
                             }
 
                             // @ is a placeholder for specifying the current origin
-                            Token::At => {
+                            LexToken::At => {
                                 cx.current_name.clone_from(&cx.origin); // TODO a COW or RC would reduce copies...
                                 State::TtlClassType { rr_started: true }
                             }
 
                             // if blank, then nothing or ttl_class_type
-                            Token::Blank => State::TtlClassType { rr_started: false },
-                            Token::EOL => State::StartLine, // probably a comment
-                            _ => return Err(ParseError::UnexpectedToken(t)),
+                            LexToken::Blank => State::TtlClassType { rr_started: false },
+                            LexToken::EOL => State::StartLine, // probably a comment
+                            t => return Err(ParseError::UnexpectedToken(t.into_token())),
                         }
                     }
                     State::Ttl => match t {
-                        Token::CharData(data) => {
+                        LexToken::CharData(data) => {
                             cx.ttl.default = Some(parse_ttl(&data)?);
                             State::StartLine
                         }
-                        _ => return Err(ParseError::UnexpectedToken(t)),
+                        t => return Err(ParseError::UnexpectedToken(t.into_token())),
                     },
                     State::Origin => {
                         match t {
-                            Token::CharData(data) => {
+                            LexToken::CharData(data) => {
                                 // a relative name is relative to the current origin (RFC 1035 section 5.1)
                                 cx.origin = Some(Name::parse(&data, cx.origin.as_ref())?);
                                 State::StartLine
                             }
-                            _ => return Err(ParseError::UnexpectedToken(t)),
+                            t => return Err(ParseError::UnexpectedToken(t.into_token())),
                         }
                     }
                     State::Include(include_path) => match (t, include_path) {
-                        (Token::CharData(data), None) => State::Include(Some(data)),
-                        (Token::EOL, Some(include_path)) => {
+                        (LexToken::CharData(data), None) => State::Include(Some(data)),
+                        (LexToken::EOL, Some(include_path)) => {
                             // RFC1035 (section 5) does not specify how filename for $INCLUDE
                             // should be resolved into file path. The underlying code implements the
                             // following:
@@ -227,7 +231,7 @@ impl<'a> Parser<'a> {
                                 ));
                             }
 
-                            let include = Path::new(&include_path);
+                            let include = Path::new(&*include_path);
                             let include = match (include.is_absolute(), path) {
                                 (true, _) => include.to_path_buf(),
                                 (false, Some(path)) => path
@@ -242,19 +246,19 @@ impl<'a> Parser<'a> {
                             };
 
                             let input = fs::read_to_string(&include)?;
-                            let lexer = Lexer::new(input);
-                            self.lexers.push((lexer, Some(include)));
+                            // continue with the remainder of this file once the included one is done
+                            lexer.suspend(cursor.position());
+                            self.lexers.push((Lexer::new(input), Some(include)));
                             stack += 1;
-                            state = State::StartLine;
                             continue 'outer;
                         }
-                        (Token::CharData(_), Some(_)) => {
+                        (LexToken::CharData(_), Some(_)) => {
                             return Err(ParseError::from(
                                 "Domain name for $INCLUDE is not supported",
                             ));
                         }
                         (t, _) => {
-                            return Err(ParseError::UnexpectedToken(t));
+                            return Err(ParseError::UnexpectedToken(t.into_token()));
                         }
                     },
                     State::TtlClassType { rr_started } => {
@@ -262,15 +266,18 @@ impl<'a> Parser<'a> {
                             // if number, TTL
                             // Token::Number(num) => ttl = Some(*num),
                             // One of Class or Type (these cannot be overlapping!)
-                            Token::CharData(mut data) => {
-                                // if it's a number it's a ttl
-                                let result: ParseResult<u32> = parse_ttl(&data);
-                                if let Ok(ttl) = result {
+                            LexToken::CharData(data) => {
+                                // if it's a number it's a ttl, which always starts with a digit
+                                let result = match data.as_bytes().first() {
+                                    Some(b'0'..=b'9') => parse_ttl(&data).ok(),
+                                    _ => None,
+                                };
+                                if let Some(ttl) = result {
                                     cx.ttl.this = Some(ttl);
                                     State::TtlClassType { rr_started: true } // hm, should this go to just ClassType?
                                 } else {
                                     // if can parse DNSClass, then class
-                                    data.make_ascii_uppercase();
+                                    let data = to_ascii_uppercase(data);
                                     let result = DNSClass::from_str(&data);
                                     if let Ok(parsed) = result {
                                         // RFC 1035 section 3.6: NONE and ANY (`*`) are only
@@ -285,47 +292,46 @@ impl<'a> Parser<'a> {
                                     } else {
                                         // if can parse RecordType, then RecordType
                                         cx.rtype = Some(RecordType::from_str(&data)?);
-                                        State::Record(vec![])
+                                        record_parts.clear();
+                                        State::Record
                                     }
                                 }
                             }
                             // could be nothing if started with blank and is a comment, i.e. EOL
-                            Token::EOL if !rr_started => State::StartLine,
+                            LexToken::EOL if !rr_started => State::StartLine,
                             // an owner, TTL or class was given, but no type
-                            Token::EOL => {
+                            LexToken::EOL => {
                                 return Err(ParseError::from("record type not specified"));
                             }
-                            _ => return Err(ParseError::UnexpectedToken(t)),
+                            t => return Err(ParseError::UnexpectedToken(t.into_token())),
                         }
                     }
-                    State::Record(record_parts) => {
-                        // b/c of ownership rules, perhaps, just collect all the RData components as a list of
-                        //  tokens to pass into the processor
+                    State::Record => {
+                        // collect all the RData components as a list of tokens to pass into the
+                        //  processor
                         match t {
-                            Token::EOL => {
-                                cx.insert(record_parts)?;
+                            LexToken::EOL => {
+                                cx.insert(&record_parts)?;
                                 State::StartLine
                             }
-                            Token::CharData(part) => {
-                                let mut record_parts = record_parts;
+                            LexToken::CharData(part) => {
                                 record_parts.push(part);
-                                State::Record(record_parts)
+                                State::Record
                             }
                             // TODO: we should not tokenize the list...
-                            Token::List(list) => {
-                                let mut record_parts = record_parts;
+                            LexToken::List(list) => {
                                 record_parts.extend(list);
-                                State::Record(record_parts)
+                                State::Record
                             }
-                            _ => return Err(ParseError::UnexpectedToken(t)),
+                            t => return Err(ParseError::UnexpectedToken(t.into_token())),
                         }
                     }
                 };
             }
 
             // Extra flush at the end for the case of missing endline
-            match mem::replace(&mut state, State::StartLine) {
-                State::Record(record_parts) => cx.insert(record_parts)?,
+            match state {
+                State::Record => cx.insert(&record_parts)?,
                 State::TtlClassType { rr_started: true } => {
                     return Err(ParseError::from("record type not specified"));
                 }
@@ -390,7 +396,7 @@ impl Context {
         }
     }
 
-    fn insert(&mut self, record_parts: Vec<String>) -> ParseResult<()> {
+    fn insert(&mut self, record_parts: &[Cow<'_, str>]) -> ParseResult<()> {
         // call out to parsers for difference record types
         // all tokens as part of the Record should be chardata...
         let rtype = self
@@ -399,7 +405,7 @@ impl Context {
 
         let rdata = RData::from_tokens(
             rtype,
-            record_parts.iter().map(AsRef::as_ref),
+            record_parts.iter().map(|part| &**part),
             self.origin.as_ref(),
         )?;
 
@@ -445,13 +451,13 @@ impl Context {
     }
 }
 
-enum State {
+enum State<'a> {
     StartLine, // start of line, @, $<WORD>, Name, Blank
     // [<TTL>] [<class>] <type>; `rr_started` is set once an owner, TTL or class was given
     TtlClassType { rr_started: bool },
-    Ttl, // $TTL <time>
-    Record(Vec<String>),
-    Include(Option<String>), // $INCLUDE <filename>
+    Ttl,                           // $TTL <time>
+    Record,                        // <RDATA>, collected in `record_parts`
+    Include(Option<Cow<'a, str>>), // $INCLUDE <filename>
     Origin,
 }
 

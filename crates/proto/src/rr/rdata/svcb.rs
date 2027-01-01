@@ -9,6 +9,7 @@
 #![allow(clippy::use_self)]
 
 use alloc::{
+    borrow::Cow,
     string::{String, ToString},
     vec::Vec,
 };
@@ -31,7 +32,7 @@ use crate::{
     },
     serialize::{
         binary::{BinDecodable, BinDecoder, BinEncodable, BinEncoder, DecodeError, RDataEncoding},
-        txt::{Lexer, ParseError, Token},
+        txt::{Cursor, LexToken, ParseError},
     },
 };
 
@@ -287,14 +288,13 @@ fn parse_value(key: SvcParamKey, value: Option<&str>) -> Result<SvcParamValue, P
     }
 }
 
-fn parse_char_data(value: &str) -> Result<String, ParseError> {
-    let mut lex = Lexer::new(value);
-    let ch_data = lex
+fn parse_char_data(value: &str) -> Result<Cow<'_, str>, ParseError> {
+    let ch_data = Cursor::new(value)
         .next_token()?
         .ok_or_else(|| ParseError::from("expected character data"))?;
 
     match ch_data {
-        Token::CharData(data) => Ok(data),
+        LexToken::CharData(data) => Ok(data),
         _ => Err(ParseError::from("expected character data")),
     }
 }
