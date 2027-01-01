@@ -86,25 +86,12 @@ impl Catalog {
             false,
         );
 
-        #[cfg(feature = "metrics")]
-        self.metrics
-            .update_request_response(query, response.answers.iter());
-
-        Some(
-            MessageResponseBuilder::new(
-                &request.queries,
-                request.response_edns.as_ref(),
-                request.max_payload_size(),
-            )
-            .build(
-                response.metadata,
-                response.answers.iter(),
-                response.authorities.iter(),
-                iter::empty(),
-                response.additionals.iter(),
-            )
-            .encode(request.protocol()),
-        )
+        Some(encode_response(
+            &response,
+            request,
+            #[cfg(feature = "metrics")]
+            &self.metrics,
+        ))
     }
 
     /// Insert or update the provided zone handlers
@@ -278,7 +265,7 @@ async fn lookup(
             }
         };
 
-        let response_message = match handler.zone_type() {
+        let response = match handler.zone_type() {
             ZoneType::Authoritative => {
                 build_authoritative_response(result, request, &**handler).await
             }
@@ -290,23 +277,12 @@ async fn lookup(
             ),
         };
 
-        let message_response = MessageResponseBuilder::new(
-            &request.queries,
-            request.response_edns.as_ref(),
-            request.max_payload_size(),
-        )
-        .build(
-            response_message.metadata,
-            response_message.answers.iter(),
-            response_message.authorities.iter(),
-            iter::empty(),
-            response_message.additionals.iter(),
+        return encode_response(
+            &response,
+            request,
+            #[cfg(feature = "metrics")]
+            metrics,
         );
-
-        #[cfg(feature = "metrics")]
-        metrics.update_request_response(query, response_message.answers.iter());
-
-        return message_response.encode(request.protocol());
     }
 
     error!("end of chained zone handler loop reached with all zone handlers not answering");
@@ -481,6 +457,30 @@ async fn update(handlers: &[Arc<dyn ZoneHandler>], update: &Request, now: u64) -
     }
 
     error_response(update, ResponseCode::ServFail)
+}
+
+/// Encode the response to a query, and record it in the metrics
+fn encode_response(
+    response: &Message,
+    request: &Request,
+    #[cfg(feature = "metrics")] metrics: &CatalogMetrics,
+) -> ResponseInfo {
+    #[cfg(feature = "metrics")]
+    metrics.update_request_response(request.query(), response.answers.iter());
+
+    MessageResponseBuilder::new(
+        &request.queries,
+        request.response_edns.as_ref(),
+        request.max_payload_size(),
+    )
+    .build(
+        response.metadata,
+        response.answers.iter(),
+        response.authorities.iter(),
+        iter::empty(),
+        response.additionals.iter(),
+    )
+    .encode(request.protocol())
 }
 
 /// Helper function to construct and encode a response message with an error response code.
