@@ -27,7 +27,6 @@ async fn chained_zone_handler_test() {
     let all_zeros = A::new(0, 0, 0, 0);
     let pri_lookup_ip = A::new(192, 0, 2, 1);
     let sec_lookup_ip = A::new(192, 0, 2, 2);
-    let sec_consult_ip = A::new(192, 0, 2, 3);
 
     let pri_lookup_records = vec![
         (
@@ -47,10 +46,6 @@ async fn chained_zone_handler_test() {
             Some((ResponseType::ContinueOk, pri_lookup_ip)),
         ),
         (
-            "overwrite.example.com.",
-            Some((ResponseType::ContinueOk, pri_lookup_ip)),
-        ),
-        (
             "breakok.example.com.",
             Some((ResponseType::BreakOk, pri_lookup_ip)),
         ),
@@ -64,12 +59,9 @@ async fn chained_zone_handler_test() {
         ),
     ];
 
-    let pri_consult_records = vec![
-        ("breakok.example.com.", None),
-        ("overwrite.example.com.", None),
-    ];
-
     let sec_lookup_records = vec![
+        ("primaryerr.example.com.", None),
+        ("breakerr.example.com.", None),
         (
             "continueboth.example.com.",
             Some((ResponseType::ContinueOk, sec_lookup_ip)),
@@ -88,32 +80,14 @@ async fn chained_zone_handler_test() {
         ),
     ];
 
-    let sec_consult_records = vec![
-        ("breakok.example.com.", None),
-        (
-            "overwrite.example.com.",
-            Some((ResponseType::ContinueOk, sec_consult_ip)),
-        ),
-        (
-            "primaryerr.example.com.",
-            Some((ResponseType::ContinueOk, sec_consult_ip)),
-        ),
-        (
-            "breakerr.example.com.",
-            Some((ResponseType::ContinueOk, sec_consult_ip)),
-        ),
-    ];
-
     let primary_handler = TestZoneHandler::new(
         Name::from_ascii("example.com.").unwrap(),
         pri_lookup_records,
-        pri_consult_records,
     );
 
     let secondary_handler = TestZoneHandler::new(
         Name::from_ascii("example.com.").unwrap(),
         sec_lookup_records,
-        sec_consult_records,
     );
 
     catalog.upsert(
@@ -128,26 +102,20 @@ async fn chained_zone_handler_test() {
     // is returned
     basic_test(&catalog, "continueboth.example.com.", pri_lookup_ip).await;
 
-    // Third test -- the record exists in the primary zone handler, but is overwritten by a record
-    // in the secondary zone handler
-    basic_test(&catalog, "overwrite.example.com.", sec_consult_ip).await;
-
-    // Fourth test -- the record exists in the primary zone handler and is returned with Break -
-    // verify consult methods are not consulted for any zone handler.
+    // Third test -- the record exists in both zone handlers and the primary returns it with Break
     basic_test(&catalog, "breakok.example.com.", pri_lookup_ip).await;
 
-    // Fifth test -- primary returns skip, and the second zone handler has the record - verify the
+    // Fourth test -- primary returns skip, and the second zone handler has the record - verify the
     // rdata from the secondary zone handler is returned.
     basic_test(&catalog, "skipprimary.example.com.", sec_lookup_ip).await;
 
-    // Sixth test - both zone handlers skip.  Verify the catalog returns Servfail
+    // Fifth test - both zone handlers skip.  Verify the catalog returns Servfail
     error_test(&catalog, "skipboth.example.com.", ResponseCode::ServFail).await;
 
-    // Seventh test -- Primary returns Continue(Err), secondary returns Ok with a record
-    basic_test(&catalog, "primaryerr.example.com.", sec_consult_ip).await;
+    // Sixth test -- Primary returns Continue(Err); verify the secondary zone handler is not queried
+    error_test(&catalog, "primaryerr.example.com.", ResponseCode::NXDomain).await;
 
-    // Eighth test -- Primary returns Break(Err); secondary consult WOULD result in a record
-    // returned; verify no records
+    // Seventh test -- Primary returns Break(Err); verify the secondary zone handler is not queried
     error_test(&catalog, "breakerr.example.com.", ResponseCode::NXDomain).await;
 }
 
@@ -155,16 +123,14 @@ struct TestZoneHandler {
     origin: LowerName,
     zone_type: ZoneType,
     lookup_records: TestRecords,
-    consult_records: TestRecords,
 }
 
 impl TestZoneHandler {
-    fn new(origin: Name, lookup_records: TestRecords, consult_records: TestRecords) -> Self {
+    fn new(origin: Name, lookup_records: TestRecords) -> Self {
         Self {
             origin: origin.into(),
             zone_type: ZoneType::External,
             lookup_records,
-            consult_records,
         }
     }
 }
@@ -234,20 +200,6 @@ impl ZoneHandler for TestZoneHandler {
         )
     }
 
-    async fn consult(
-        &self,
-        name: &LowerName,
-        _rtype: RecordType,
-        _request: Option<&Request>,
-        lookup_options: LookupOptions,
-        last_result: LookupControlFlow<AuthLookup>,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        let Some(res) = inner_lookup(name, &self.consult_records, &lookup_options) else {
-            return (last_result, None);
-        };
-        (res, None)
-    }
-
     fn metrics_label(&self) -> &'static str {
         "test"
     }
@@ -262,11 +214,11 @@ enum ResponseType {
     Skip,
 }
 
-/// This is a lookup table for inner_lookup, which is called by the test zone handler lookup and
-/// consult methods.  Each entry in the Vec is a tuple, which represent a query string and action
-/// pair.  The action is wrapped in an Option - for None variants, if the lookup or consult method
-/// is queried for that name, the test will panic.  This covers cases where lookup and/or consult
-/// should not be called, such as verifying that LookupControlFlow::Break is working properly.
+/// This is a lookup table for inner_lookup, which is called by the test zone handler lookup method.
+/// Each entry in the Vec is a tuple, which represent a query string and action pair.  The action is
+/// wrapped in an Option - for None variants, if the lookup method is queried for that name, the test
+/// will panic.  This covers cases where lookup should not be called, such as verifying that no other
+/// zone handler is tried after an error.
 /// The Some variant will include a ResponseType and a record. ResponseType is an enum that maps 1:1
 /// to LookupControlFlow, and controls the control flow type returned to the catalog.  The record is
 /// always an A record, and will be returned with the lookup records in Continue(Ok) and Break(Ok)

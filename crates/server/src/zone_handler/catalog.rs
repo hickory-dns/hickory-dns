@@ -251,7 +251,7 @@ async fn lookup(
     }
 
     let query = request.query();
-    for (index, handler) in handlers.iter().enumerate() {
+    for handler in handlers {
         debug!(
             "performing {query} on zone handler {origin} with request id {request_id}",
             origin = handler.origin(),
@@ -260,50 +260,16 @@ async fn lookup(
         // Wait so we can determine if we need to fire a request to the next zone handler in a
         // chained configuration if the current zone handler declines to answer.
         #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-        let (mut result, mut signer) = handler.search(request, lookup_options).await;
+        let (result, signer) = handler.search(request, lookup_options).await;
         #[cfg(feature = "metrics")]
         metrics.update_zone_lookup(handler.as_ref(), &result);
 
-        if let LookupControlFlow::Skip = result {
-            trace!("catalog::lookup: zone handler did not handle request");
-            continue;
-        } else if result.is_continue() {
-            trace!("catalog::lookup: zone handler did handle request with continue");
-
-            // For LookupControlFlow::Continue results, we'll call consult on every
-            // zone handler, except the zone handler that returned the Continue result.
-            for (continue_index, consult_handler) in handlers.iter().enumerate() {
-                if continue_index == index {
-                    trace!("skipping current zone handler consult (index {continue_index})");
-                    continue;
-                } else {
-                    trace!("calling zone handler consult (index {continue_index})");
-                }
-
-                let (new_result, new_signer) = consult_handler
-                    .consult(
-                        query.name(),
-                        query.query_type(),
-                        Some(request),
-                        LookupOptions::from_edns(request.response_edns.as_ref()),
-                        result,
-                    )
-                    .await;
-                #[cfg_attr(not(feature = "__dnssec"), expect(unused))]
-                if let Some(new_signer) = new_signer {
-                    signer = Some(new_signer);
-                }
-                result = new_result;
+        let result = match result {
+            LookupControlFlow::Continue(result) | LookupControlFlow::Break(result) => result,
+            LookupControlFlow::Skip => {
+                trace!("catalog::lookup: zone handler did not handle request");
+                continue;
             }
-        } else {
-            trace!("catalog::lookup: zone handler did handle request with break");
-        }
-
-        // We no longer need the context from LookupControlFlow, so decompose into a standard Result
-        // to clean up the rest of the match conditions
-        let Some(result) = result.map_result() else {
-            error!("impossible skip detected after final lookup result");
-            return error_response(request, ResponseCode::ServFail);
         };
 
         let response_message = match handler.zone_type() {

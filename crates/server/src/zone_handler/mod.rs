@@ -68,47 +68,6 @@ pub trait ZoneHandler: Send + Sync {
         lookup_options: LookupOptions,
     ) -> LookupControlFlow<AuthLookup>;
 
-    /// Consulting lookup for all Resource Records matching the given `Name` and `RecordType`. This
-    /// will be called in a chained zone handler configuration after a zone handler in the chain has
-    /// returned a lookup with a LookupControlFlow::Continue action. Every other zone handler in the
-    /// chain will be called via this consult method, until one either returns a
-    /// LookupControlFlow::Break action, or all zone handlers have been consulted.  The zone handler
-    /// that generated the primary lookup (the one returned via 'lookup') will not be consulted.
-    ///
-    /// # Arguments
-    ///
-    /// * `name` - The name to look up.
-    /// * `rtype` - The `RecordType` to look up. `RecordType::ANY` will return all records matching
-    ///             `name`. `RecordType::AXFR` will return all record types except `RecordType::SOA`
-    ///             due to the requirements that on zone transfers the `RecordType::SOA` must both
-    ///             precede and follow all other records.
-    /// * `request_info` - The `RequestInfo` structure for the request, if it is available.
-    /// * `lookup_options` - Query-related lookup options (e.g., DNSSEC DO bit, supported hash
-    ///                      algorithms, etc.)
-    /// * `last_result` - The lookup returned by a previous zone handler in a chained configuration.
-    ///                   If a subsequent zone handler does not modify this lookup, it will be
-    ///                   returned to the client after consulting all zone handlers in the chain.
-    ///
-    /// # Return value
-    ///
-    /// A LookupControlFlow containing the lookup that should be returned to the client.  This can
-    /// be the same last_result that was passed in, or a new lookup, depending on the logic of the
-    /// zone handler in question.
-    ///
-    /// An optional `ResponseSigner` to use to sign the response returned to the client. If it is
-    /// `None` and an earlier zone handler provided `Some`, it will be ignored. If it is `Some` it
-    /// will be used to replace any previous `ResponseSigner`.
-    async fn consult(
-        &self,
-        _name: &LowerName,
-        _rtype: RecordType,
-        _request: Option<&Request>,
-        _lookup_options: LookupOptions,
-        last_result: LookupControlFlow<AuthLookup>,
-    ) -> (LookupControlFlow<AuthLookup>, Option<TSigResponseContext>) {
-        (last_result, None)
-    }
-
     /// Using the specified query, perform a lookup against this zone.
     ///
     /// # Arguments
@@ -221,30 +180,21 @@ pub trait DnssecZoneHandler: ZoneHandler {
 
 /// Result of a Lookup in the Catalog and ZoneHandler
 ///
-/// * **All zone handlers should default to using LookupControlFlow::Continue to wrap their
-///   responses.** These responses may be passed to other zone handlers for analysis or requery
-///   purposes.
-/// * Zone handlers may use LookupControlFlow::Break to indicate the response must be returned
-///   immediately to the client, without consulting any other zone handlers.  For example, if the
-///   user configures a blocklist zone handler, it would not be appropriate to pass the query to any
-///   additional zone handlers to try to resolve, as that might be used to leak information to a
-///   hostile party, and so a blocklist (or similar) zone handler should wrap responses for any
-///   blocklist hits in LookupControlFlow::Break.
-/// * Zone handlers may use LookupControlFlow::Skip to indicate the zone handler did not attempt to
-///   process a particular query.  This might be used, for example, in a block list zone handler for
-///   any queries that **did not** match the blocklist, to allow the recursor or forwarder to
-///   resolve the query. Skip must not be used to represent an empty lookup; (use
-///   Continue(EmptyLookup) or Break(EmptyLookup) for that.)
+/// * Zone handlers should use `LookupControlFlow::Continue` or `LookupControlFlow::Break` to wrap
+///   their responses. In both cases, the response is returned to the client and no other zone
+///   handlers are tried.
+/// * Zone handlers may use `LookupControlFlow::Skip` to indicate the zone handler did not attempt to
+///   process a particular query, so that the next zone handler in the chain is tried. Skip must not
+///   be used to represent an empty lookup (use `Continue(EmptyLookup)` or `Break(EmptyLookup)` for
+///   that).
 #[allow(clippy::exhaustive_enums)]
 pub enum LookupControlFlow<T, E = LookupError> {
-    /// A lookup response that may be passed to one or more additional zone handlers before
-    /// being returned to the client.
+    /// A lookup response that is returned to the client.
     Continue(Result<T, E>),
-    /// A lookup response that must be immediately returned to the client without consulting
-    /// any other zone handlers.
+    /// A lookup response that is returned to the client.
     Break(Result<T, E>),
     /// The zone handler did not answer the query and the next zone handler in the chain should
-    /// be consulted.
+    /// be tried.
     Skip,
 }
 
