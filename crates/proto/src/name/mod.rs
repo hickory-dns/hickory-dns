@@ -1235,6 +1235,9 @@ impl<'r> BinDecodable<'r> for Name {
 
 fn read_inner(decoder: &mut BinDecoder<'_>) -> Result<Name, DecodeError> {
     let mut name = Name::new();
+    // Encoded wire length starts at 1 for the terminating root label.
+    let mut encoded_len = 1usize;
+
     let mut ptr_max_idx = usize::MAX;
     let mut decoder_tmp;
     let mut decoder = &mut *decoder;
@@ -1264,12 +1267,18 @@ fn read_inner(decoder: &mut BinDecoder<'_>) -> Result<Name, DecodeError> {
                 break;
             }
             1..=63 => {
-                let label = decoder
-                    .read_slice(byte as usize)?
-                    .unverified(/*raw DNS label bytes*/);
+                let len = byte as usize;
+                let new_encoded_len = encoded_len + len + 1;
+                if new_encoded_len > Name::MAX_LENGTH {
+                    return Err(DecodeError::DomainNameTooLong(new_encoded_len));
+                }
 
-                name.extend_name(label)
-                    .map_err(|_| DecodeError::DomainNameTooLong(label.len()))?;
+                let label = decoder
+                    .read_slice(len)?
+                    .unverified(/*raw DNS label bytes*/);
+                name.label_data.extend_from_slice(label);
+                name.label_ends.push(name.label_data.len() as u8);
+                encoded_len = new_encoded_len;
             }
             0b1100_0000..=0b1111_1111 => {
                 let pointer_location = decoder.index() - 1;
@@ -1292,17 +1301,6 @@ fn read_inner(decoder: &mut BinDecoder<'_>) -> Result<Name, DecodeError> {
             }
             _ => return Err(DecodeError::UnrecognizedLabelCode(byte)),
         }
-
-        // Early check for names that are definitely too long:
-        let len = name.encoded_len();
-        if len > 255 {
-            return Err(DecodeError::DomainNameTooLong(len));
-        }
-    }
-
-    let len = name.encoded_len();
-    if len > 255 {
-        return Err(DecodeError::DomainNameTooLong(len));
     }
 
     Ok(name)
