@@ -33,7 +33,7 @@ zone = "example.com"
 ## keys. the zone will be signed with all specified keys, it may be desirable
 ## to limit this set for performance reasons.
 
-## An ordered list of stores
+## The store for this zone
 [zones.stores]
 type = "sqlite"
 zone_path = "example.com.zone"

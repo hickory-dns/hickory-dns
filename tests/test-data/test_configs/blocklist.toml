@@ -27,7 +27,7 @@ file = "default/0.zone"
 ##  queries for "www.example.com" or "example.com" would be recursively queried.
 zone = "."
 
-[[zones.stores]]
+[zones.stores]
 type = "recursor"
 roots = "default/root.zone"
 ns_cache_size = 1024
